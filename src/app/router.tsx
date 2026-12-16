@@ -1,17 +1,21 @@
 import { createBrowserRouter } from 'react-router-dom';
 import { MainLayout, StaticLayout } from '@/layouts';
+import { ArchitecturePage } from '@/pages/ArchitecturePage';
 import { HomePage } from '@/pages/HomePage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
-import { StaticPreviewPage } from '@/pages/StaticPreviewPage';
 import { ROUTES } from '@/shared/constants';
 
 export const router = createBrowserRouter([
   {
     path: ROUTES.HOME,
-    element: <MainLayout />,
+    element: <StaticLayout />,
     children: [
       {
         index: true,
+        element: <HomePage />,
+      },
+      {
+        path: 'static',
         element: <HomePage />,
       },
       {
@@ -21,12 +25,12 @@ export const router = createBrowserRouter([
     ],
   },
   {
-    path: ROUTES.STATIC_PREVIEW,
-    element: <StaticLayout />,
+    path: ROUTES.ARCHITECTURE,
+    element: <MainLayout />,
     children: [
       {
         index: true,
-        element: <StaticPreviewPage />,
+        element: <ArchitecturePage />,
       },
     ],
   },

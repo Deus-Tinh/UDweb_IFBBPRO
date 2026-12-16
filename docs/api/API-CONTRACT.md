@@ -2,11 +2,21 @@
 
 Tài liệu thống nhất cấu trúc request/response và xử lý lỗi giữa Frontend (`src/shared/services/httpClient.ts` + `src/features/*/services/`) và Backend.
 
-## 1. Cấu hình Base URL
+## 1. Cấu hình Base URL & Kiến trúc kết nối XAMPP MySQL
 
-- Biến môi trường: `VITE_API_BASE_URL` (khai báo mẫu trong `.env.example`).
-- Mặc định phát triển cục bộ: `http://localhost:3000/api`.
-- Mọi endpoint trong feature service dùng đường dẫn tương đối (ví dụ: `/students`, `/courses/:id`), **không** hardcode domain.
+- **Cơ sở dữ liệu:** MySQL / MariaDB trên XAMPP (`localhost:3306`, database `ifbbpro_center`, file lược đồ: `docs/database/schema.sql`).
+- **Luồng kết nối:** `React SPA (Vite)` → `src/shared/services/httpClient.ts` → `Backend REST API (PHP trên Apache/XAMPP hoặc Node/Express)` → `MySQL XAMPP`. Trình duyệt **không** kết nối trực tiếp vào MySQL.
+- **Biến môi trường:** `VITE_API_BASE_URL` (khai báo mẫu trong `.env.example`, ví dụ `http://localhost/ifbbpro-api` nếu dùng PHP/XAMPP hoặc `http://localhost:3000/api` nếu dùng Node/Express).
+- Mọi endpoint trong feature service dùng đường dẫn tương đối (ví dụ: `/courses`, `/schedules`, `/announcements`, `/consultations`), **không** hardcode domain.
+
+### Nhóm endpoint công khai dự kiến cho cổng thông tin tĩnh
+
+| Phương thức | Endpoint                    | Bảng MySQL tương ứng    | Mục đích                                             |
+| ----------- | --------------------------- | ----------------------- | ---------------------------------------------------- |
+| `GET`       | `/courses?featured=1`       | `courses`               | Lấy danh sách khóa học nổi bật                       |
+| `GET`       | `/schedules?type=exam`      | `schedules`             | Lấy lịch thi đánh giá năng lực / khai giảng gần nhất |
+| `GET`       | `/announcements?featured=1` | `announcements`         | Lấy danh sách thông báo học vụ nổi bật               |
+| `POST`      | `/consultations`            | `consultation_requests` | Gửi yêu cầu tư vấn lộ trình / để lại email liên hệ   |
 
 ## 2. Định dạng phản hồi chuẩn (Response Envelope)
 

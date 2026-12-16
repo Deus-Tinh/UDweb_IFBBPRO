@@ -33,3 +33,14 @@ Mọi quyết định quan trọng về công nghệ, kiến trúc, thư viện 
   - `develop`: nhánh tích hợp chung cho nhóm phát triển.
   - Mỗi task phát triển trên nhánh riêng tách từ `develop` (`feat/`, `fix/`, `docs/`, `refactor/`, `chore/`) và merge vào `develop` qua PR.
 - **Hệ quả:** Bảo vệ lịch sử `main`, kiểm soát xung đột và review tập trung trên `develop`.
+
+## ADR-004: Quy chuẩn giao diện tĩnh phẳng (`0px`, không `box-shadow`) & Cơ sở dữ liệu MySQL trên XAMPP
+
+- **Ngày:** 2026-12-16
+- **Trạng thái:** Accepted
+- **Bối cảnh:** Nhóm cần dựng cổng thông tin Trung tâm Ngoại ngữ IFBBPRO tham khảo nhịp bố cục cổng giáo dục nhưng hoàn toàn tách biệt hình ảnh/ngữ liệu để tránh vấn đề bản quyền, đồng thời thống nhất phong cách phẳng sắc nét và cơ sở dữ liệu cục bộ dễ triển khai cho cả nhóm.
+- **Quyết định:**
+  - Giao diện tuân thủ nghiêm 2 nguyên tắc hình học: `border-radius: 0px` toàn bộ thành phần và `box-shadow: none` toàn trang (dùng đường kẻ `1px`, tương phản bề mặt và typography để phân tầng).
+  - Toàn bộ chữ viết, dữ liệu khóa học/lịch thi/thông báo và hình ảnh minh họa trong `public/images/` được tạo mới hoàn toàn cho thương hiệu IFBBPRO.
+  - Cơ sở dữ liệu chính thức sử dụng **MySQL / MariaDB chạy qua XAMPP** với lược đồ khởi tạo tại `docs/database/schema.sql`. Frontend React kết nối thông qua Backend REST API (`src/shared/services/httpClient.ts`), không kết nối trực tiếp tới MySQL từ trình duyệt.
+- **Hệ quả:** Giao diện phẳng đồng bộ, dễ tái sử dụng từng khối component và cấu trúc mock data khớp sẵn với các bảng MySQL khi nhóm triển khai Backend.

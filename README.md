@@ -8,6 +8,8 @@
 
 - **Core:** React 19, TypeScript (`strict: true`), Vite
 - **Routing:** React Router
+- **Giao diện tĩnh (`src/layouts/static/`):** Phẳng sắc nét `border-radius: 0px`, `box-shadow: none`, font `Be Vietnam Pro` + `JetBrains Mono`, icon `@phosphor-icons/react`, ảnh tạo mới riêng cho IFBBPRO tại `public/images/`
+- **Cơ sở dữ liệu dự kiến:** MySQL / MariaDB trên **XAMPP** (lược đồ khởi tạo tại `docs/database/schema.sql`)
 - **Chất lượng code:** ESLint (flat config), Prettier
 - **Path alias:** `@/*` ánh xạ tới `src/*`
 

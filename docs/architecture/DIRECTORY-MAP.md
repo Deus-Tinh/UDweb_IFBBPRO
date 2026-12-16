@@ -22,9 +22,9 @@ Tài liệu mô tả chức năng từng thư mục và loại code được ph�
 ### `src/layouts/`
 
 - **Chức năng:** Chứa các khung bố cục trang dùng chung cho nhiều route.
-- **`MainLayout.tsx`:** Khung giao diện chính cho ứng dụng quản lý (header, navigation, outlet, footer).
-- **`src/layouts/static/`:** Thư mục chuyên chứa **giao diện tĩnh** — bao gồm `StaticLayout.tsx` và các thành phần/bố cục giao diện tĩnh (landing page, trang giới thiệu, liên hệ, hoặc bản cắt UI tĩnh trước khi ghép API).
-  - **Quy định:** Code trong `src/layouts/static/` chỉ phục vụ trình bày bố cục tĩnh, **không** gọi API trực tiếp hay chứa business logic của các feature nghiệp vụ.
+- **`MainLayout.tsx`:** Khung giao diện quản trị nội bộ / khung kỹ thuật cho các module quản lý.
+- **`src/layouts/static/`:** Thư mục chuyên chứa **giao diện cổng thông tin tĩnh** — bao gồm `StaticLayout.tsx`, các thành phần khung (`components/`: TopBar, Header + Mega-menu, Footer, FloatingSupportBar), các khối trang chủ (`sections/`), dữ liệu tĩnh khớp bảng MySQL (`data/portalData.ts`) và stylesheet phẳng `0px` không đổ bóng (`styles/portal.css`).
+  - **Quy định:** Code trong `src/layouts/static/` chỉ phục vụ trình bày bố cục và tương tác UI tĩnh (tab, slider, dropdown, validate form mẫu), **không** gọi `fetch` trực tiếp hay trộn business logic quản trị của các feature động.
 
 ### `src/pages/`
 

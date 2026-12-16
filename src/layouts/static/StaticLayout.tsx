@@ -1,35 +1,26 @@
 import type { ReactNode } from 'react';
-import { Link, Outlet } from 'react-router-dom';
-import { ROUTES } from '@/shared/constants';
-import { getAppConfig } from '@/shared/utils';
+import { Outlet } from 'react-router-dom';
+import { FloatingSupportBar } from '@/layouts/static/components/FloatingSupportBar';
+import { StaticFooter } from '@/layouts/static/components/StaticFooter';
+import { StaticHeader } from '@/layouts/static/components/StaticHeader';
+import { StaticTopBar } from '@/layouts/static/components/StaticTopBar';
+import '@/layouts/static/styles/portal.css';
 
 export interface StaticLayoutProps {
   children?: ReactNode;
 }
 
 /**
- * Khung giao diện cho các trang/màn hình tĩnh (landing, giới thiệu, liên hệ,
- * hoặc bản dựng UI tĩnh trước khi ghép dữ liệu động).
+ * Khung giao diện cổng thông tin tĩnh IFBBPRO (0px, không box-shadow).
  */
 export function StaticLayout({ children }: StaticLayoutProps) {
-  const { appName } = getAppConfig();
-
   return (
-    <div className="static-shell">
-      <header className="app-header">
-        <div className="app-header__inner">
-          <Link to={ROUTES.HOME} className="app-brand">
-            {appName}
-          </Link>
-          <nav className="app-nav" aria-label="Static layout navigation">
-            <Link to={ROUTES.HOME} className="app-nav__link">
-              Quay về trang chính
-            </Link>
-          </nav>
-        </div>
-      </header>
-
-      <main className="app-main">{children ?? <Outlet />}</main>
+    <div className="portal-root">
+      <StaticTopBar />
+      <StaticHeader />
+      <main className="portal-main">{children ?? <Outlet />}</main>
+      <StaticFooter />
+      <FloatingSupportBar />
     </div>
   );
 }

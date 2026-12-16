@@ -14,10 +14,10 @@ export function MainLayout() {
           </Link>
           <nav className="app-nav" aria-label="Main navigation">
             <Link to={ROUTES.HOME} className="app-nav__link">
-              Tổng quan khung
+              Cổng thông tin tĩnh
             </Link>
-            <Link to={ROUTES.STATIC_PREVIEW} className="app-nav__link">
-              Layout tĩnh
+            <Link to={ROUTES.ARCHITECTURE} className="app-nav__link">
+              Bản đồ 11 Module
             </Link>
           </nav>
         </div>
@@ -29,7 +29,7 @@ export function MainLayout() {
 
       <footer className="app-footer">
         <div className="app-footer__inner">
-          <span>UDweb_IFBBPRO — React + TypeScript + Vite Foundation</span>
+          <span>UDweb_IFBBPRO — React + TypeScript + Vite + MySQL XAMPP Foundation</span>
         </div>
       </footer>
     </div>
