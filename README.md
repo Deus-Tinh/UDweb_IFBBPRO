@@ -90,18 +90,38 @@ UDweb_IFBBPRO/
 └── vite.config.ts
 ```
 
-## Khởi chạy cục bộ
+## Khởi chạy cục bộ (cho thành viên mới clone)
+
+- **Yêu cầu môi trường:** Node.js `>= 20.19` (hoặc `>= 22.12`) và npm `>= 10`.
 
 ```bash
-# 1. Cài đặt dependencies
+# 1. Clone đúng nhánh develop (nhánh chứa mã nguồn phát triển)
+git clone -b develop https://github.com/Deus-Tinh/UDweb_IFBBPRO.git
+cd UDweb_IFBBPRO
+
+# (Nếu đã lỡ clone nhánh main, chuyển sang develop bằng lệnh:)
+# git fetch origin && git checkout -b develop origin/develop
+
+# 2. Cài đặt dependencies
 npm install
 
-# 2. Tạo file biến môi trường cục bộ từ mẫu
-cp .env.example .env
+# 3. (Tùy chọn) Tạo file .env nếu cần đổi URL Backend API
+# PowerShell: Copy-Item .env.example .env
+# macOS/Linux/Git Bash: cp .env.example .env
 
-# 3. Chạy môi trường phát triển
+# 4. Chạy giao diện cục bộ (không bắt buộc có .env hay XAMPP để xem giao diện tĩnh)
 npm run dev
 ```
+
+Mở trình duyệt tại địa chỉ Vite in ra (mặc định `http://localhost:5173`):
+
+- `/` hoặc `/static`: Giao diện cổng thông tin Trung tâm Ngoại ngữ IFBBPRO (`0px`, không `box-shadow`)
+- `/architecture`: Bản đồ 11 module nghiệp vụ
+
+### Chuẩn bị cơ sở dữ liệu XAMPP (MySQL)
+
+1. Mở **XAMPP Control Panel** và bật **Apache** + **MySQL**.
+2. Truy cập `http://localhost/phpmyadmin`, chọn **Import** và nạp file `docs/database/schema.sql` để tạo database `ifbbpro_center` (12 bảng + dữ liệu khóa học mẫu).
 
 ## Các lệnh kiểm tra
 
