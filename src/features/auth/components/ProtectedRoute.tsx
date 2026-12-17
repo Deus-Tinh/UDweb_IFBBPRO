@@ -2,6 +2,10 @@ import type { ReactNode } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '@/features/auth/hooks/useAuth';
 import type { UserRole } from '@/features/auth/types/auth.types';
+import {
+  isManualLogoutPending,
+  sanitizeInternalReturnPath,
+} from '@/features/auth/utils/authRedirect';
 import { hasAnyRole } from '@/features/auth/utils/permissions';
 import { ROUTES } from '@/shared/constants';
 
@@ -25,7 +29,19 @@ export function ProtectedRoute({ allowedRoles, children }: ProtectedRouteProps) 
   }
 
   if (!isAuthenticated || !user) {
-    return <Navigate to={ROUTES.LOGIN} replace state={{ from: location.pathname }} />;
+    if (isManualLogoutPending()) {
+      return <Navigate to={ROUTES.HOME} replace />;
+    }
+    const attempted = sanitizeInternalReturnPath(
+      `${location.pathname}${location.search}${location.hash}`,
+    );
+    return (
+      <Navigate
+        to={`${ROUTES.HOME}?auth=login`}
+        replace
+        state={attempted ? { from: attempted } : undefined}
+      />
+    );
   }
 
   if (allowedRoles && !hasAnyRole(user.role, allowedRoles)) {

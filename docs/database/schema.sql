@@ -19,10 +19,13 @@ CREATE TABLE IF NOT EXISTS `users` (
   `full_name` VARCHAR(120) NOT NULL,
   `role` ENUM('admin', 'staff', 'teacher', 'student') NOT NULL DEFAULT 'student',
   `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+  `account_status` ENUM('active', 'pending_verification', 'disabled') NOT NULL DEFAULT 'active',
+  `verification_expires_at` DATETIME NULL,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uq_users_email` (`email`)
+  UNIQUE KEY `uq_users_email` (`email`),
+  KEY `idx_users_status_expiry` (`account_status`, `verification_expires_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 2. Hoc vien (feature: students)
@@ -38,7 +41,8 @@ CREATE TABLE IF NOT EXISTS `students` (
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_students_code` (`student_code`),
-  KEY `idx_students_user` (`user_id`),
+  UNIQUE KEY `uq_students_user` (`user_id`),
+  KEY `idx_students_email` (`email`),
   CONSTRAINT `fk_students_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -235,7 +239,7 @@ CREATE TABLE IF NOT EXISTS `consultation_requests` (
 -- 14. Nhat ky hoat dong he thong (Audit Logs — theo doi thao tac Admin/Giao vu/GV/HV)
 CREATE TABLE IF NOT EXISTS `audit_logs` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
-  `actor_user_id` INT UNSIGNED NOT NULL,
+  `actor_user_id` INT UNSIGNED NULL,
   `actor_name` VARCHAR(120) NOT NULL,
   `actor_role` ENUM('admin', 'staff', 'teacher', 'student') NOT NULL,
   `action` VARCHAR(80) NOT NULL,
@@ -246,7 +250,45 @@ CREATE TABLE IF NOT EXISTS `audit_logs` (
   PRIMARY KEY (`id`),
   KEY `idx_audit_created` (`created_at`),
   KEY `idx_audit_actor` (`actor_user_id`),
-  CONSTRAINT `fk_audit_actor` FOREIGN KEY (`actor_user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+  CONSTRAINT `fk_audit_actor` FOREIGN KEY (`actor_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 15. Hang doi xac minh thu cong lien ket ho so hoc vien (AUTH03 — Truong hop B & C)
+CREATE TABLE IF NOT EXISTS `student_link_requests` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id` INT UNSIGNED NULL,
+  `requested_email` VARCHAR(160) NOT NULL,
+  `requested_full_name` VARCHAR(120) NOT NULL,
+  `requested_phone` VARCHAR(24) NOT NULL,
+  `candidate_student_id` INT UNSIGNED NULL,
+  `match_case` ENUM('unlinked_single', 'multiple_or_linked') NOT NULL,
+  `status` ENUM('pending', 'approved', 'rejected', 'expired') NOT NULL DEFAULT 'pending',
+  `password_discarded` TINYINT(1) NOT NULL DEFAULT 1,
+  `expires_at` DATETIME NOT NULL,
+  `reviewed_by_user_id` INT UNSIGNED NULL,
+  `reviewed_at` DATETIME NULL,
+  `note` VARCHAR(255) NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_link_req_email_status` (`requested_email`, `status`),
+  KEY `idx_link_req_status_expires` (`status`, `expires_at`),
+  KEY `idx_link_req_user` (`user_id`),
+  CONSTRAINT `fk_link_req_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_link_req_candidate_student` FOREIGN KEY (`candidate_student_id`) REFERENCES `students` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_link_req_reviewer` FOREIGN KEY (`reviewed_by_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 16. Gioi han tan suat dang nhap / dang ky (AUTH03 Rate Limiting)
+CREATE TABLE IF NOT EXISTS `auth_rate_limits` (
+  `bucket_key` CHAR(64) NOT NULL,
+  `action` VARCHAR(32) NOT NULL,
+  `attempts` INT UNSIGNED NOT NULL DEFAULT 1,
+  `window_started_at` DATETIME NOT NULL,
+  `blocked_until` DATETIME NULL,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`bucket_key`),
+  KEY `idx_rate_limit_blocked` (`blocked_until`),
+  KEY `idx_rate_limit_window` (`window_started_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================================================

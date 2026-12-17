@@ -1,14 +1,21 @@
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { ArrowRight, CaretDown, List, PhoneCall, X } from '@phosphor-icons/react';
 import { Link } from 'react-router-dom';
 import { BRAND_CONTACT, PORTAL_NAV_ITEMS } from '@/layouts/static/data/portalData';
 import { ROUTES } from '@/shared/constants';
 
-export function StaticHeader() {
+export interface StaticHeaderProps {
+  headerActions?: ReactNode;
+  renderMobileActions?: (closeMobileMenu: () => void) => ReactNode;
+}
+
+export function StaticHeader({ headerActions, renderMobileActions }: StaticHeaderProps) {
   const [openMegaId, setOpenMegaId] = useState<string | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const activeMegaNav = PORTAL_NAV_ITEMS.find((item) => item.id === openMegaId && item.megaItems);
+  const closeMobileMenu = () => setMobileMenuOpen(false);
 
   return (
     <header className="portal-header" onMouseLeave={() => setOpenMegaId(null)}>
@@ -58,12 +65,22 @@ export function StaticHeader() {
         </nav>
 
         <div className="portal-header__actions">
-          <Link to={ROUTES.LOGIN} className="portal-btn portal-btn--outline">
-            Đăng nhập
-          </Link>
-          <a href="#consultation-register" className="portal-btn portal-btn--primary">
-            Đăng ký
-          </a>
+          {headerActions ?? (
+            <>
+              <Link
+                to={`${ROUTES.HOME}?auth=login`}
+                className="portal-btn portal-btn--outline portal-btn--compact"
+              >
+                Đăng nhập
+              </Link>
+              <Link
+                to={`${ROUTES.HOME}?auth=register`}
+                className="portal-btn portal-btn--primary portal-btn--compact"
+              >
+                Đăng ký
+              </Link>
+            </>
+          )}
         </div>
 
         <a
@@ -141,28 +158,32 @@ export function StaticHeader() {
                 key={item.id}
                 href={item.href}
                 className="portal-mobile-drawer__link"
-                onClick={() => setMobileMenuOpen(false)}
+                onClick={closeMobileMenu}
               >
                 <span>{item.label}</span>
                 <ArrowRight size={15} weight="bold" aria-hidden="true" />
               </a>
             ))}
-            <div className="portal-mobile-drawer__cta">
-              <Link
-                to={ROUTES.LOGIN}
-                className="portal-btn portal-btn--outline"
-                onClick={() => setMobileMenuOpen(false)}
-              >
-                Đăng nhập
-              </Link>
-              <a
-                href="#consultation-register"
-                className="portal-btn portal-btn--primary"
-                onClick={() => setMobileMenuOpen(false)}
-              >
-                Đăng ký tư vấn
-              </a>
-            </div>
+            {renderMobileActions ? (
+              renderMobileActions(closeMobileMenu)
+            ) : (
+              <div className="portal-mobile-drawer__cta">
+                <Link
+                  to={`${ROUTES.HOME}?auth=login`}
+                  className="portal-btn portal-btn--outline"
+                  onClick={closeMobileMenu}
+                >
+                  Đăng nhập
+                </Link>
+                <Link
+                  to={`${ROUTES.HOME}?auth=register`}
+                  className="portal-btn portal-btn--primary"
+                  onClick={closeMobileMenu}
+                >
+                  Đăng ký
+                </Link>
+              </div>
+            )}
           </div>
         </nav>
       )}

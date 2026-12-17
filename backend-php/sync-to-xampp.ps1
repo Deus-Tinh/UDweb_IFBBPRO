@@ -11,7 +11,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $XamppRoot 'htdocs'))) {
 }
 
 New-Item -ItemType Directory -Force -Path $target | Out-Null
-Get-ChildItem -LiteralPath $source -Force | Where-Object { $_.Name -ne 'sync-to-xampp.ps1' } | ForEach-Object {
+Get-ChildItem -LiteralPath $source -Force | Where-Object { $_.Name -notin @('sync-to-xampp.ps1', 'tests') } | ForEach-Object {
   Copy-Item -LiteralPath $_.FullName -Destination $target -Recurse -Force
 }
 

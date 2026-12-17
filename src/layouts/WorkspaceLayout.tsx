@@ -1,6 +1,6 @@
 import { ShieldCheck, SignOut } from '@phosphor-icons/react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { ROLE_SHORT_LABELS, useAuth } from '@/features/auth';
+import { markManualLogoutRedirect, ROLE_SHORT_LABELS, useAuth } from '@/features/auth';
 import { ROUTES } from '@/shared/constants';
 import '@/styles/rbac.css';
 
@@ -9,8 +9,9 @@ export function WorkspaceLayout() {
   const navigate = useNavigate();
 
   const handleLogout = async () => {
+    markManualLogoutRedirect();
     await logout();
-    navigate(ROUTES.LOGIN, { replace: true });
+    navigate(ROUTES.HOME, { replace: true });
   };
 
   return (

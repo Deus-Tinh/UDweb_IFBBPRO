@@ -11,8 +11,13 @@ function handle_admin_routes(PDO $pdo, string $method, string $path): bool
     require_roles($user, ['admin']);
 
     if ($method === 'GET' && $path === '/admin/overview') {
+        cleanup_inactive_pending_registrations($pdo);
+
         $users = $pdo->query(
-            'SELECT id, email, full_name AS fullName, role, is_active AS isActive, created_at AS createdAt FROM users ORDER BY id ASC'
+            'SELECT id, email, full_name AS fullName, role, is_active AS isActive,
+                    account_status AS accountStatus, verification_expires_at AS verificationExpiresAt,
+                    created_at AS createdAt
+             FROM users ORDER BY id ASC'
         )->fetchAll();
 
         $classes = $pdo->query(
@@ -114,7 +119,7 @@ function handle_admin_routes(PDO $pdo, string $method, string $path): bool
             send_error('VALIDATION_ERROR', 'Vai trò không hợp lệ (chỉ chấp nhận staff, teacher, student).', 400);
         }
 
-        $targetStmt = $pdo->prepare('SELECT id, email, role FROM users WHERE id = ? LIMIT 1');
+        $targetStmt = $pdo->prepare('SELECT id, email, role, is_active, account_status FROM users WHERE id = ? LIMIT 1');
         $targetStmt->execute([$targetId]);
         $targetRow = $targetStmt->fetch();
 
@@ -131,9 +136,19 @@ function handle_admin_routes(PDO $pdo, string $method, string $path): bool
             );
         }
 
+        // Khong cho phep kich hoat hoac doi quyen tai khoan dang cho Giao vu xac minh lien ket ho so
+        if (($targetRow['account_status'] ?? 'active') === 'pending_verification') {
+            send_error(
+                'PENDING_VERIFICATION_LOCKED',
+                'Tài khoản đang chờ xác minh liên kết hồ sơ học viên. Không thể kích hoạt hoặc phân quyền qua chức năng quản lý tài khoản thông thường.',
+                403
+            );
+        }
+
         if ($isActive !== null) {
-            $stmt = $pdo->prepare('UPDATE users SET role = ?, is_active = ? WHERE id = ?');
-            $stmt->execute([$newRole, $isActive, $targetId]);
+            $nextAccountStatus = $isActive === 1 ? 'active' : 'disabled';
+            $stmt = $pdo->prepare('UPDATE users SET role = ?, is_active = ?, account_status = ? WHERE id = ?');
+            $stmt->execute([$newRole, $isActive, $nextAccountStatus, $targetId]);
         } else {
             $stmt = $pdo->prepare('UPDATE users SET role = ? WHERE id = ?');
             $stmt->execute([$newRole, $targetId]);

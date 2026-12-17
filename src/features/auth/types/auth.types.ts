@@ -1,5 +1,7 @@
 export type UserRole = 'admin' | 'staff' | 'teacher' | 'student';
 
+export type AccountStatus = 'active' | 'pending_verification' | 'disabled';
+
 export type PermissionKey =
   | 'system:manage_roles'
   | 'audit:view'
@@ -44,12 +46,42 @@ export interface LoginResponseData {
   user: AuthUser;
 }
 
+export interface RegisterPayload {
+  fullName: string;
+  email: string;
+  phone: string;
+  password: string;
+  passwordConfirm: string;
+}
+
+export type RegisterResponseData =
+  | {
+      status: 'ACTIVE';
+      token: string;
+      user: AuthUser;
+    }
+  | {
+      status: 'PENDING_VERIFICATION';
+      expiresAt: string;
+      token: null;
+      user: null;
+    };
+
+export interface RegisterOutcome {
+  status: 'ACTIVE' | 'PENDING_VERIFICATION';
+  user: AuthUser | null;
+  expiresAt: string | null;
+  message: string;
+}
+
 export interface AdminUserRow {
   id: number;
   email: string;
   fullName: string;
   role: UserRole;
   isActive: number | boolean;
+  accountStatus?: AccountStatus;
+  verificationExpiresAt?: string | null;
   createdAt: string;
 }
 

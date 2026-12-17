@@ -17,6 +17,9 @@ return [
     'auth' => [
         'jwt_secret' => getenv('IFBBPRO_JWT_SECRET') ?: 'ifbbpro_local_dev_secret_change_in_production',
         'token_ttl_seconds' => 60 * 60 * 12,
+        'pending_verification_ttl_hours' => 72,
+        'allow_unverified_localhost_signup' => true,
+        'email_verification_enabled' => filter_var(getenv('IFBBPRO_EMAIL_VERIFICATION_ENABLED') ?: 'false', FILTER_VALIDATE_BOOLEAN),
     ],
     'cors' => [
         'allowed_origins' => [

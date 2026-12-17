@@ -232,6 +232,8 @@ export function AdminWorkspacePage() {
                         <td>
                           {u.role === 'admin' ? (
                             <span className="rbac-locked-badge">Admin duy nhất (Đã khóa)</span>
+                          ) : u.accountStatus === 'pending_verification' ? (
+                            <span className="rbac-locked-badge">Chờ Giáo vụ xác minh hồ sơ</span>
                           ) : (
                             <select
                               aria-label={`Chọn vai trò cho ${u.email}`}
