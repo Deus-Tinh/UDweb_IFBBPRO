@@ -2,9 +2,11 @@ export type UserRole = 'admin' | 'staff' | 'teacher' | 'student';
 
 export type PermissionKey =
   | 'system:manage_roles'
+  | 'audit:view'
   | 'refunds:approve'
   | 'refunds:request'
   | 'classes:manage_all'
+  | 'classes:view_all_teaching'
   | 'classes:view_own'
   | 'teachers:manage_all'
   | 'students:manage_all'
@@ -17,7 +19,9 @@ export type PermissionKey =
   | 'attendance:self_checkin'
   | 'attendance:view_own'
   | 'grades:manage_own'
-  | 'grades:view_own';
+  | 'grades:view_own'
+  | 'student:view_any'
+  | 'student:checkin_any';
 
 export interface AuthUser {
   id: number;
@@ -124,6 +128,18 @@ export interface TuitionInvoiceRow {
   paidAt: string | null;
 }
 
+export interface AuditLogRow {
+  id: number;
+  actorUserId: number;
+  actorName: string;
+  actorRole: UserRole;
+  action: string;
+  targetTable: string;
+  targetId: number | null;
+  detail: string;
+  createdAt: string;
+}
+
 export interface AdminOverviewData {
   summary: {
     usersCount: number;
@@ -132,6 +148,7 @@ export interface AdminOverviewData {
     studentsCount: number;
     schedulesCount: number;
     pendingRefundsCount: number;
+    auditLogsCount: number;
   };
   users: AdminUserRow[];
   classes: ClassOverviewRow[];
@@ -139,6 +156,7 @@ export interface AdminOverviewData {
   students: StudentSummaryRow[];
   schedules: ScheduleOverviewRow[];
   refundRequests: RefundRequestRow[];
+  auditLogs: AuditLogRow[];
 }
 
 export interface StaffOverviewData {
@@ -179,11 +197,17 @@ export interface AttendanceRecordRow {
   note: string | null;
 }
 
+export interface TeacherClassesData {
+  classes: ClassOverviewRow[];
+  canWrite: boolean;
+}
+
 export interface TeacherClassDetailData {
   classInfo: ClassOverviewRow;
   schedules: ScheduleOverviewRow[];
   students: TeacherStudentRow[];
   attendance: AttendanceRecordRow[];
+  canWrite: boolean;
 }
 
 export interface StudentScheduleRow extends ScheduleOverviewRow {
@@ -202,6 +226,8 @@ export interface StudentGradeRow {
 }
 
 export interface StudentDashboardData {
+  activeStudentId: number | null;
+  availableStudents: StudentSummaryRow[];
   classes: {
     id: number;
     classCode: string;

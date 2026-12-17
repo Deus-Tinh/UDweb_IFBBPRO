@@ -8,35 +8,57 @@ function handle_teacher_routes(PDO $pdo, string $method, string $path): bool
     }
 
     $user = require_auth($pdo);
-    // Chi giao vien duoc vao /teacher/* va chi truy cap lop cua minh
-    require_roles($user, ['teacher']);
-
-    if ($user['teacherId'] === null) {
-        send_error('FORBIDDEN', 'Tài khoản chưa liên kết hồ sơ giảng viên.', 403);
-    }
+    // Admin: toan quyen moi lop | Staff (Giao vu): chi xem moi lop | Teacher: chi lop minh day | Student: 403
+    require_roles($user, ['admin', 'staff', 'teacher']);
 
     if ($method === 'GET' && $path === '/teacher/classes') {
+        if ($user['role'] === 'admin' || $user['role'] === 'staff') {
+            $classes = $pdo->query(
+                'SELECT c.id, c.class_code AS classCode, co.title AS courseTitle, t.full_name AS teacherName,
+                        c.campus, c.room, c.start_date AS startDate, c.end_date AS endDate, c.status,
+                        (SELECT COUNT(*) FROM enrollments e WHERE e.class_id = c.id AND e.status IN ("confirmed","pending")) AS studentCount
+                 FROM classes c
+                 JOIN courses co ON co.id = c.course_id
+                 LEFT JOIN teachers t ON t.id = c.teacher_id
+                 ORDER BY c.id ASC'
+            )->fetchAll();
+            send_success([
+                'classes' => $classes,
+                'canWrite' => $user['role'] === 'admin',
+            ]);
+        }
+
+        if ($user['teacherId'] === null) {
+            send_error('FORBIDDEN', 'Tài khoản chưa liên kết hồ sơ giảng viên.', 403);
+        }
+
         $stmt = $pdo->prepare(
-            'SELECT c.id, c.class_code AS classCode, co.title AS courseTitle, c.campus, c.room,
-                    c.start_date AS startDate, c.end_date AS endDate, c.status,
+            'SELECT c.id, c.class_code AS classCode, co.title AS courseTitle, t.full_name AS teacherName,
+                    c.campus, c.room, c.start_date AS startDate, c.end_date AS endDate, c.status,
                     (SELECT COUNT(*) FROM enrollments e WHERE e.class_id = c.id AND e.status IN ("confirmed","pending")) AS studentCount
              FROM classes c
              JOIN courses co ON co.id = c.course_id
+             LEFT JOIN teachers t ON t.id = c.teacher_id
              WHERE c.teacher_id = ?
              ORDER BY c.id ASC'
         );
         $stmt->execute([$user['teacherId']]);
-        send_success(['classes' => $stmt->fetchAll()]);
+        send_success([
+            'classes' => $stmt->fetchAll(),
+            'canWrite' => true,
+        ]);
     }
 
     if ($method === 'GET' && preg_match('#^/teacher/classes/(\d+)$#', $path, $m) === 1) {
         $classId = (int) $m[1];
-        assert_teacher_owns_class($pdo, $user, $classId);
+        assert_can_view_teacher_class($pdo, $user, $classId);
 
         $clsStmt = $pdo->prepare(
-            'SELECT c.id, c.class_code AS classCode, co.title AS courseTitle, c.campus, c.room, c.start_date AS startDate, c.status
+            'SELECT c.id, c.class_code AS classCode, co.title AS courseTitle, t.full_name AS teacherName,
+                    c.campus, c.room, c.start_date AS startDate, c.status
              FROM classes c
              JOIN courses co ON co.id = c.course_id
+             LEFT JOIN teachers t ON t.id = c.teacher_id
              WHERE c.id = ? LIMIT 1'
         );
         $clsStmt->execute([$classId]);
@@ -83,12 +105,15 @@ function handle_teacher_routes(PDO $pdo, string $method, string $path): bool
             'schedules' => $schedules,
             'students' => $students,
             'attendance' => $attendance,
+            'canWrite' => $user['role'] !== 'staff',
         ]);
     }
 
+    // ---- Cac endpoint GHI: chi admin (moi lop) va teacher (lop minh); staff -> 403 ----
+
     if ($method === 'POST' && preg_match('#^/teacher/classes/(\d+)/schedules$#', $path, $m) === 1) {
         $classId = (int) $m[1];
-        assert_teacher_owns_class($pdo, $user, $classId);
+        assert_can_write_teacher_class($pdo, $user, $classId);
 
         $body = read_json_body();
         $title = trim((string) ($body['title'] ?? ''));
@@ -104,16 +129,19 @@ function handle_teacher_routes(PDO $pdo, string $method, string $path): bool
         $code = 'SCH-' . strtoupper(substr(bin2hex(random_bytes(3)), 0, 5));
         $stmt = $pdo->prepare(
             'INSERT INTO schedules (class_id, schedule_type, schedule_code, title, event_date, time_slot, location, registration_status, checkin_open, summary)
-             VALUES (?, "class_session", ?, ?, ?, ?, ?, "open", ?, "Buổi học do giảng viên phụ trách cập nhật.")'
+             VALUES (?, "class_session", ?, ?, ?, ?, ?, "open", ?, "Buổi học được cập nhật từ khu vực giảng dạy.")'
         );
         $stmt->execute([$classId, $code, $title, $eventDate, $timeSlot, $location, $checkinOpen]);
+        $newId = (int) $pdo->lastInsertId();
 
-        send_success(['id' => (int) $pdo->lastInsertId(), 'scheduleCode' => $code], 'Đã thêm lịch học cho lớp.', 201);
+        record_audit_log($pdo, $user, 'ADD_CLASS_SCHEDULE', 'schedules', $newId, sprintf('Thêm lịch lớp #%d: %s (%s)', $classId, $title, $eventDate));
+
+        send_success(['id' => $newId, 'scheduleCode' => $code], 'Đã thêm lịch học cho lớp.', 201);
     }
 
     if ($method === 'PATCH' && preg_match('#^/teacher/schedules/(\d+)/checkin-toggle$#', $path, $m) === 1) {
         $scheduleId = (int) $m[1];
-        $stmt = $pdo->prepare('SELECT id, class_id, checkin_open FROM schedules WHERE id = ? LIMIT 1');
+        $stmt = $pdo->prepare('SELECT id, class_id, title, checkin_open FROM schedules WHERE id = ? LIMIT 1');
         $stmt->execute([$scheduleId]);
         $sch = $stmt->fetch();
 
@@ -121,11 +149,20 @@ function handle_teacher_routes(PDO $pdo, string $method, string $path): bool
             send_error('NOT_FOUND', 'Không tìm thấy buổi học.', 404);
         }
 
-        assert_teacher_owns_class($pdo, $user, (int) $sch['class_id']);
+        assert_can_write_teacher_class($pdo, $user, (int) $sch['class_id']);
 
         $nextOpen = (int) !(bool) $sch['checkin_open'];
         $upd = $pdo->prepare('UPDATE schedules SET checkin_open = ? WHERE id = ?');
         $upd->execute([$nextOpen, $scheduleId]);
+
+        record_audit_log(
+            $pdo,
+            $user,
+            'TOGGLE_CHECKIN',
+            'schedules',
+            $scheduleId,
+            sprintf('%s cổng điểm danh buổi "%s"', $nextOpen === 1 ? 'Mở' : 'Đóng', $sch['title'])
+        );
 
         send_success(
             ['scheduleId' => $scheduleId, 'checkinOpen' => (bool) $nextOpen],
@@ -135,7 +172,7 @@ function handle_teacher_routes(PDO $pdo, string $method, string $path): bool
 
     if ($method === 'POST' && preg_match('#^/teacher/classes/(\d+)/attendance$#', $path, $m) === 1) {
         $classId = (int) $m[1];
-        assert_teacher_owns_class($pdo, $user, $classId);
+        assert_can_write_teacher_class($pdo, $user, $classId);
 
         $body = read_json_body();
         $studentId = (int) ($body['studentId'] ?? 0);
@@ -151,23 +188,33 @@ function handle_teacher_routes(PDO $pdo, string $method, string $path): bool
         $checkEnr = $pdo->prepare('SELECT id FROM enrollments WHERE class_id = ? AND student_id = ? LIMIT 1');
         $checkEnr->execute([$classId, $studentId]);
         if (!$checkEnr->fetch()) {
-            send_error('FORBIDDEN', 'Học viên này không thuộc lớp của bạn.', 403);
+            send_error('FORBIDDEN', 'Học viên này không thuộc lớp đang thao tác.', 403);
         }
 
+        $actorRole = $user['role'] === 'admin' ? 'admin' : 'teacher';
         $stmt = $pdo->prepare(
             'INSERT INTO attendance (class_id, schedule_id, student_id, session_date, status, marked_by_role, checked_in_at, note)
-             VALUES (?, ?, ?, ?, ?, "teacher", NOW(), ?)
+             VALUES (?, ?, ?, ?, ?, ?, NOW(), ?)
              ON DUPLICATE KEY UPDATE status = VALUES(status), schedule_id = VALUES(schedule_id),
-                                     marked_by_role = "teacher", checked_in_at = NOW(), note = VALUES(note)'
+                                     marked_by_role = VALUES(marked_by_role), checked_in_at = NOW(), note = VALUES(note)'
         );
-        $stmt->execute([$classId, $scheduleId ?: null, $studentId, $sessionDate, $status, $note !== '' ? $note : null]);
+        $stmt->execute([$classId, $scheduleId ?: null, $studentId, $sessionDate, $status, $actorRole, $note !== '' ? $note : null]);
+
+        record_audit_log(
+            $pdo,
+            $user,
+            'MARK_ATTENDANCE',
+            'attendance',
+            $studentId,
+            sprintf('Chấm điểm danh HV #%d lớp #%d ngày %s -> %s', $studentId, $classId, $sessionDate, $status)
+        );
 
         send_success(['classId' => $classId, 'studentId' => $studentId, 'status' => $status], 'Đã cập nhật điểm danh.');
     }
 
     if ($method === 'POST' && preg_match('#^/teacher/classes/(\d+)/grades$#', $path, $m) === 1) {
         $classId = (int) $m[1];
-        assert_teacher_owns_class($pdo, $user, $classId);
+        assert_can_write_teacher_class($pdo, $user, $classId);
 
         $body = read_json_body();
         $enrollmentId = (int) ($body['enrollmentId'] ?? 0);
@@ -178,7 +225,7 @@ function handle_teacher_routes(PDO $pdo, string $method, string $path): bool
         $checkEnr = $pdo->prepare('SELECT id FROM enrollments WHERE id = ? AND class_id = ? LIMIT 1');
         $checkEnr->execute([$enrollmentId, $classId]);
         if (!$checkEnr->fetch()) {
-            send_error('FORBIDDEN', 'Bản ghi ghi danh không thuộc lớp của bạn.', 403);
+            send_error('FORBIDDEN', 'Bản ghi ghi danh không thuộc lớp đang thao tác.', 403);
         }
 
         $overall = null;
@@ -197,6 +244,15 @@ function handle_teacher_routes(PDO $pdo, string $method, string $path): bool
                                      overall_score = VALUES(overall_score), result_label = VALUES(result_label)'
         );
         $stmt->execute([$enrollmentId, $midterm, $final, $overall, $resultLabel]);
+
+        record_audit_log(
+            $pdo,
+            $user,
+            'SAVE_GRADE',
+            'grades',
+            $enrollmentId,
+            sprintf('Cập nhật điểm ghi danh #%d lớp #%d (tổng kết: %s)', $enrollmentId, $classId, $overall !== null ? (string) $overall : 'chưa có')
+        );
 
         send_success(['enrollmentId' => $enrollmentId, 'overallScore' => $overall], 'Đã lưu điểm số học viên.');
     }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/config/database.php';
 require_once __DIR__ . '/middleware/cors.php';
 require_once __DIR__ . '/middleware/auth.php';
+require_once __DIR__ . '/middleware/audit.php';
 require_once __DIR__ . '/routes/auth.php';
 require_once __DIR__ . '/routes/admin.php';
 require_once __DIR__ . '/routes/staff.php';

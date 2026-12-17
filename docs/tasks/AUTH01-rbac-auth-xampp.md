@@ -12,8 +12,8 @@
 
 Xây dựng nền tảng xác thực và phân quyền 4 vai trò chuẩn nghiệp vụ Trung tâm Ngoại ngữ trên cả **Frontend React** lẫn **Backend PHP 8.2 + MySQL XAMPP** làm tiền đề cho toàn bộ các module nghiệp vụ tiếp theo:
 
-- **`admin` (Cấp 4):** Quản trị hệ thống, quản lý tài khoản & phân quyền, phê duyệt hoàn tiền, giám sát toàn bộ lớp học, giáo viên, học viên, lịch học.
-- **`staff` — Giáo vụ (Cấp 3):** Quản lý hồ sơ học viên, mở lớp, phân công giáo viên, xếp lịch học, thu học phí, lập đề nghị hoàn tiền chuyển Admin duyệt (tách biệt maker vs checker).
+- **`admin` (Cấp 4 — Duy nhất 1 tài khoản):** Toàn quyền hệ thống trên cả 4 khu vực (`/admin`, `/staff`, `/teacher`, `/student`): quản trị & phân quyền (`staff`, `teacher`, `student`), phê duyệt hoàn tiền, xem & chỉnh sửa tất cả lớp/lịch/điểm danh/điểm số, xem & điểm danh hộ mọi học viên, và giám sát `Nhật ký hoạt động (audit_logs)`. Tài khoản Admin duy nhất bị khóa cứng không cho hạ quyền hay phong thêm Admin thứ 2.
+- **`staff` — Giáo vụ (Cấp 3):** Quản lý hồ sơ học viên, mở lớp, phân công giáo viên, xếp lịch học, thu học phí, lập đề nghị hoàn tiền chuyển Admin duyệt (tách biệt maker vs checker). Có thêm quyền **chỉ xem (read-only)** tại `/teacher` để theo dõi lịch dạy, điểm danh và bảng điểm tất cả các lớp; chặn `HTTP 403` mọi thao tác ghi tại `/teacher/*`, cũng như `/admin` và `/student`.
 - **`teacher` — Giáo viên (Cấp 2):** Chỉ truy cập đúng lớp được phân công (`teacher_id = me`), chặn tuyệt đối `HTTP 403` khi trỏ sang lớp khác hoặc quyền khác; quản lý lịch buổi dạy, bật/tắt cổng check-in & chấm điểm danh, nhập điểm.
 - **`student` — Học viên (Cấp 1):** Chỉ truy cập lớp mình đã ghi danh; xem lịch học, xem & tự bấm điểm danh (check-in) khi buổi học mở cổng, xem điểm số và học phí.
 
@@ -36,29 +36,29 @@ Xây dựng nền tảng xác thực và phân quyền 4 vai trò chuẩn nghi�
 
 ## 5. Implementation
 
-- **Backend PHP 8.2 thuần (không cần Composer):** ký và xác thực Bearer JWT HS256 bằng `hash_hmac('sha256')`, kiểm tra mật khẩu bằng `password_verify()` (bcrypt), kiểm tra `require_roles()` và đối chiếu quyền sở hữu lớp (`assert_teacher_owns_class`, `assert_student_enrolled_class`) trực tiếp trên MySQL ở mọi endpoint.
-- **Frontend React RBAC:** `AuthProvider` hydrate phiên qua `GET /auth/me`, `ProtectedRoute` chặn chưa đăng nhập (`-> /login`) và sai vai trò (`-> /403`), `httpClient.ts` tự gắn `Authorization: Bearer <token>` thông qua provider đăng ký từ `auth` để không phá vỡ quy tắc phụ thuộc của `shared/`.
+- **Backend PHP 8.2 thuần (không cần Composer):** ký và xác thực Bearer JWT HS256 bằng `hash_hmac('sha256')`, kiểm tra mật khẩu bằng `password_verify()` (bcrypt), kiểm tra `require_roles()`, đối chiếu phạm vi lớp (`assert_can_view_teacher_class`, `assert_can_write_teacher_class`, `assert_student_enrolled_class`), khóa cứng tài khoản Admin duy nhất (`ADMIN_ROLE_LOCKED` / `ADMIN_ACCOUNT_LOCKED`) và tự động ghi lịch sử thay đổi vào bảng `audit_logs` qua `middleware/audit.php`.
+- **Frontend React RBAC:** `AuthProvider` hydrate phiên qua `GET /auth/me`, `ProtectedRoute` chặn chưa đăng nhập (`-> /login`) và sai vai trò (`-> /403`), `WorkspaceLayout` chỉ hiển thị menu đúng phạm vi vai trò, `httpClient.ts` tự gắn `Authorization: Bearer <token>` thông qua provider đăng ký từ `auth` để không phá vỡ quy tắc phụ thuộc của `shared/`.
 
 ## 6. Changed Files
 
-- `docs/database/schema.sql`: Chuẩn hóa 4 role, bổ sung bảng `refund_requests`, cột `checkin_open`, `marked_by_role`, `checked_in_at` và seed 6 tài khoản dev (mật khẩu mẫu `Ifbbpro@2026`).
-- `backend-php/*`: Toàn bộ REST API `/auth/*`, `/admin/*`, `/staff/*`, `/teacher/*`, `/student/*`.
-- `src/features/auth/*`: Toàn bộ module xác thực và phân quyền RBAC.
-- `src/pages/*`, `src/layouts/WorkspaceLayout.tsx`, `src/styles/rbac.css`, `src/app/router.tsx`: 4 không gian làm việc theo vai trò, trang `/login` và `/403` (giữ nghiêm chuẩn `0px`, `box-shadow: none`).
+- `docs/database/schema.sql`: Chuẩn hóa 4 role (14 bảng, thêm `refund_requests` và `audit_logs`), cột `checkin_open`, `marked_by_role`, `checked_in_at`, 1 tài khoản Admin duy nhất (`admin123@gmail.com`, chỉ lưu bcrypt hash) cùng 5 tài khoản dev mẫu (`staff`, `teacher`, `student`).
+- `backend-php/*`: Toàn bộ REST API `/auth/*`, `/admin/*`, `/staff/*`, `/teacher/*`, `/student/*` và middleware `audit.php`.
+- `src/features/auth/*`: Toàn bộ module xác thực và phân quyền RBAC (`ASSIGNABLE_ROLES`, `AuditLogRow`, kiểm tra phân quyền).
+- `src/pages/*`, `src/layouts/WorkspaceLayout.tsx`, `src/styles/rbac.css`, `src/app/router.tsx`: 4 không gian làm việc theo vai trò (kèm tab `Nhật ký hoạt động` cho Admin, chế độ chỉ xem `/teacher` cho Giáo vụ, bộ chọn học viên cho Admin tại `/student`), trang `/login` sạch (không lộ tài khoản mẫu) và `/403` (giữ nghiêm chuẩn `0px`, `box-shadow: none`).
 
 ## 7. API & Data Changes
 
-- Cập nhật `docs/api/API-CONTRACT.md` với danh sách endpoint xác thực và phân quyền 4 vai trò.
-- Bổ sung `ADR-005` trong `docs/decisions/DECISIONS.md`.
+- Cập nhật `docs/api/API-CONTRACT.md` với danh sách endpoint xác thực và phân quyền 4 vai trò (bao gồm `auditLogs`, khóa Admin duy nhất, `staff` chỉ xem `/teacher`, `admin` toàn quyền 4 khu vực).
+- Bổ sung & cập nhật `ADR-005` trong `docs/decisions/DECISIONS.md`.
 
 ## 8. Testing
 
-- Đã chạy `php -l` toàn bộ 10 file PHP, import `docs/database/schema.sql` trực tiếp vào MySQL XAMPP, chạy API thực tế kiểm thử đủ 4 vai trò (gồm test `403` khi Giáo vụ duyệt hoàn tiền, Giáo viên A trỏ sang lớp Giáo viên B, Học viên vào `/admin` & `/teacher` và Học viên tự check-in lớp mình vs lớp người khác).
-- Đã chạy `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm run build` và kiểm tra trực quan trình duyệt.
+- Đã chạy `php -l` toàn bộ 11 file PHP, import `docs/database/schema.sql` trực tiếp vào MySQL XAMPP, chạy kịch bản API live kiểm thử đủ 4 vai trò: Admin toàn quyền 4 khu vực & khóa Admin duy nhất (`403`), Giáo vụ chỉ xem `/teacher` (`200` GET, `403` POST/PATCH/Admin/Student), Giáo viên A trỏ lớp GV B (`403`), Học viên check-in lớp mình (`200`) vs lớp khác (`403`) và xác minh bản ghi `audit_logs`.
+- Đã chạy `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm run build`.
 
 ## 9. Known Issues
 
-- Mật khẩu seed `Ifbbpro@2026` và `jwt_secret` mặc định trong `backend-php/config/config.example.php` chỉ dùng cho môi trường dev cục bộ XAMPP; cần đổi qua `backend-php/config/config.php` hoặc biến môi trường khi triển khai thật.
+- `jwt_secret` mặc định trong `backend-php/config/config.example.php` chỉ dùng cho môi trường dev cục bộ XAMPP; cần cấu hình secret riêng qua `backend-php/config/config.php` hoặc biến môi trường khi triển khai thật.
 
 ## 10. Handover
 

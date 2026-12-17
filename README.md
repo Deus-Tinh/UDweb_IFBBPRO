@@ -121,7 +121,7 @@ Mở trình duyệt tại địa chỉ Vite in ra (mặc định `http://localho
 ### Chuẩn bị cơ sở dữ liệu & Backend PHP trên XAMPP
 
 1. Mở **XAMPP Control Panel** và bật **Apache** + **MySQL**.
-2. Truy cập `http://localhost/phpmyadmin`, chọn **Import** và nạp file `docs/database/schema.sql` để tạo database `ifbbpro_center` (13 bảng + 6 tài khoản mẫu thuộc 4 vai trò `admin`, `staff`, `teacher`, `student`, mật khẩu dev chung: `Ifbbpro@2026`).
+2. Truy cập `http://localhost/phpmyadmin`, chọn **Import** và nạp file `docs/database/schema.sql` để tạo database `ifbbpro_center` (14 bảng bao gồm `audit_logs`, 1 tài khoản Admin duy nhất bị khóa vai trò và 5 tài khoản dev thuộc 3 vai trò `staff`, `teacher`, `student`).
 3. Đồng bộ Backend PHP vào `xampp/htdocs/ifbbpro-api`:
    ```powershell
    .\backend-php\sync-to-xampp.ps1

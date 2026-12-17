@@ -1,10 +1,10 @@
 import type {
   AdminOverviewData,
   AttendanceRecordRow,
-  ClassOverviewRow,
   StaffOverviewData,
   StudentDashboardData,
   TeacherClassDetailData,
+  TeacherClassesData,
   UserRole,
 } from '@/features/auth/types/auth.types';
 import { httpRequest } from '@/shared/services';
@@ -18,7 +18,7 @@ export async function fetchAdminOverview(): Promise<AdminOverviewData> {
 
 export async function updateUserRole(
   userId: number,
-  role: UserRole,
+  role: Exclude<UserRole, 'admin'>,
   isActive?: boolean,
 ): Promise<void> {
   await httpRequest<ApiResponse<{ id: number; role: UserRole }>>(`/admin/users/${userId}/role`, {
@@ -113,10 +113,10 @@ export async function createRefundRequest(payload: {
   return res.message ?? 'Đã gửi yêu cầu hoàn tiền cho Admin duyệt.';
 }
 
-// ---------------- Teacher APIs (only role = teacher, own classes) ----------------
-export async function fetchTeacherClasses(): Promise<ClassOverviewRow[]> {
-  const res = await httpRequest<ApiResponse<{ classes: ClassOverviewRow[] }>>('/teacher/classes');
-  return res.data.classes;
+// ---------------- Teacher APIs (admin: full all, staff: read-only all, teacher: own classes) ----------------
+export async function fetchTeacherClasses(): Promise<TeacherClassesData> {
+  const res = await httpRequest<ApiResponse<TeacherClassesData>>('/teacher/classes');
+  return res.data;
 }
 
 export async function fetchTeacherClassDetail(classId: number): Promise<TeacherClassDetailData> {
@@ -193,18 +193,22 @@ export async function saveStudentGrade(
   return res.message ?? 'Đã lưu điểm học viên.';
 }
 
-// ---------------- Student APIs (only role = student, own classes) ----------------
-export async function fetchStudentDashboard(): Promise<StudentDashboardData> {
-  const res = await httpRequest<ApiResponse<StudentDashboardData>>('/student/dashboard');
+// ---------------- Student APIs (admin: any student, student: own classes) ----------------
+export async function fetchStudentDashboard(studentId?: number): Promise<StudentDashboardData> {
+  const query = studentId !== undefined ? `?studentId=${studentId}` : '';
+  const res = await httpRequest<ApiResponse<StudentDashboardData>>(`/student/dashboard${query}`);
   return res.data;
 }
 
-export async function submitStudentCheckIn(scheduleId: number): Promise<string> {
+export async function submitStudentCheckIn(
+  scheduleId: number,
+  studentId?: number,
+): Promise<string> {
   const res = await httpRequest<ApiResponse<{ scheduleId: number; status: string }>>(
     '/student/attendance/check-in',
     {
       method: 'POST',
-      body: { scheduleId },
+      body: studentId !== undefined ? { scheduleId, studentId } : { scheduleId },
     },
   );
   return res.message ?? 'Điểm danh thành công.';

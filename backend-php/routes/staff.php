@@ -8,7 +8,6 @@ function handle_staff_routes(PDO $pdo, string $method, string $path): bool
     }
 
     $user = require_auth($pdo);
-    // Giao vu va Admin duoc truy cap nghiep vu van hanh; teacher & student bi chan 403
     require_roles($user, ['staff', 'admin']);
 
     if ($method === 'GET' && $path === '/staff/overview') {
@@ -90,9 +89,12 @@ function handle_staff_routes(PDO $pdo, string $method, string $path): bool
             'INSERT INTO students (student_code, full_name, phone, email, status) VALUES (?, ?, ?, ?, "active")'
         );
         $stmt->execute([$code, $fullName, $phone, $email !== '' ? $email : null]);
+        $newId = (int) $pdo->lastInsertId();
+
+        record_audit_log($pdo, $user, 'CREATE_STUDENT', 'students', $newId, sprintf('Tạo hồ sơ học viên %s (%s)', $fullName, $code));
 
         send_success(
-            ['id' => (int) $pdo->lastInsertId(), 'studentCode' => $code, 'fullName' => $fullName],
+            ['id' => $newId, 'studentCode' => $code, 'fullName' => $fullName],
             'Đã tạo hồ sơ học viên mới.',
             201
         );
@@ -115,9 +117,12 @@ function handle_staff_routes(PDO $pdo, string $method, string $path): bool
              VALUES (?, ?, ?, "Cơ sở 1 - 128 Nguyễn Văn Cừ", ?, ?, 18, "open")'
         );
         $stmt->execute([$courseId, $teacherId > 0 ? $teacherId : null, $classCode, $room, $startDate]);
+        $newId = (int) $pdo->lastInsertId();
+
+        record_audit_log($pdo, $user, 'CREATE_CLASS', 'classes', $newId, sprintf('Mở lớp %s (phòng %s)', $classCode, $room));
 
         send_success(
-            ['id' => (int) $pdo->lastInsertId(), 'classCode' => $classCode],
+            ['id' => $newId, 'classCode' => $classCode],
             'Đã mở lớp mới và phân công giảng viên.',
             201
         );
@@ -141,8 +146,11 @@ function handle_staff_routes(PDO $pdo, string $method, string $path): bool
              VALUES (?, "class_session", ?, ?, ?, ?, ?, "open", 0, "Buổi học do phòng Giáo vụ xếp lịch.")'
         );
         $stmt->execute([$classId, $code, $title, $eventDate, $timeSlot, $location]);
+        $newId = (int) $pdo->lastInsertId();
 
-        send_success(['id' => (int) $pdo->lastInsertId(), 'scheduleCode' => $code], 'Đã xếp lịch học mới.', 201);
+        record_audit_log($pdo, $user, 'CREATE_SCHEDULE', 'schedules', $newId, sprintf('Xếp lịch lớp #%d: %s (%s)', $classId, $title, $eventDate));
+
+        send_success(['id' => $newId, 'scheduleCode' => $code], 'Đã xếp lịch học mới.', 201);
     }
 
     if ($method === 'POST' && preg_match('#^/staff/invoices/(\d+)/collect$#', $path, $m) === 1) {
@@ -154,7 +162,7 @@ function handle_staff_routes(PDO $pdo, string $method, string $path): bool
             send_error('VALIDATION_ERROR', 'Số tiền thu phải lớn hơn 0.', 400);
         }
 
-        $stmt = $pdo->prepare('SELECT id, amount_due, amount_paid, payment_status FROM tuition_invoices WHERE id = ?');
+        $stmt = $pdo->prepare('SELECT id, invoice_code, amount_due, amount_paid, payment_status FROM tuition_invoices WHERE id = ?');
         $stmt->execute([$invoiceId]);
         $inv = $stmt->fetch();
 
@@ -169,6 +177,15 @@ function handle_staff_routes(PDO $pdo, string $method, string $path): bool
             'UPDATE tuition_invoices SET amount_paid = ?, payment_status = ?, paid_at = NOW() WHERE id = ?'
         );
         $upd->execute([$newPaid, $newStatus, $invoiceId]);
+
+        record_audit_log(
+            $pdo,
+            $user,
+            'COLLECT_TUITION',
+            'tuition_invoices',
+            $invoiceId,
+            sprintf('Thu +%s đ cho phiếu %s (trạng thái: %s)', number_format($addAmount, 0, ',', '.'), $inv['invoice_code'], $newStatus)
+        );
 
         send_success(
             ['id' => $invoiceId, 'amountPaid' => $newPaid, 'paymentStatus' => $newStatus],
@@ -191,9 +208,19 @@ function handle_staff_routes(PDO $pdo, string $method, string $path): bool
              VALUES (?, ?, ?, ?, "pending")'
         );
         $stmt->execute([$invoiceId, $user['id'], $amount, $reason]);
+        $newId = (int) $pdo->lastInsertId();
+
+        record_audit_log(
+            $pdo,
+            $user,
+            'CREATE_REFUND_REQUEST',
+            'refund_requests',
+            $newId,
+            sprintf('Lập đề nghị hoàn %s đ cho phiếu #%d', number_format($amount, 0, ',', '.'), $invoiceId)
+        );
 
         send_success(
-            ['id' => (int) $pdo->lastInsertId(), 'status' => 'pending'],
+            ['id' => $newId, 'status' => 'pending'],
             'Đã lập đề nghị hoàn tiền và gửi Admin phê duyệt.',
             201
         );

@@ -8,15 +8,38 @@ function handle_student_routes(PDO $pdo, string $method, string $path): bool
     }
 
     $user = require_auth($pdo);
-    require_roles($user, ['student']);
+    // Admin toan quyen xem/thao tac thay bat ky hoc vien nao; Student chi xem/check-in cua chinh minh
+    require_roles($user, ['admin', 'student']);
 
-    if ($user['studentId'] === null) {
-        send_error('FORBIDDEN', 'Tài khoản chưa liên kết hồ sơ học viên.', 403);
-    }
-
+    $isAdmin = $user['role'] === 'admin';
+    $availableStudents = [];
     $studentId = $user['studentId'];
 
+    if ($isAdmin) {
+        $availableStudents = $pdo->query(
+            'SELECT id, student_code AS studentCode, full_name AS fullName, phone, email, status FROM students ORDER BY id ASC'
+        )->fetchAll();
+        $requestedStudentId = isset($_GET['studentId']) ? (int) $_GET['studentId'] : 0;
+        if ($requestedStudentId > 0) {
+            $studentId = $requestedStudentId;
+        } elseif (count($availableStudents) > 0) {
+            $studentId = (int) $availableStudents[0]['id'];
+        }
+    }
+
     if ($method === 'GET' && $path === '/student/dashboard') {
+        if ($studentId === null) {
+            send_success([
+                'activeStudentId' => null,
+                'availableStudents' => $availableStudents,
+                'classes' => [],
+                'schedules' => [],
+                'attendance' => [],
+                'grades' => [],
+                'tuitionInvoices' => [],
+            ]);
+        }
+
         $classesStmt = $pdo->prepare(
             'SELECT c.id, c.class_code AS classCode, co.title AS courseTitle, c.room, c.campus,
                     t.full_name AS teacherName, e.status AS enrollmentStatus
@@ -80,6 +103,8 @@ function handle_student_routes(PDO $pdo, string $method, string $path): bool
         $tuitionStmt->execute([$studentId]);
 
         send_success([
+            'activeStudentId' => $studentId,
+            'availableStudents' => $availableStudents,
             'classes' => $classesStmt->fetchAll(),
             'schedules' => $schedulesStmt->fetchAll(),
             'attendance' => $attendanceStmt->fetchAll(),
@@ -91,13 +116,14 @@ function handle_student_routes(PDO $pdo, string $method, string $path): bool
     if ($method === 'POST' && $path === '/student/attendance/check-in') {
         $body = read_json_body();
         $scheduleId = (int) ($body['scheduleId'] ?? 0);
+        $targetStudentId = $isAdmin ? (int) ($body['studentId'] ?? 0) : (int) $studentId;
 
-        if ($scheduleId <= 0) {
-            send_error('VALIDATION_ERROR', 'Thiếu mã buổi học cần điểm danh.', 400);
+        if ($scheduleId <= 0 || $targetStudentId <= 0) {
+            send_error('VALIDATION_ERROR', 'Thiếu mã buổi học hoặc mã học viên cần điểm danh.', 400);
         }
 
         $stmt = $pdo->prepare(
-            'SELECT id, class_id, event_date, checkin_open FROM schedules WHERE id = ? AND schedule_type = "class_session" LIMIT 1'
+            'SELECT id, class_id, title, event_date, checkin_open FROM schedules WHERE id = ? AND schedule_type = "class_session" LIMIT 1'
         );
         $stmt->execute([$scheduleId]);
         $schedule = $stmt->fetch();
@@ -107,27 +133,39 @@ function handle_student_routes(PDO $pdo, string $method, string $path): bool
         }
 
         $classId = (int) $schedule['class_id'];
-        // Bat buoc kiem tra hoc vien da ghi danh dung lop nay -> 403 neu co tinh check-in lop khac
-        assert_student_enrolled_class($pdo, $user, $classId);
+        assert_student_enrolled_class($pdo, $targetStudentId, $classId);
 
-        if (!(bool) $schedule['checkin_open']) {
+        if (!$isAdmin && !(bool) $schedule['checkin_open']) {
             send_error('CHECKIN_CLOSED', 'Buổi học này hiện chưa mở hoặc đã đóng cổng tự điểm danh.', 400);
         }
 
+        $markedByRole = $isAdmin ? 'admin' : 'student';
+        $note = $isAdmin ? 'Admin điểm danh hộ học viên' : 'Học viên tự điểm danh trực tuyến';
+
         $ins = $pdo->prepare(
             'INSERT INTO attendance (class_id, schedule_id, student_id, session_date, status, marked_by_role, checked_in_at, note)
-             VALUES (?, ?, ?, ?, "present", "student", NOW(), "Học viên tự điểm danh trực tuyến")
+             VALUES (?, ?, ?, ?, "present", ?, NOW(), ?)
              ON DUPLICATE KEY UPDATE schedule_id = VALUES(schedule_id), status = "present",
-                                     marked_by_role = "student", checked_in_at = NOW(), note = VALUES(note)'
+                                     marked_by_role = VALUES(marked_by_role), checked_in_at = NOW(), note = VALUES(note)'
         );
-        $ins->execute([$classId, $scheduleId, $studentId, $schedule['event_date']]);
+        $ins->execute([$classId, $scheduleId, $targetStudentId, $schedule['event_date'], $markedByRole, $note]);
+
+        record_audit_log(
+            $pdo,
+            $user,
+            $isAdmin ? 'ADMIN_STUDENT_CHECKIN' : 'STUDENT_SELF_CHECKIN',
+            'attendance',
+            $targetStudentId,
+            sprintf('%s cho HV #%d buổi "%s"', $isAdmin ? 'Admin check-in hộ' : 'Tự check-in', $targetStudentId, $schedule['title'])
+        );
 
         send_success([
             'scheduleId' => $scheduleId,
             'classId' => $classId,
+            'studentId' => $targetStudentId,
             'sessionDate' => $schedule['event_date'],
             'status' => 'present',
-        ], 'Điểm danh thành công.');
+        ], $isAdmin ? 'Admin đã điểm danh hộ học viên thành công.' : 'Điểm danh thành công.');
     }
 
     return false;

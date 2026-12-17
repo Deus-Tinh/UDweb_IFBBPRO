@@ -24,18 +24,26 @@ export function WorkspaceLayout() {
             </Link>
 
             <nav className="rbac-nav" aria-label="Điều hướng phân quyền">
-              <NavLink to={ROUTES.ADMIN} className="rbac-nav__link">
-                Admin
-              </NavLink>
-              <NavLink to={ROUTES.STAFF} className="rbac-nav__link">
-                Giáo vụ
-              </NavLink>
-              <NavLink to={ROUTES.TEACHER} className="rbac-nav__link">
-                Giáo viên
-              </NavLink>
-              <NavLink to={ROUTES.STUDENT} className="rbac-nav__link">
-                Học viên
-              </NavLink>
+              {user?.role === 'admin' && (
+                <NavLink to={ROUTES.ADMIN} className="rbac-nav__link">
+                  Admin
+                </NavLink>
+              )}
+              {(user?.role === 'admin' || user?.role === 'staff') && (
+                <NavLink to={ROUTES.STAFF} className="rbac-nav__link">
+                  Giáo vụ
+                </NavLink>
+              )}
+              {(user?.role === 'admin' || user?.role === 'staff' || user?.role === 'teacher') && (
+                <NavLink to={ROUTES.TEACHER} className="rbac-nav__link">
+                  {user.role === 'staff' ? 'Giáo viên (Chỉ xem)' : 'Giáo viên'}
+                </NavLink>
+              )}
+              {(user?.role === 'admin' || user?.role === 'student') && (
+                <NavLink to={ROUTES.STUDENT} className="rbac-nav__link">
+                  Học viên
+                </NavLink>
+              )}
             </nav>
           </div>
 

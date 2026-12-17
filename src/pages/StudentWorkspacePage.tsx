@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { CheckSquare } from '@phosphor-icons/react';
-import { fetchStudentDashboard, submitStudentCheckIn } from '@/features/auth';
-import type { StudentDashboardData } from '@/features/auth';
+import { fetchStudentDashboard, submitStudentCheckIn, useAuth } from '@/features/auth';
+import type { StudentDashboardData, UserRole } from '@/features/auth';
 import { HttpClientError } from '@/shared/services';
 
 type StudentTab = 'schedules' | 'attendance' | 'grades' | 'tuition';
@@ -10,19 +10,38 @@ function formatMoney(value: number): string {
   return `${new Intl.NumberFormat('vi-VN').format(value)} đ`;
 }
 
+function formatCheckInMethod(role: UserRole): string {
+  switch (role) {
+    case 'student':
+      return 'Tự check-in';
+    case 'admin':
+      return 'Admin điểm danh hộ';
+    case 'staff':
+      return 'Giáo vụ ghi nhận';
+    case 'teacher':
+      return 'Giáo viên chấm';
+  }
+}
+
 export function StudentWorkspacePage() {
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'admin';
   const [data, setData] = useState<StudentDashboardData | null>(null);
+  const [selectedStudentId, setSelectedStudentId] = useState<number | undefined>(undefined);
   const [activeTab, setActiveTab] = useState<StudentTab>('schedules');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const loadDashboard = useCallback(async () => {
+  const loadDashboard = useCallback(async (studentId?: number) => {
     setLoading(true);
     setError(null);
     try {
-      const dashboard = await fetchStudentDashboard();
+      const dashboard = await fetchStudentDashboard(studentId);
       setData(dashboard);
+      if (dashboard.activeStudentId !== null) {
+        setSelectedStudentId(dashboard.activeStudentId);
+      }
     } catch (err) {
       setError(err instanceof HttpClientError ? err.message : 'Không tải được dữ liệu học viên.');
     } finally {
@@ -36,6 +55,9 @@ export function StudentWorkspacePage() {
       .then((dashboard) => {
         if (!cancelled) {
           setData(dashboard);
+          if (dashboard.activeStudentId !== null) {
+            setSelectedStudentId(dashboard.activeStudentId);
+          }
           setError(null);
         }
       })
@@ -56,13 +78,22 @@ export function StudentWorkspacePage() {
     };
   }, []);
 
+  const handleSelectStudent = async (studentId: number) => {
+    setSelectedStudentId(studentId);
+    setNotice(null);
+    await loadDashboard(studentId);
+  };
+
   const handleCheckIn = async (scheduleId: number) => {
     setNotice(null);
     setError(null);
+    const targetId = isAdmin
+      ? (selectedStudentId ?? data?.activeStudentId ?? undefined)
+      : undefined;
     try {
-      const msg = await submitStudentCheckIn(scheduleId);
+      const msg = await submitStudentCheckIn(scheduleId, targetId);
       setNotice(msg);
-      await loadDashboard();
+      await loadDashboard(targetId);
     } catch (err) {
       setError(err instanceof HttpClientError ? err.message : 'Điểm danh thất bại.');
     }
@@ -72,12 +103,25 @@ export function StudentWorkspacePage() {
     <section className="rbac-page">
       <div className="rbac-page__header">
         <div>
-          <span className="rbac-tag rbac-tag--navy">CẤP 1 — HỌC VIÊN</span>
-          <h1>Lịch học, Tự điểm danh (Check-in), Điểm số &amp; Học phí</h1>
-          <p className="rbac-muted">
-            Học viên chỉ xem được thông tin lớp mình đã ghi danh và tự bấm điểm danh khi giảng viên
-            mở cổng check-in buổi học. Không thể truy cập vùng Admin, Giáo vụ hoặc Giáo viên.
-          </p>
+          {isAdmin ? (
+            <>
+              <span className="rbac-tag">CẤP 4 — ADMIN (XEM &amp; THAO TÁC HỘ HỌC VIÊN)</span>
+              <h1>Kiểm tra lịch học, điểm danh hộ, điểm số &amp; học phí học viên</h1>
+              <p className="rbac-muted">
+                Admin có thể chọn bất kỳ học viên nào trong trung tâm để kiểm tra thông tin học tập
+                và điểm danh hộ khi cần thiết. Mọi thao tác đều được ghi vào Nhật ký hoạt động.
+              </p>
+            </>
+          ) : (
+            <>
+              <span className="rbac-tag rbac-tag--navy">CẤP 1 — HỌC VIÊN</span>
+              <h1>Lịch học, Tự điểm danh (Check-in), Điểm số &amp; Học phí</h1>
+              <p className="rbac-muted">
+                Học viên chỉ xem được thông tin lớp mình đã ghi danh và tự bấm điểm danh khi giảng
+                viên mở cổng check-in buổi học.
+              </p>
+            </>
+          )}
         </div>
       </div>
 
@@ -93,21 +137,49 @@ export function StudentWorkspacePage() {
       )}
 
       {loading || !data ? (
-        <div className="rbac-card">Đang tải thông tin học tập của bạn...</div>
+        <div className="rbac-card">Đang tải thông tin học tập...</div>
       ) : (
         <>
+          {isAdmin && data.availableStudents.length > 0 && (
+            <div className="rbac-selector-bar">
+              <label htmlFor="admin-student-selector">
+                Chọn học viên để kiểm tra &amp; điểm danh hộ:
+              </label>
+              <select
+                id="admin-student-selector"
+                className="rbac-select-inline"
+                value={selectedStudentId ?? data.activeStudentId ?? ''}
+                onChange={(e) => void handleSelectStudent(Number(e.target.value))}
+              >
+                {data.availableStudents.map((st) => (
+                  <option key={st.id} value={st.id}>
+                    {st.studentCode} — {st.fullName} ({st.phone})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           <div className="rbac-kpi-grid">
-            {data.classes.map((cls) => (
-              <div key={cls.id} className="rbac-kpi-card">
-                <span>
-                  Lớp đang học • <code>{cls.classCode}</code>
-                </span>
-                <strong>{cls.courseTitle}</strong>
-                <span className="rbac-muted">
-                  GV: {cls.teacherName ?? 'Đang cập nhật'} • {cls.room}
-                </span>
+            {data.classes.length === 0 ? (
+              <div className="rbac-kpi-card">
+                <span>Lớp đã ghi danh</span>
+                <strong>0 lớp</strong>
+                <span className="rbac-muted">Học viên hiện chưa ghi danh lớp học nào.</span>
               </div>
-            ))}
+            ) : (
+              data.classes.map((cls) => (
+                <div key={cls.id} className="rbac-kpi-card">
+                  <span>
+                    Lớp đang học • <code>{cls.classCode}</code>
+                  </span>
+                  <strong>{cls.courseTitle}</strong>
+                  <span className="rbac-muted">
+                    GV: {cls.teacherName ?? 'Đang cập nhật'} • {cls.room}
+                  </span>
+                </div>
+              ))
+            )}
           </div>
 
           <div className="rbac-tabs" role="tablist">
@@ -151,7 +223,11 @@ export function StudentWorkspacePage() {
 
           {activeTab === 'schedules' && (
             <div className="rbac-card">
-              <h2>Lịch học lớp đã đăng ký &amp; Tự bấm điểm danh</h2>
+              <h2>
+                {isAdmin
+                  ? 'Lịch học của học viên & Điểm danh hộ (Admin)'
+                  : 'Lịch học lớp đã đăng ký & Tự bấm điểm danh'}
+              </h2>
               <div className="rbac-table-wrap">
                 <table className="rbac-table">
                   <thead>
@@ -179,6 +255,15 @@ export function StudentWorkspacePage() {
                             <span className={`rbac-status rbac-status--${sch.myAttendanceStatus}`}>
                               Đã điểm danh ({sch.myAttendanceStatus})
                             </span>
+                          ) : isAdmin ? (
+                            <button
+                              type="button"
+                              className="rbac-btn rbac-btn--primary rbac-btn--sm"
+                              onClick={() => void handleCheckIn(sch.id)}
+                            >
+                              <CheckSquare size={15} weight="bold" aria-hidden="true" />
+                              <span>Điểm danh hộ (Admin)</span>
+                            </button>
                           ) : sch.checkinOpen ? (
                             <button
                               type="button"
@@ -202,7 +287,7 @@ export function StudentWorkspacePage() {
 
           {activeTab === 'attendance' && (
             <div className="rbac-card">
-              <h2>Lịch sử điểm danh của tôi</h2>
+              <h2>{isAdmin ? 'Lịch sử điểm danh học viên' : 'Lịch sử điểm danh của tôi'}</h2>
               <div className="rbac-table-wrap">
                 <table className="rbac-table">
                   <thead>
@@ -226,7 +311,7 @@ export function StudentWorkspacePage() {
                             {att.status}
                           </span>
                         </td>
-                        <td>{att.markedByRole === 'student' ? 'Tự check-in' : 'Giáo viên chấm'}</td>
+                        <td>{formatCheckInMethod(att.markedByRole)}</td>
                         <td>{att.checkedInAt}</td>
                       </tr>
                     ))}
@@ -238,7 +323,7 @@ export function StudentWorkspacePage() {
 
           {activeTab === 'grades' && (
             <div className="rbac-card">
-              <h2>Kết quả học tập của tôi (chỉ xem)</h2>
+              <h2>{isAdmin ? 'Kết quả học tập học viên' : 'Kết quả học tập của tôi (chỉ xem)'}</h2>
               <div className="rbac-table-wrap">
                 <table className="rbac-table">
                   <thead>
@@ -274,7 +359,11 @@ export function StudentWorkspacePage() {
 
           {activeTab === 'tuition' && (
             <div className="rbac-card">
-              <h2>Thông tin học phí &amp; phiếu thu của tôi (chỉ xem)</h2>
+              <h2>
+                {isAdmin
+                  ? 'Thông tin học phí & phiếu thu học viên'
+                  : 'Thông tin học phí & phiếu thu của tôi (chỉ xem)'}
+              </h2>
               <div className="rbac-table-wrap">
                 <table className="rbac-table">
                   <thead>

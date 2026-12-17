@@ -165,9 +165,18 @@ function require_roles(array $user, array $allowedRoles): void
     }
 }
 
-function assert_teacher_owns_class(PDO $pdo, array $user, int $classId): void
+function assert_can_write_teacher_class(PDO $pdo, array $user, int $classId): void
 {
-    require_roles($user, ['teacher']);
+    require_roles($user, ['admin', 'teacher']);
+    if ($user['role'] === 'admin') {
+        $exists = $pdo->prepare('SELECT id FROM classes WHERE id = ? LIMIT 1');
+        $exists->execute([$classId]);
+        if (!$exists->fetch()) {
+            send_error('NOT_FOUND', 'Không tìm thấy lớp học.', 404);
+        }
+        return;
+    }
+
     if ($user['teacherId'] === null) {
         send_error('FORBIDDEN', 'Tài khoản chưa liên kết hồ sơ giảng viên.', 403);
     }
@@ -183,23 +192,33 @@ function assert_teacher_owns_class(PDO $pdo, array $user, int $classId): void
     }
 }
 
-function assert_student_enrolled_class(PDO $pdo, array $user, int $classId): int
+function assert_can_view_teacher_class(PDO $pdo, array $user, int $classId): void
 {
-    require_roles($user, ['student']);
-    if ($user['studentId'] === null) {
-        send_error('FORBIDDEN', 'Tài khoản chưa liên kết hồ sơ học viên.', 403);
+    require_roles($user, ['admin', 'staff', 'teacher']);
+    if ($user['role'] === 'admin' || $user['role'] === 'staff') {
+        $exists = $pdo->prepare('SELECT id FROM classes WHERE id = ? LIMIT 1');
+        $exists->execute([$classId]);
+        if (!$exists->fetch()) {
+            send_error('NOT_FOUND', 'Không tìm thấy lớp học.', 404);
+        }
+        return;
     }
 
+    assert_can_write_teacher_class($pdo, $user, $classId);
+}
+
+function assert_student_enrolled_class(PDO $pdo, int $studentId, int $classId): int
+{
     $stmt = $pdo->prepare(
         "SELECT id FROM enrollments WHERE student_id = ? AND class_id = ? AND status IN ('confirmed', 'pending') LIMIT 1"
     );
-    $stmt->execute([$user['studentId'], $classId]);
+    $stmt->execute([$studentId, $classId]);
     $row = $stmt->fetch();
 
     if (!$row) {
         send_error(
             'CLASS_ACCESS_DENIED',
-            'Học viên chỉ được xem và điểm danh trên lớp mình đã ghi danh.',
+            'Học viên chỉ được xem và điểm danh trên lớp đã ghi danh.',
             403
         );
     }

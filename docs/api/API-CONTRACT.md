@@ -70,22 +70,22 @@ Tương ứng với `src/shared/types/common.ts`:
 
 ### Danh mục Endpoint xác thực & phân quyền 4 vai trò (`backend-php/`)
 
-| Nhóm      | Phương thức & Endpoint                                                               | Vai trò được phép | Chức năng & Kiểm tra sở hữu                                                                |
-| --------- | ------------------------------------------------------------------------------------ | ----------------- | ------------------------------------------------------------------------------------------ |
-| Auth      | `POST /auth/login`                                                                   | Public            | Xác thực `email` + `password` (`bcrypt`), trả `token` & `user`                             |
-| Auth      | `GET /auth/me`                                                                       | Đã đăng nhập      | Trả thông tin tài khoản hiện tại + `assignedClassIds`                                      |
-| Auth      | `POST /auth/logout`                                                                  | Đã đăng nhập      | Đăng xuất phiên hiện tại                                                                   |
-| Admin     | `GET /admin/overview`                                                                | `admin`           | Tổng quan toàn bộ user, lớp, GV, HV, lịch, hoàn tiền                                       |
-| Admin     | `PATCH /admin/users/:id/role`                                                        | `admin`           | Đổi vai trò / trạng thái kích hoạt tài khoản                                               |
-| Admin     | `POST /admin/refunds/:id/decision`                                                   | `admin`           | Phê duyệt (`approved`) hoặc từ chối (`rejected`) hoàn tiền                                 |
-| Giáo vụ   | `GET /staff/overview`                                                                | `staff`, `admin`  | Dữ liệu vận hành (HV, GV, lớp, lịch, phiếu thu, đề nghị hoàn tiền)                         |
-| Giáo vụ   | `POST /staff/students`, `/staff/classes`, `/staff/schedules`                         | `staff`, `admin`  | Tạo hồ sơ HV, mở lớp & phân công GV, xếp lịch học                                          |
-| Giáo vụ   | `POST /staff/invoices/:id/collect`, `POST /staff/refunds`                            | `staff`, `admin`  | Ghi nhận thu học phí & lập đề nghị hoàn tiền (`pending`) gửi Admin duyệt                   |
-| Giáo viên | `GET /teacher/classes`, `GET /teacher/classes/:id`                                   | `teacher`         | Chỉ trả lớp của GV đó (`assert_teacher_owns_class` → `403` nếu lớp khác)                   |
-| Giáo viên | `POST /teacher/classes/:id/schedules`, `PATCH /teacher/schedules/:id/checkin-toggle` | `teacher`         | Thêm lịch học & bật/tắt cổng tự điểm danh cho lớp mình dạy                                 |
-| Giáo viên | `POST /teacher/classes/:id/attendance`, `POST /teacher/classes/:id/grades`           | `teacher`         | Chấm/sửa điểm danh và nhập điểm cho HV thuộc lớp mình dạy                                  |
-| Học viên  | `GET /student/dashboard`                                                             | `student`         | Chỉ trả lớp, lịch học, điểm danh, điểm số, học phí của chính HV đó                         |
-| Học viên  | `POST /student/attendance/check-in`                                                  | `student`         | Tự điểm danh cho buổi học có `checkin_open = 1` thuộc lớp đã ghi danh (`403` nếu khác lớp) |
+| Nhóm      | Phương thức & Endpoint                                                               | Vai trò được phép           | Chức năng & Kiểm tra sở hữu                                                                                |
+| --------- | ------------------------------------------------------------------------------------ | --------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Auth      | `POST /auth/login`                                                                   | Public                      | Xác thực `email` + `password` (`bcrypt`), trả `token` & `user`                                             |
+| Auth      | `GET /auth/me`                                                                       | Đã đăng nhập                | Trả thông tin tài khoản hiện tại + `assignedClassIds`                                                      |
+| Auth      | `POST /auth/logout`                                                                  | Đã đăng nhập                | Đăng xuất phiên hiện tại                                                                                   |
+| Admin     | `GET /admin/overview`                                                                | `admin`                     | Tổng quan toàn bộ user, lớp, GV, HV, lịch, hoàn tiền và `auditLogs` (100 dòng gần nhất)                    |
+| Admin     | `PATCH /admin/users/:id/role`                                                        | `admin`                     | Chỉ đổi vai trò trong nhóm `staff`, `teacher`, `student`; khóa cứng tài khoản Admin duy nhất (`403`)       |
+| Admin     | `POST /admin/refunds/:id/decision`                                                   | `admin`                     | Phê duyệt (`approved`) hoặc từ chối (`rejected`) hoàn tiền + ghi `audit_logs`                              |
+| Giáo vụ   | `GET /staff/overview`                                                                | `staff`, `admin`            | Dữ liệu vận hành (HV, GV, lớp, lịch, phiếu thu, đề nghị hoàn tiền)                                         |
+| Giáo vụ   | `POST /staff/students`, `/staff/classes`, `/staff/schedules`                         | `staff`, `admin`            | Tạo hồ sơ HV, mở lớp & phân công GV, xếp lịch học + ghi `audit_logs`                                       |
+| Giáo vụ   | `POST /staff/invoices/:id/collect`, `POST /staff/refunds`                            | `staff`, `admin`            | Ghi nhận thu học phí & lập đề nghị hoàn tiền (`pending`) gửi Admin duyệt + ghi `audit_logs`                |
+| Giáo viên | `GET /teacher/classes`, `GET /teacher/classes/:id`                                   | `admin`, `staff`, `teacher` | Admin/Staff xem tất cả lớp (`canWrite: true/false`); Teacher chỉ xem lớp mình dạy (`403` lớp khác)         |
+| Giáo viên | `POST /teacher/classes/:id/schedules`, `PATCH /teacher/schedules/:id/checkin-toggle` | `admin`, `teacher`          | Thêm lịch học & bật/tắt cổng check-in (Admin mọi lớp, Teacher lớp mình; Staff → `403`) + ghi `audit_logs`  |
+| Giáo viên | `POST /teacher/classes/:id/attendance`, `POST /teacher/classes/:id/grades`           | `admin`, `teacher`          | Chấm điểm danh & nhập điểm (Admin mọi lớp `marked_by_role='admin'`, Teacher lớp mình; Staff → `403`)       |
+| Học viên  | `GET /student/dashboard[?studentId=:id]`                                             | `admin`, `student`          | Admin xem mọi HV (`availableStudents`); Student chỉ xem lớp, lịch, điểm danh, điểm, học phí của chính mình |
+| Học viên  | `POST /student/attendance/check-in`                                                  | `admin`, `student`          | Student tự check-in khi `checkin_open = 1`; Admin check-in hộ theo `studentId` (`marked_by_role='admin'`)  |
 
 ## 4. Quy tắc thay đổi API Contract
 

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  ASSIGNABLE_ROLES,
   decideRefundRequest,
   fetchAdminOverview,
   ROLE_SHORT_LABELS,
@@ -8,9 +9,8 @@ import {
 import type { AdminOverviewData, UserRole } from '@/features/auth';
 import { HttpClientError } from '@/shared/services';
 
-type AdminTab = 'users' | 'refunds' | 'classes' | 'people';
-
-const ALL_ROLES: readonly UserRole[] = ['admin', 'staff', 'teacher', 'student'];
+type AdminTab = 'users' | 'refunds' | 'classes' | 'people' | 'audit';
+type AssignableRole = Exclude<UserRole, 'admin'>;
 
 function formatMoney(value: number): string {
   return `${new Intl.NumberFormat('vi-VN').format(value)} đ`;
@@ -60,7 +60,7 @@ export function AdminWorkspacePage() {
     };
   }, []);
 
-  const handleRoleChange = async (userId: number, role: UserRole) => {
+  const handleRoleChange = async (userId: number, role: AssignableRole) => {
     setNotice(null);
     setError(null);
     try {
@@ -137,6 +137,10 @@ export function AdminWorkspacePage() {
               <span>Hoàn tiền chờ duyệt</span>
               <strong>{data.summary.pendingRefundsCount}</strong>
             </div>
+            <div className="rbac-kpi-card">
+              <span>Nhật ký hoạt động</span>
+              <strong>{data.summary.auditLogsCount}</strong>
+            </div>
           </div>
 
           <div className="rbac-tabs" role="tablist">
@@ -176,6 +180,15 @@ export function AdminWorkspacePage() {
             >
               Giáo viên &amp; Học viên
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'audit'}
+              className={`rbac-tab${activeTab === 'audit' ? ' is-active' : ''}`}
+              onClick={() => setActiveTab('audit')}
+            >
+              Nhật ký hoạt động ({data.auditLogs.length})
+            </button>
           </div>
 
           {activeTab === 'users' && (
@@ -183,6 +196,11 @@ export function AdminWorkspacePage() {
               <h2>
                 Quản lý phân quyền 4 vai trò (bảng <code>users</code>)
               </h2>
+              <p className="rbac-muted" style={{ marginBottom: '0.9rem' }}>
+                Hệ thống khóa cứng <strong>1 tài khoản Admin duy nhất</strong>. Admin chỉ phân quyền
+                vai trò <strong>Giáo vụ</strong>, <strong>Giáo viên</strong> hoặc{' '}
+                <strong>Học viên</strong> cho các tài khoản còn lại.
+              </p>
               <div className="rbac-table-wrap">
                 <table className="rbac-table">
                   <thead>
@@ -208,20 +226,24 @@ export function AdminWorkspacePage() {
                           </span>
                         </td>
                         <td>
-                          <select
-                            aria-label={`Chọn vai trò cho ${u.email}`}
-                            value={u.role}
-                            onChange={(e) =>
-                              void handleRoleChange(u.id, e.target.value as UserRole)
-                            }
-                            className="rbac-select-inline"
-                          >
-                            {ALL_ROLES.map((r) => (
-                              <option key={r} value={r}>
-                                {ROLE_SHORT_LABELS[r]}
-                              </option>
-                            ))}
-                          </select>
+                          {u.role === 'admin' ? (
+                            <span className="rbac-locked-badge">Admin duy nhất (Đã khóa)</span>
+                          ) : (
+                            <select
+                              aria-label={`Chọn vai trò cho ${u.email}`}
+                              value={u.role}
+                              onChange={(e) =>
+                                void handleRoleChange(u.id, e.target.value as AssignableRole)
+                              }
+                              className="rbac-select-inline"
+                            >
+                              {ASSIGNABLE_ROLES.map((r) => (
+                                <option key={r} value={r}>
+                                  {ROLE_SHORT_LABELS[r]}
+                                </option>
+                              ))}
+                            </select>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -417,6 +439,58 @@ export function AdminWorkspacePage() {
                   </table>
                 </div>
               </div>
+            </div>
+          )}
+
+          {activeTab === 'audit' && (
+            <div className="rbac-card">
+              <h2>
+                Nhật ký hoạt động hệ thống (bảng <code>audit_logs</code>)
+              </h2>
+              <p className="rbac-muted" style={{ marginBottom: '0.9rem' }}>
+                Tự động ghi nhận mọi thao tác thay đổi dữ liệu của Admin, Giáo vụ, Giáo viên và Học
+                viên (hiển thị tối đa 100 bản ghi gần nhất).
+              </p>
+              {data.auditLogs.length === 0 ? (
+                <p className="rbac-muted">Chưa có bản ghi nhật ký hoạt động nào.</p>
+              ) : (
+                <div className="rbac-table-wrap">
+                  <table className="rbac-table">
+                    <thead>
+                      <tr>
+                        <th>Thời gian</th>
+                        <th>Người thực hiện</th>
+                        <th>Vai trò</th>
+                        <th>Hành động</th>
+                        <th>Bảng</th>
+                        <th>Chi tiết</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.auditLogs.map((log) => (
+                        <tr key={log.id}>
+                          <td>
+                            <code>{log.createdAt}</code>
+                          </td>
+                          <td>{log.actorName}</td>
+                          <td>
+                            <span className={`rbac-role-chip rbac-role-chip--${log.actorRole}`}>
+                              {ROLE_SHORT_LABELS[log.actorRole]}
+                            </span>
+                          </td>
+                          <td>
+                            <code>{log.action}</code>
+                          </td>
+                          <td>
+                            <code>{log.targetTable}</code>
+                          </td>
+                          <td>{log.detail}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           )}
         </>

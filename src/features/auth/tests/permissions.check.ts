@@ -1,5 +1,6 @@
 import type { AuthUser } from '@/features/auth/types/auth.types';
 import {
+  ASSIGNABLE_ROLES,
   canAccessClass,
   getDefaultRouteForRole,
   hasPermission,
@@ -24,11 +25,39 @@ export function verifyRbacMatrix(): void {
     'Role hierarchy must be admin > staff > teacher > student',
   );
 
-  // Maker-checker separation: only admin approves refunds; staff requests refunds
+  // Single-admin rule: assignable dropdown never includes admin
+  assert(
+    !(ASSIGNABLE_ROLES as readonly string[]).includes('admin'),
+    'admin role must not be assignable via role management',
+  );
+
+  // Admin full-system authority across all 4 workspaces + audit logs
+  assert(hasPermission('admin', 'audit:view'), 'admin must view audit logs');
   assert(hasPermission('admin', 'refunds:approve'), 'admin must approve refunds');
+  assert(
+    hasPermission('admin', 'classes:view_all_teaching') &&
+      hasPermission('admin', 'attendance:manage_own') &&
+      hasPermission('admin', 'grades:manage_own'),
+    'admin must have full read/write teaching access across all classes',
+  );
+  assert(
+    hasPermission('admin', 'student:view_any') && hasPermission('admin', 'student:checkin_any'),
+    'admin must inspect and check in for any student',
+  );
+
+  // Staff: operational + read-only /teacher view, no refund approval, no role management, no teaching write
   assert(!hasPermission('staff', 'refunds:approve'), 'staff must NOT approve refunds');
   assert(hasPermission('staff', 'refunds:request'), 'staff must request refunds');
   assert(!hasPermission('staff', 'system:manage_roles'), 'staff must NOT manage system roles');
+  assert(
+    hasPermission('staff', 'classes:view_all_teaching'),
+    'staff must have read-only access to teaching classes',
+  );
+  assert(
+    !hasPermission('staff', 'attendance:manage_own') &&
+      !hasPermission('staff', 'grades:manage_own'),
+    'staff must NOT write attendance or grades',
+  );
 
   // Teacher scope: only own classes
   const teacherA: AuthUser = {

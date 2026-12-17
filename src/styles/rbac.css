@@ -546,6 +546,45 @@
   border-color: #dc2626;
 }
 
+.rbac-status--absent_excused {
+  background-color: #e8f1ff;
+  color: #1e40af;
+  border-color: #0d5ef4;
+}
+
+.rbac-locked-badge {
+  display: inline-block;
+  padding: 0.24rem 0.55rem;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.75rem;
+  font-weight: 700;
+  background-color: #f1f5f9;
+  color: #334155;
+  border: 1px solid #94a3b8;
+}
+
+.rbac-selector-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 0.85rem 1.15rem;
+  background-color: #ffffff;
+  border: 1px solid #0d5ef4;
+}
+
+.rbac-selector-bar label {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: #0b1933;
+}
+
+.rbac-selector-bar select {
+  width: auto;
+  min-width: 280px;
+}
+
 .rbac-forbidden {
   max-width: 680px;
   margin: 1.5rem auto;

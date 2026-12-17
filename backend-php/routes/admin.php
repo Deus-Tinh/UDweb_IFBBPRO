@@ -59,6 +59,14 @@ function handle_admin_routes(PDO $pdo, string $method, string $path): bool
              ORDER BY r.id DESC'
         )->fetchAll();
 
+        $auditLogs = $pdo->query(
+            'SELECT id, actor_user_id AS actorUserId, actor_name AS actorName, actor_role AS actorRole,
+                    action, target_table AS targetTable, target_id AS targetId, detail, created_at AS createdAt
+             FROM audit_logs
+             ORDER BY id DESC
+             LIMIT 100'
+        )->fetchAll();
+
         send_success([
             'summary' => [
                 'usersCount' => count($users),
@@ -67,6 +75,7 @@ function handle_admin_routes(PDO $pdo, string $method, string $path): bool
                 'studentsCount' => count($students),
                 'schedulesCount' => count($schedules),
                 'pendingRefundsCount' => count(array_filter($refunds, static fn($r) => $r['status'] === 'pending')),
+                'auditLogsCount' => count($auditLogs),
             ],
             'users' => $users,
             'classes' => $classes,
@@ -74,6 +83,7 @@ function handle_admin_routes(PDO $pdo, string $method, string $path): bool
             'students' => $students,
             'schedules' => $schedules,
             'refundRequests' => $refunds,
+            'auditLogs' => $auditLogs,
         ]);
     }
 
@@ -83,12 +93,34 @@ function handle_admin_routes(PDO $pdo, string $method, string $path): bool
         $newRole = (string) ($body['role'] ?? '');
         $isActive = isset($body['isActive']) ? (int) (bool) $body['isActive'] : null;
 
-        if (!in_array($newRole, ['admin', 'staff', 'teacher', 'student'], true)) {
-            send_error('VALIDATION_ERROR', 'Vai trò không hợp lệ (chỉ chấp nhận admin, staff, teacher, student).', 400);
+        // Chi ton tai 1 Admin duy nhat: cam phong them Admin qua API
+        if ($newRole === 'admin') {
+            send_error(
+                'ADMIN_ROLE_LOCKED',
+                'Hệ thống chỉ có 1 tài khoản Admin duy nhất. Chỉ được phân quyền Giáo vụ, Giáo viên hoặc Học viên.',
+                403
+            );
         }
 
-        if ($targetId === $user['id'] && ($newRole !== 'admin' || $isActive === 0)) {
-            send_error('SELF_LOCKOUT', 'Admin không thể tự hạ quyền hoặc tự khóa tài khoản đang đăng nhập.', 400);
+        if (!in_array($newRole, ['staff', 'teacher', 'student'], true)) {
+            send_error('VALIDATION_ERROR', 'Vai trò không hợp lệ (chỉ chấp nhận staff, teacher, student).', 400);
+        }
+
+        $targetStmt = $pdo->prepare('SELECT id, email, role FROM users WHERE id = ? LIMIT 1');
+        $targetStmt->execute([$targetId]);
+        $targetRow = $targetStmt->fetch();
+
+        if (!$targetRow) {
+            send_error('NOT_FOUND', 'Không tìm thấy tài khoản cần phân quyền.', 404);
+        }
+
+        // Khoa cung tai khoan Admin duy nhat
+        if ($targetRow['role'] === 'admin') {
+            send_error(
+                'ADMIN_ACCOUNT_LOCKED',
+                'Không thể thay đổi vai trò hoặc khóa tài khoản Admin duy nhất của hệ thống.',
+                403
+            );
         }
 
         if ($isActive !== null) {
@@ -99,13 +131,14 @@ function handle_admin_routes(PDO $pdo, string $method, string $path): bool
             $stmt->execute([$newRole, $targetId]);
         }
 
-        if ($stmt->rowCount() === 0) {
-            $exists = $pdo->prepare('SELECT id FROM users WHERE id = ?');
-            $exists->execute([$targetId]);
-            if (!$exists->fetch()) {
-                send_error('NOT_FOUND', 'Không tìm thấy tài khoản cần phân quyền.', 404);
-            }
-        }
+        record_audit_log(
+            $pdo,
+            $user,
+            'UPDATE_USER_ROLE',
+            'users',
+            $targetId,
+            sprintf('Đổi vai trò %s từ %s sang %s', $targetRow['email'], $targetRow['role'], $newRole)
+        );
 
         send_success(['id' => $targetId, 'role' => $newRole], 'Đã cập nhật phân quyền tài khoản.');
     }
@@ -121,7 +154,7 @@ function handle_admin_routes(PDO $pdo, string $method, string $path): bool
 
         $pdo->beginTransaction();
         try {
-            $stmt = $pdo->prepare('SELECT id, invoice_id, status FROM refund_requests WHERE id = ? FOR UPDATE');
+            $stmt = $pdo->prepare('SELECT id, invoice_id, amount, status FROM refund_requests WHERE id = ? FOR UPDATE');
             $stmt->execute([$refundId]);
             $refund = $stmt->fetch();
 
@@ -146,6 +179,21 @@ function handle_admin_routes(PDO $pdo, string $method, string $path): bool
             }
 
             $pdo->commit();
+
+            record_audit_log(
+                $pdo,
+                $user,
+                $decision === 'approved' ? 'APPROVE_REFUND' : 'REJECT_REFUND',
+                'refund_requests',
+                $refundId,
+                sprintf(
+                    '%s yêu cầu hoàn tiền #%d (số tiền %s đ)',
+                    $decision === 'approved' ? 'Phê duyệt' : 'Từ chối',
+                    $refundId,
+                    number_format((int) $refund['amount'], 0, ',', '.')
+                )
+            );
+
             send_success(
                 ['id' => $refundId, 'status' => $decision],
                 $decision === 'approved' ? 'Admin đã phê duyệt hoàn tiền.' : 'Admin đã từ chối yêu cầu hoàn tiền.'

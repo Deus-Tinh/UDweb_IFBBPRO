@@ -93,7 +93,7 @@ export const router = createBrowserRouter([
   },
   {
     path: ROUTES.TEACHER,
-    element: <ProtectedRoute allowedRoles={['teacher']} />,
+    element: <ProtectedRoute allowedRoles={['admin', 'staff', 'teacher']} />,
     children: [
       {
         element: <WorkspaceLayout />,
@@ -108,7 +108,7 @@ export const router = createBrowserRouter([
   },
   {
     path: ROUTES.STUDENT,
-    element: <ProtectedRoute allowedRoles={['student']} />,
+    element: <ProtectedRoute allowedRoles={['admin', 'student']} />,
     children: [
       {
         element: <WorkspaceLayout />,

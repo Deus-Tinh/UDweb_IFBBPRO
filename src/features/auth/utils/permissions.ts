@@ -22,19 +22,34 @@ export const ROLE_SHORT_LABELS: Record<UserRole, string> = {
   student: 'Học viên',
 };
 
+/** Chi ton tai 1 tai khoan Admin duy nhat: chi cho phep phan quyen cac vai tro ben duoi */
+export const ASSIGNABLE_ROLES: readonly Exclude<UserRole, 'admin'>[] = [
+  'staff',
+  'teacher',
+  'student',
+];
+
 export const ROLE_PERMISSIONS: Record<UserRole, readonly PermissionKey[]> = {
   admin: [
     'system:manage_roles',
+    'audit:view',
     'refunds:approve',
     'refunds:request',
     'classes:manage_all',
+    'classes:view_all_teaching',
     'teachers:manage_all',
     'students:manage_all',
     'schedules:manage_all',
+    'schedules:manage_own',
     'tuition:collect',
+    'attendance:manage_own',
+    'grades:manage_own',
+    'student:view_any',
+    'student:checkin_any',
   ],
   staff: [
     'classes:manage_all',
+    'classes:view_all_teaching',
     'teachers:manage_all',
     'students:manage_all',
     'schedules:manage_all',

@@ -232,13 +232,39 @@ CREATE TABLE IF NOT EXISTS `consultation_requests` (
   KEY `idx_consultation_status` (`status`, `created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- 14. Nhat ky hoat dong he thong (Audit Logs — theo doi thao tac Admin/Giao vu/GV/HV)
+CREATE TABLE IF NOT EXISTS `audit_logs` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `actor_user_id` INT UNSIGNED NOT NULL,
+  `actor_name` VARCHAR(120) NOT NULL,
+  `actor_role` ENUM('admin', 'staff', 'teacher', 'student') NOT NULL,
+  `action` VARCHAR(80) NOT NULL,
+  `target_table` VARCHAR(64) NOT NULL,
+  `target_id` INT UNSIGNED NULL,
+  `detail` VARCHAR(255) NOT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_audit_created` (`created_at`),
+  KEY `idx_audit_actor` (`actor_user_id`),
+  CONSTRAINT `fk_audit_actor` FOREIGN KEY (`actor_user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- ============================================================================
 -- Seed du lieu mau (chi dung cho moi truong dev cuc bo XAMPP)
--- Mat khau mac dinh cua tat ca tai khoan mau ben duoi: Ifbbpro@2026
 -- ============================================================================
 
+-- Tai khoan Admin duy nhat cua he thong (cap nhat neu id=1 da ton tai)
+INSERT INTO `users` (`id`, `email`, `password_hash`, `full_name`, `role`, `is_active`) VALUES
+  (1, 'admin123@gmail.com', '$2y$10$28en8J7EnFry.iD5jSxWnO3ssyAVJgUvuIFZm4ti.rPogND2WoU1q', 'Quản trị viên IFBBPRO (Admin)', 'admin', 1)
+ON DUPLICATE KEY UPDATE
+  `email` = VALUES(`email`),
+  `password_hash` = VALUES(`password_hash`),
+  `full_name` = VALUES(`full_name`),
+  `role` = 'admin',
+  `is_active` = 1;
+
+-- Cac tai khoan mau cho Giao vu, Giao vien va Hoc vien (mat khau dev: Ifbbpro@2026)
 INSERT IGNORE INTO `users` (`id`, `email`, `password_hash`, `full_name`, `role`, `is_active`) VALUES
-  (1, 'admin@ifbbpro.edu.vn', '$2y$10$eTzK47AxMtLjijPTAGoP/.fojyoOPBx.UYfxw89rANO8LhRH2ir56', 'Nguyễn Hoàng Quân (Admin)', 'admin', 1),
   (2, 'giaovu@ifbbpro.edu.vn', '$2y$10$eTzK47AxMtLjijPTAGoP/.fojyoOPBx.UYfxw89rANO8LhRH2ir56', 'Trần Thị Minh Thư (Giáo vụ)', 'staff', 1),
   (3, 'gv.anh@ifbbpro.edu.vn', '$2y$10$eTzK47AxMtLjijPTAGoP/.fojyoOPBx.UYfxw89rANO8LhRH2ir56', 'ThS. Trần Lan Anh', 'teacher', 1),
   (4, 'gv.minh@ifbbpro.edu.vn', '$2y$10$eTzK47AxMtLjijPTAGoP/.fojyoOPBx.UYfxw89rANO8LhRH2ir56', 'ThS. Phạm Đức Minh', 'teacher', 1),

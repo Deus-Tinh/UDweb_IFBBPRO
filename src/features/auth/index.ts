@@ -29,6 +29,7 @@ export {
 } from './services/workspaceService';
 
 export {
+  ASSIGNABLE_ROLES,
   canAccessClass,
   getDefaultRouteForRole,
   hasAnyRole,
@@ -44,6 +45,7 @@ export type {
   AdminOverviewData,
   AdminUserRow,
   AttendanceRecordRow,
+  AuditLogRow,
   AuthUser,
   ClassOverviewRow,
   LoginPayload,
@@ -56,6 +58,7 @@ export type {
   StudentScheduleRow,
   StudentSummaryRow,
   TeacherClassDetailData,
+  TeacherClassesData,
   TeacherStudentRow,
   TeacherSummaryRow,
   TuitionInvoiceRow,
