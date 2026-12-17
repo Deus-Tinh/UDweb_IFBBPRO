@@ -162,11 +162,15 @@ function handle_staff_routes(PDO $pdo, string $method, string $path): bool
     if ($method === 'POST' && preg_match('#^/staff/invoices/(\d+)/collect$#', $path, $m) === 1) {
         $invoiceId = (int) $m[1];
         $body = read_json_body();
-        $addAmount = (int) ($body['amount'] ?? 0);
+        $rawAmount = $body['amount'] ?? null;
+        $parsedAmount = is_int($rawAmount)
+            ? $rawAmount
+            : ((is_string($rawAmount) || is_float($rawAmount)) ? filter_var($rawAmount, FILTER_VALIDATE_INT) : false);
 
-        if ($addAmount <= 0) {
-            send_error('VALIDATION_ERROR', 'Số tiền thu phải lớn hơn 0.', 400);
+        if ($parsedAmount === false || $parsedAmount <= 0) {
+            send_error('VALIDATION_ERROR', 'Số tiền thu phải là số nguyên dương lớn hơn 0.', 400);
         }
+        $addAmount = (int) $parsedAmount;
 
         $pdo->beginTransaction();
         try {
@@ -186,7 +190,23 @@ function handle_staff_routes(PDO $pdo, string $method, string $path): bool
                 send_error('INVOICE_CLOSED', 'Phiếu thu này đã hoàn tất hoặc đã hoàn tiền, không thể thu thêm.', 400);
             }
 
-            $newPaid = min((int) $inv['amount_due'], (int) $inv['amount_paid'] + $addAmount);
+            $remaining = (int) $inv['amount_due'] - (int) $inv['amount_paid'];
+            if ($remaining <= 0) {
+                $pdo->rollBack();
+                send_error('INVOICE_CLOSED', 'Phiếu thu này không còn công nợ cần thu.', 400);
+            }
+
+            if ($addAmount > $remaining) {
+                $pdo->rollBack();
+                send_error(
+                    'PAYMENT_EXCEEDS_BALANCE',
+                    'Số tiền thu vượt quá công nợ còn lại.',
+                    400
+                );
+            }
+
+            $newPaid = (int) $inv['amount_paid'] + $addAmount;
+            $newRemaining = (int) $inv['amount_due'] - $newPaid;
             $newStatus = $newPaid >= (int) $inv['amount_due'] ? 'paid' : 'partial';
 
             $upd = $pdo->prepare(
@@ -208,16 +228,31 @@ function handle_staff_routes(PDO $pdo, string $method, string $path): bool
             'COLLECT_TUITION',
             'tuition_invoices',
             $invoiceId,
-            sprintf('Thu +%s đ cho phiếu %s (trạng thái: %s)', number_format($addAmount, 0, ',', '.'), $inv['invoice_code'], $newStatus)
+            sprintf(
+                'Thu +%s đ cho phiếu %s (còn nợ: %s đ, trạng thái: %s)',
+                number_format($addAmount, 0, ',', '.'),
+                $inv['invoice_code'],
+                number_format($newRemaining, 0, ',', '.'),
+                $newStatus
+            )
         );
 
         send_success(
-            ['id' => $invoiceId, 'amountPaid' => $newPaid, 'paymentStatus' => $newStatus],
+            [
+                'id' => $invoiceId,
+                'collectedAmount' => $addAmount,
+                'amountPaid' => $newPaid,
+                'remainingBalance' => $newRemaining,
+                'paymentStatus' => $newStatus,
+            ],
             'Đã ghi nhận thu học phí.'
         );
     }
 
     if ($method === 'POST' && $path === '/staff/refunds') {
+        // Tach biet nguoi lap va nguoi duyet (Maker-Checker): chi Giao vu duoc lap yeu cau hoan tien
+        require_roles($user, ['staff']);
+
         $body = read_json_body();
         $invoiceId = (int) ($body['invoiceId'] ?? 0);
         $amount = (int) ($body['amount'] ?? 0);

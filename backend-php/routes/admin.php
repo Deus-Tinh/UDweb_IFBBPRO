@@ -48,6 +48,7 @@ function handle_admin_routes(PDO $pdo, string $method, string $path): bool
             'SELECT r.id, r.invoice_id AS invoiceId, ti.invoice_code AS invoiceCode,
                     st.full_name AS studentName, c.class_code AS classCode,
                     r.amount, r.reason, r.status, r.created_at AS createdAt, r.decided_at AS decidedAt,
+                    r.requested_by_user_id AS requestedByUserId,
                     req.full_name AS requestedByName, app.full_name AS approvedByName
              FROM refund_requests r
              JOIN tuition_invoices ti ON ti.id = r.invoice_id
@@ -166,13 +167,24 @@ function handle_admin_routes(PDO $pdo, string $method, string $path): bool
 
         $pdo->beginTransaction();
         try {
-            $stmt = $pdo->prepare('SELECT id, invoice_id, amount, status FROM refund_requests WHERE id = ? FOR UPDATE');
+            $stmt = $pdo->prepare(
+                'SELECT id, invoice_id, amount, status, requested_by_user_id FROM refund_requests WHERE id = ? FOR UPDATE'
+            );
             $stmt->execute([$refundId]);
             $refund = $stmt->fetch();
 
             if (!$refund) {
                 $pdo->rollBack();
                 send_error('NOT_FOUND', 'Không tìm thấy yêu cầu hoàn tiền.', 404);
+            }
+
+            if ((int) $refund['requested_by_user_id'] === (int) $user['id']) {
+                $pdo->rollBack();
+                send_error(
+                    'SELF_APPROVAL_FORBIDDEN',
+                    'Không được tự phê duyệt yêu cầu do mình tạo.',
+                    403
+                );
             }
 
             if ($refund['status'] !== 'pending') {
