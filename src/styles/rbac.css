@@ -291,6 +291,57 @@
   border: 1px solid #94a3b8;
 }
 
+.rbac-field input:focus,
+.rbac-field select:focus,
+.rbac-select-inline:focus,
+.rbac-input-sm:focus {
+  border-color: #0d5ef4;
+  outline: 1px solid #0d5ef4;
+  outline-offset: 0;
+}
+
+.rbac-password-wrap {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+}
+
+.rbac-field .rbac-password-wrap__input {
+  padding-right: 2.85rem;
+}
+
+.rbac-password-wrap__input::-ms-reveal,
+.rbac-password-wrap__input::-ms-clear {
+  display: none;
+}
+
+.rbac-password-toggle {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  bottom: 1px;
+  width: 2.5rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background-color: transparent;
+  color: #4b5563;
+  border: none;
+  border-left: 1px solid #d5e0f0;
+  cursor: pointer;
+}
+
+.rbac-password-toggle:hover {
+  background-color: #f5f9ff;
+  color: #0d5ef4;
+}
+
+.rbac-password-toggle:focus-visible {
+  outline: 2px solid #0d5ef4;
+  outline-offset: -2px;
+}
+
 .rbac-select-inline,
 .rbac-input-sm {
   padding: 0.35rem 0.5rem;

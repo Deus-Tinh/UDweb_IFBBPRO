@@ -139,6 +139,22 @@ function handle_student_routes(PDO $pdo, string $method, string $path): bool
             send_error('CHECKIN_CLOSED', 'Buổi học này hiện chưa mở hoặc đã đóng cổng tự điểm danh.', 400);
         }
 
+        // Chan hoc vien tu ghi de trang thai diem danh da ton tai (do GV/Admin cham truoc do)
+        if (!$isAdmin) {
+            $existingStmt = $pdo->prepare(
+                'SELECT id, status, marked_by_role FROM attendance WHERE class_id = ? AND student_id = ? AND session_date = ? LIMIT 1'
+            );
+            $existingStmt->execute([$classId, $targetStudentId, $schedule['event_date']]);
+            $existingAtt = $existingStmt->fetch();
+            if ($existingAtt) {
+                send_error(
+                    'ALREADY_MARKED',
+                    'Buổi học này đã có bản ghi điểm danh trước đó, học viên không thể tự ghi đè.',
+                    409
+                );
+            }
+        }
+
         $markedByRole = $isAdmin ? 'admin' : 'student';
         $note = $isAdmin ? 'Admin điểm danh hộ học viên' : 'Học viên tự điểm danh trực tuyến';
 

@@ -32,7 +32,8 @@ if ($method === 'GET' && ($path === '/' || $path === '/health')) {
         $pdo->query('SELECT 1');
         send_success(['status' => 'ok', 'database' => 'connected'], 'IFBBPRO PHP API đang hoạt động.');
     } catch (Throwable $e) {
-        send_error('DB_UNAVAILABLE', 'Không kết nối được MySQL XAMPP: ' . $e->getMessage(), 503);
+        error_log('[IFBBPRO health] ' . $e->getMessage());
+        send_error('DB_UNAVAILABLE', 'Không kết nối được MySQL XAMPP. Vui lòng kiểm tra dịch vụ MySQL.', 503);
     }
 }
 
@@ -60,7 +61,9 @@ try {
     if ((int) $e->getCode() === 23000) {
         send_error('DUPLICATE_OR_CONSTRAINT', 'Dữ liệu bị trùng mã hoặc vi phạm ràng buộc khóa ngoại.', 409);
     }
-    send_error('DATABASE_ERROR', 'Lỗi cơ sở dữ liệu MySQL: ' . $e->getMessage(), 500);
+    error_log('[IFBBPRO pdo] ' . $e->getMessage());
+    send_error('DATABASE_ERROR', 'Lỗi xử lý cơ sở dữ liệu MySQL.', 500);
 } catch (Throwable $e) {
-    send_error('INTERNAL_ERROR', 'Lỗi máy chủ PHP: ' . $e->getMessage(), 500);
+    error_log('[IFBBPRO error] ' . $e->getMessage());
+    send_error('INTERNAL_ERROR', 'Lỗi nội bộ máy chủ PHP.', 500);
 }

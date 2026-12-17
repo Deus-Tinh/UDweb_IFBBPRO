@@ -15,9 +15,38 @@ function base64url_decode(string $data): string|false
     return base64_decode(strtr($data, '-_', '+/'), true);
 }
 
+function get_jwt_secret(): string
+{
+    $secret = trim((string) (load_app_config()['auth']['jwt_secret'] ?? ''));
+    if ($secret === '') {
+        send_error('SERVER_MISCONFIGURED', 'Chưa cấu hình khóa bảo mật phiên đăng nhập.', 500);
+    }
+
+    $defaultPlaceholder = 'ifbbpro_local_dev_secret_change_in_production';
+    $rawHost = strtolower((string) ($_SERVER['HTTP_HOST'] ?? 'localhost'));
+    $host = preg_replace('/:\d+$/', '', $rawHost) ?? $rawHost;
+    $isLocalHost = in_array($host, ['localhost', '127.0.0.1', '[::1]', '::1'], true) || PHP_SAPI === 'cli';
+
+    if (!$isLocalHost && $secret === $defaultPlaceholder) {
+        send_error('SERVER_MISCONFIGURED', 'Khóa JWT mặc định không được phép sử dụng trên môi trường không phải localhost.', 500);
+    }
+
+    return $secret;
+}
+
+function is_valid_ymd_date(string $value): bool
+{
+    if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $value) !== 1) {
+        return false;
+    }
+    $dt = DateTimeImmutable::createFromFormat('!Y-m-d', $value);
+    return $dt !== false && $dt->format('Y-m-d') === $value;
+}
+
 function issue_access_token(array $user): string
 {
     $auth = load_app_config()['auth'];
+    $secret = get_jwt_secret();
     $now = time();
 
     $header = base64url_encode(json_encode(['alg' => 'HS256', 'typ' => 'JWT']));
@@ -30,7 +59,7 @@ function issue_access_token(array $user): string
     ]));
 
     $signature = base64url_encode(
-        hash_hmac('sha256', "{$header}.{$payload}", (string) $auth['jwt_secret'], true)
+        hash_hmac('sha256', "{$header}.{$payload}", $secret, true)
     );
 
     return "{$header}.{$payload}.{$signature}";
@@ -44,7 +73,16 @@ function verify_access_token(string $token): ?array
     }
 
     [$headerB64, $payloadB64, $sigB64] = $parts;
-    $secret = (string) load_app_config()['auth']['jwt_secret'];
+    $headerRaw = base64url_decode($headerB64);
+    if ($headerRaw === false) {
+        return null;
+    }
+    $header = json_decode($headerRaw, true);
+    if (!is_array($header) || ($header['alg'] ?? null) !== 'HS256') {
+        return null;
+    }
+
+    $secret = get_jwt_secret();
     $expectedSig = base64url_encode(hash_hmac('sha256', "{$headerB64}.{$payloadB64}", $secret, true));
 
     if (!hash_equals($expectedSig, $sigB64)) {

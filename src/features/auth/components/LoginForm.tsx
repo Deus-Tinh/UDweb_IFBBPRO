@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { ArrowRight } from '@phosphor-icons/react';
+import { ArrowRight, Eye, EyeSlash } from '@phosphor-icons/react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/features/auth/hooks/useAuth';
 import { getDefaultRouteForRole } from '@/features/auth/utils/permissions';
@@ -12,6 +12,7 @@ export function LoginForm() {
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -66,15 +67,33 @@ export function LoginForm() {
 
           <div className="rbac-field">
             <label htmlFor="login-password">Mật khẩu</label>
-            <input
-              id="login-password"
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Nhập mật khẩu"
-              autoComplete="current-password"
-              required
-            />
+            <div className="rbac-password-wrap">
+              <input
+                id="login-password"
+                type={showPassword ? 'text' : 'password'}
+                className="rbac-password-wrap__input"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Nhập mật khẩu"
+                autoComplete="current-password"
+                required
+              />
+              <button
+                type="button"
+                className="rbac-password-toggle"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label="Hiển thị mật khẩu"
+                aria-pressed={showPassword}
+                aria-controls="login-password"
+                title={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+              >
+                {showPassword ? (
+                  <EyeSlash size={18} weight="regular" aria-hidden="true" />
+                ) : (
+                  <Eye size={18} weight="regular" aria-hidden="true" />
+                )}
+              </button>
+            </div>
           </div>
 
           {errorMessage && (
