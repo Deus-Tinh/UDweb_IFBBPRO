@@ -306,8 +306,8 @@
   align-items: stretch;
 }
 
-.rbac-password-wrap__input {
-  padding-right: 2.85rem !important;
+.rbac-field .rbac-password-wrap__input {
+  padding-right: 2.85rem;
 }
 
 .rbac-password-wrap__input::-ms-reveal,

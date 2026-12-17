@@ -82,8 +82,9 @@ export function LoginForm() {
                 type="button"
                 className="rbac-password-toggle"
                 onClick={() => setShowPassword((prev) => !prev)}
-                aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                aria-label="Hiển thị mật khẩu"
                 aria-pressed={showPassword}
+                aria-controls="login-password"
                 title={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
               >
                 {showPassword ? (

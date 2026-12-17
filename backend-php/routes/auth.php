@@ -13,7 +13,7 @@ function handle_auth_routes(PDO $pdo, string $method, string $path): bool
         }
 
         $stmt = $pdo->prepare(
-            'SELECT id, email, password_hash, full_name, role, is_active FROM users WHERE LOWER(email) = ? LIMIT 1'
+            'SELECT id, email, password_hash, full_name, role, is_active FROM users WHERE email = ? LIMIT 1'
         );
         $stmt->execute([$email]);
         $row = $stmt->fetch();

@@ -3,7 +3,7 @@
 - **Task ID:** `AUTH01`
 - **Task Name:** Hệ thống xác thực & phân quyền 4 vai trò (`admin` > `staff` > `teacher` > `student`) + Backend PHP REST API nối MySQL XAMPP
 - **Assignee:** Nhóm phát triển IFBBPRO
-- **Branch:** `develop`
+- **Branch:** `feat/AUTH01-login-password-toggle` → `develop`
 - **Worktree:** Không dùng
 - **Status:** In Review
 - **Last Updated:** `2026-12-17`
@@ -53,7 +53,8 @@ Xây dựng nền tảng xác thực và phân quyền 4 vai trò chuẩn nghi�
 
 ## 8. Testing
 
-- Đã chạy `php -l` toàn bộ 11 file PHP và kiểm thử toàn diện MySQL XAMPP (`32/32` pass): nạp lại `docs/database/schema.sql` 2 lần liên tiếp (idempotent), xác nhận đủ 14 bảng chuẩn `utf8mb4_unicode_ci`, `>= 15` khóa ngoại (chặn bản ghi mồ côi & email trùng), duy nhất 1 Admin (`admin123@gmail.com`), CRUD thật + phân quyền 4 vai trò (`403` đúng phạm vi) và lưu vết `audit_logs`.
+- Đã chạy `php -l` toàn bộ 11 file PHP và kiểm thử toàn diện MySQL XAMPP (`40/40` pass): nạp lại `docs/database/schema.sql` 2 lần liên tiếp (idempotent), xác nhận đủ 14 bảng chuẩn `utf8mb4_unicode_ci`, `>= 15` khóa ngoại, duy nhất 1 Admin (`admin123@gmail.com`), CRUD 4 vai trò, chặn học viên tự ghi đè điểm danh GV/Admin (`409`), khóa giao dịch `FOR UPDATE` cho thu học phí/hoàn tiền, kiểm tra hợp lệ `scheduleId`/điểm `0..10`/ngày `YYYY-MM-DD`, và lưu vết `audit_logs`.
+- Đã chạy Code Review độc lập và khắc phục toàn bộ 3 lỗi Critical cùng các mục Important trước khi merge vào `develop`.
 - Đã chạy `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm run build` (tất cả exit code `0`).
 
 ## 9. Known Issues

@@ -10,6 +10,7 @@ function record_audit_log(
     string $detail
 ): void {
     try {
+        $safeDetail = function_exists('mb_substr') ? mb_substr($detail, 0, 250) : substr($detail, 0, 250);
         $stmt = $pdo->prepare(
             'INSERT INTO audit_logs (actor_user_id, actor_name, actor_role, action, target_table, target_id, detail)
              VALUES (?, ?, ?, ?, ?, ?, ?)'
@@ -21,9 +22,9 @@ function record_audit_log(
             $action,
             $targetTable,
             $targetId,
-            mb_substr($detail, 0, 250),
+            $safeDetail,
         ]);
-    } catch (Throwable) {
-        // Khong de loi ghi log lam gian doan giao dich nghiep vu chinh neu bang chua duoc tao.
+    } catch (Throwable $e) {
+        error_log('[IFBBPRO audit_logs] ' . $e->getMessage());
     }
 }

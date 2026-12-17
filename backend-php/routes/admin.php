@@ -91,7 +91,14 @@ function handle_admin_routes(PDO $pdo, string $method, string $path): bool
         $targetId = (int) $m[1];
         $body = read_json_body();
         $newRole = (string) ($body['role'] ?? '');
-        $isActive = isset($body['isActive']) ? (int) (bool) $body['isActive'] : null;
+        $isActive = null;
+        if (array_key_exists('isActive', $body) && $body['isActive'] !== null) {
+            $parsedActive = filter_var($body['isActive'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+            if ($parsedActive === null) {
+                send_error('VALIDATION_ERROR', 'Trạng thái kích hoạt isActive không hợp lệ.', 400);
+            }
+            $isActive = $parsedActive ? 1 : 0;
+        }
 
         // Chi ton tai 1 Admin duy nhat: cam phong them Admin qua API
         if ($newRole === 'admin') {
@@ -131,13 +138,18 @@ function handle_admin_routes(PDO $pdo, string $method, string $path): bool
             $stmt->execute([$newRole, $targetId]);
         }
 
+        $auditDetail = sprintf('Đổi vai trò %s từ %s sang %s', $targetRow['email'], $targetRow['role'], $newRole);
+        if ($isActive !== null) {
+            $auditDetail .= $isActive === 1 ? ' (kích hoạt)' : ' (tạm khóa)';
+        }
+
         record_audit_log(
             $pdo,
             $user,
             'UPDATE_USER_ROLE',
             'users',
             $targetId,
-            sprintf('Đổi vai trò %s từ %s sang %s', $targetRow['email'], $targetRow['role'], $newRole)
+            $auditDetail
         );
 
         send_success(['id' => $targetId, 'role' => $newRole], 'Đã cập nhật phân quyền tài khoản.');
@@ -166,6 +178,22 @@ function handle_admin_routes(PDO $pdo, string $method, string $path): bool
             if ($refund['status'] !== 'pending') {
                 $pdo->rollBack();
                 send_error('ALREADY_DECIDED', 'Yêu cầu hoàn tiền này đã được xử lý trước đó.', 400);
+            }
+
+            if ($decision === 'approved') {
+                $invStmt = $pdo->prepare('SELECT id, payment_status FROM tuition_invoices WHERE id = ? FOR UPDATE');
+                $invStmt->execute([(int) $refund['invoice_id']]);
+                $invRow = $invStmt->fetch();
+
+                if (!$invRow) {
+                    $pdo->rollBack();
+                    send_error('NOT_FOUND', 'Không tìm thấy phiếu thu liên kết với yêu cầu hoàn tiền.', 404);
+                }
+
+                if ($invRow['payment_status'] === 'refunded') {
+                    $pdo->rollBack();
+                    send_error('ALREADY_REFUNDED', 'Phiếu thu này đã được hoàn tiền trước đó.', 409);
+                }
             }
 
             $upd = $pdo->prepare(
@@ -202,7 +230,8 @@ function handle_admin_routes(PDO $pdo, string $method, string $path): bool
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
             }
-            send_error('SERVER_ERROR', 'Không thể xử lý phê duyệt hoàn tiền: ' . $e->getMessage(), 500);
+            error_log('[IFBBPRO refund_decision] ' . $e->getMessage());
+            send_error('SERVER_ERROR', 'Không thể xử lý phê duyệt hoàn tiền.', 500);
         }
     }
 

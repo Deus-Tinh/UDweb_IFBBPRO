@@ -110,6 +110,9 @@ function handle_teacher_routes(PDO $pdo, string $method, string $path): bool
     }
 
     // ---- Cac endpoint GHI: chi admin (moi lop) va teacher (lop minh); staff -> 403 ----
+    if ($method !== 'GET') {
+        require_roles($user, ['admin', 'teacher']);
+    }
 
     if ($method === 'POST' && preg_match('#^/teacher/classes/(\d+)/schedules$#', $path, $m) === 1) {
         $classId = (int) $m[1];
@@ -124,6 +127,9 @@ function handle_teacher_routes(PDO $pdo, string $method, string $path): bool
 
         if ($title === '') {
             send_error('VALIDATION_ERROR', 'Vui lòng nhập nội dung buổi học.', 400);
+        }
+        if (!is_valid_ymd_date($eventDate)) {
+            send_error('VALIDATION_ERROR', 'Ngày học phải theo định dạng YYYY-MM-DD.', 400);
         }
 
         $code = 'SCH-' . strtoupper(substr(bin2hex(random_bytes(3)), 0, 5));
@@ -184,8 +190,23 @@ function handle_teacher_routes(PDO $pdo, string $method, string $path): bool
         if ($studentId <= 0 || !in_array($status, ['present', 'late', 'absent_excused', 'absent_unexcused'], true)) {
             send_error('VALIDATION_ERROR', 'Thông tin điểm danh không hợp lệ.', 400);
         }
+        if (!is_valid_ymd_date($sessionDate)) {
+            send_error('VALIDATION_ERROR', 'Ngày điểm danh phải theo định dạng YYYY-MM-DD.', 400);
+        }
 
-        $checkEnr = $pdo->prepare('SELECT id FROM enrollments WHERE class_id = ? AND student_id = ? LIMIT 1');
+        if ($scheduleId !== null && $scheduleId > 0) {
+            $schCheck = $pdo->prepare('SELECT id FROM schedules WHERE id = ? AND class_id = ? LIMIT 1');
+            $schCheck->execute([$scheduleId, $classId]);
+            if (!$schCheck->fetch()) {
+                send_error('FORBIDDEN', 'Buổi học không thuộc lớp đang thao tác.', 403);
+            }
+        } else {
+            $scheduleId = null;
+        }
+
+        $checkEnr = $pdo->prepare(
+            "SELECT id FROM enrollments WHERE class_id = ? AND student_id = ? AND status IN ('confirmed', 'pending') LIMIT 1"
+        );
         $checkEnr->execute([$classId, $studentId]);
         if (!$checkEnr->fetch()) {
             send_error('FORBIDDEN', 'Học viên này không thuộc lớp đang thao tác.', 403);
@@ -218,11 +239,28 @@ function handle_teacher_routes(PDO $pdo, string $method, string $path): bool
 
         $body = read_json_body();
         $enrollmentId = (int) ($body['enrollmentId'] ?? 0);
-        $midterm = isset($body['midtermScore']) && $body['midtermScore'] !== '' ? (float) $body['midtermScore'] : null;
-        $final = isset($body['finalScore']) && $body['finalScore'] !== '' ? (float) $body['finalScore'] : null;
+        $rawMidterm = $body['midtermScore'] ?? '';
+        $rawFinal = $body['finalScore'] ?? '';
+        $midterm = null;
+        $final = null;
+
+        if ($rawMidterm !== '' && $rawMidterm !== null) {
+            if (!is_numeric($rawMidterm) || (float) $rawMidterm < 0 || (float) $rawMidterm > 10) {
+                send_error('VALIDATION_ERROR', 'Điểm giữa kỳ phải là số trong khoảng từ 0 đến 10.', 400);
+            }
+            $midterm = round((float) $rawMidterm, 2);
+        }
+        if ($rawFinal !== '' && $rawFinal !== null) {
+            if (!is_numeric($rawFinal) || (float) $rawFinal < 0 || (float) $rawFinal > 10) {
+                send_error('VALIDATION_ERROR', 'Điểm cuối kỳ phải là số trong khoảng từ 0 đến 10.', 400);
+            }
+            $final = round((float) $rawFinal, 2);
+        }
         $resultLabel = trim((string) ($body['resultLabel'] ?? 'Đang học'));
 
-        $checkEnr = $pdo->prepare('SELECT id FROM enrollments WHERE id = ? AND class_id = ? LIMIT 1');
+        $checkEnr = $pdo->prepare(
+            "SELECT id FROM enrollments WHERE id = ? AND class_id = ? AND status IN ('confirmed', 'pending') LIMIT 1"
+        );
         $checkEnr->execute([$enrollmentId, $classId]);
         if (!$checkEnr->fetch()) {
             send_error('FORBIDDEN', 'Bản ghi ghi danh không thuộc lớp đang thao tác.', 403);

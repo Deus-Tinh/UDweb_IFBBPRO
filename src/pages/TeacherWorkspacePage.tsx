@@ -157,15 +157,18 @@ export function TeacherWorkspacePage() {
 
   const handleMarkAttendance = async (studentId: number, status: AttendanceRecordRow['status']) => {
     if (!selectedClassId || !canWrite) return;
+    const latestSchedule = detail?.schedules[detail.schedules.length - 1];
+    if (!latestSchedule) {
+      setError('Lớp chưa có buổi học nào để chấm điểm danh. Vui lòng thêm lịch buổi học trước.');
+      return;
+    }
     setNotice(null);
     setError(null);
-    const activeSessionDate = detail?.schedules[0]?.eventDate ?? '2026-12-17';
-    const activeScheduleId = detail?.schedules[0]?.id;
     try {
       const msg = await markStudentAttendance(selectedClassId, {
         studentId,
-        scheduleId: activeScheduleId,
-        sessionDate: activeSessionDate,
+        scheduleId: latestSchedule.id,
+        sessionDate: latestSchedule.eventDate,
         status,
       });
       setNotice(msg);
