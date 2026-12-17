@@ -43,8 +43,8 @@ Xây dựng nền tảng xác thực và phân quyền 4 vai trò chuẩn nghi�
 
 - `docs/database/schema.sql`: Chuẩn hóa 4 role (14 bảng, thêm `refund_requests` và `audit_logs`), cột `checkin_open`, `marked_by_role`, `checked_in_at`, 1 tài khoản Admin duy nhất (`admin123@gmail.com`, chỉ lưu bcrypt hash) cùng 5 tài khoản dev mẫu (`staff`, `teacher`, `student`).
 - `backend-php/*`: Toàn bộ REST API `/auth/*`, `/admin/*`, `/staff/*`, `/teacher/*`, `/student/*` và middleware `audit.php`.
-- `src/features/auth/*`: Toàn bộ module xác thực và phân quyền RBAC (`ASSIGNABLE_ROLES`, `AuditLogRow`, kiểm tra phân quyền).
-- `src/pages/*`, `src/layouts/WorkspaceLayout.tsx`, `src/styles/rbac.css`, `src/app/router.tsx`: 4 không gian làm việc theo vai trò (kèm tab `Nhật ký hoạt động` cho Admin, chế độ chỉ xem `/teacher` cho Giáo vụ, bộ chọn học viên cho Admin tại `/student`), trang `/login` sạch (không lộ tài khoản mẫu) và `/403` (giữ nghiêm chuẩn `0px`, `box-shadow: none`).
+- `src/features/auth/*`: Toàn bộ module xác thực và phân quyền RBAC (`ASSIGNABLE_ROLES`, `AuditLogRow`, kiểm tra phân quyền, nút con mắt ẩn/hiện mật khẩu tại `LoginForm.tsx`).
+- `src/pages/*`, `src/layouts/WorkspaceLayout.tsx`, `src/styles/rbac.css`, `src/app/router.tsx`: 4 không gian làm việc theo vai trò (kèm tab `Nhật ký hoạt động` cho Admin, chế độ chỉ xem `/teacher` cho Giáo vụ, bộ chọn học viên cho Admin tại `/student`), trang `/login` sạch (không lộ tài khoản mẫu, có nút bật/tắt xem mật khẩu & tắt icon trùng trên Edge) và `/403` (giữ nghiêm chuẩn `0px`, `box-shadow: none`).
 
 ## 7. API & Data Changes
 
@@ -53,8 +53,8 @@ Xây dựng nền tảng xác thực và phân quyền 4 vai trò chuẩn nghi�
 
 ## 8. Testing
 
-- Đã chạy `php -l` toàn bộ 11 file PHP, import `docs/database/schema.sql` trực tiếp vào MySQL XAMPP, chạy kịch bản API live kiểm thử đủ 4 vai trò: Admin toàn quyền 4 khu vực & khóa Admin duy nhất (`403`), Giáo vụ chỉ xem `/teacher` (`200` GET, `403` POST/PATCH/Admin/Student), Giáo viên A trỏ lớp GV B (`403`), Học viên check-in lớp mình (`200`) vs lớp khác (`403`) và xác minh bản ghi `audit_logs`.
-- Đã chạy `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm run build`.
+- Đã chạy `php -l` toàn bộ 11 file PHP và kiểm thử toàn diện MySQL XAMPP (`32/32` pass): nạp lại `docs/database/schema.sql` 2 lần liên tiếp (idempotent), xác nhận đủ 14 bảng chuẩn `utf8mb4_unicode_ci`, `>= 15` khóa ngoại (chặn bản ghi mồ côi & email trùng), duy nhất 1 Admin (`admin123@gmail.com`), CRUD thật + phân quyền 4 vai trò (`403` đúng phạm vi) và lưu vết `audit_logs`.
+- Đã chạy `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm run build` (tất cả exit code `0`).
 
 ## 9. Known Issues
 
