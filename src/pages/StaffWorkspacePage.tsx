@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import {
   collectTuitionPayment,
   createRefundRequest,
@@ -7,8 +8,10 @@ import {
   createStaffSchedule,
   createStaffStudent,
   fetchStaffOverview,
+  usePermission,
 } from '@/features/auth';
-import type { StaffOverviewData } from '@/features/auth';
+import type { StaffOverviewData, TuitionInvoiceRow } from '@/features/auth';
+import { ROUTES } from '@/shared/constants';
 import { HttpClientError } from '@/shared/services';
 
 type StaffTab = 'students' | 'classes' | 'schedules' | 'tuition';
@@ -17,12 +20,37 @@ function formatMoney(value: number): string {
   return `${new Intl.NumberFormat('vi-VN').format(value)} đ`;
 }
 
+function getRemainingBalance(inv: TuitionInvoiceRow): number {
+  if (inv.paymentStatus === 'paid' || inv.paymentStatus === 'refunded') {
+    return 0;
+  }
+  return Math.max(0, Number(inv.amountDue) - Number(inv.amountPaid));
+}
+
+function buildCollectDrafts(invoices: TuitionInvoiceRow[]): Record<number, string> {
+  const next: Record<number, string> = {};
+  invoices.forEach((inv) => {
+    const remaining = getRemainingBalance(inv);
+    if (remaining > 0) {
+      next[inv.id] = String(remaining);
+    }
+  });
+  return next;
+}
+
 export function StaffWorkspacePage() {
+  const { role, can } = usePermission();
+  const canRequestRefund = can('refunds:request');
+  const isAdmin = role === 'admin';
+
   const [data, setData] = useState<StaffOverviewData | null>(null);
   const [activeTab, setActiveTab] = useState<StaffTab>('classes');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [collectDrafts, setCollectDrafts] = useState<Record<number, string>>({});
+  const [collectingInvoiceId, setCollectingInvoiceId] = useState<number | null>(null);
+  const [submittingRefund, setSubmittingRefund] = useState(false);
 
   const [studentForm, setStudentForm] = useState({ fullName: '', phone: '', email: '' });
   const [classForm, setClassForm] = useState({
@@ -39,27 +67,53 @@ export function StaffWorkspacePage() {
     timeSlot: '18:30 - 20:30',
     location: 'P.204 - Cơ sở 1',
   });
-  const [refundForm, setRefundForm] = useState({ invoiceId: 1, amount: 500000, reason: '' });
+  const [refundForm, setRefundForm] = useState({ invoiceId: 1, amount: 200000, reason: '' });
+
+  const applyOverview = useCallback((overview: StaffOverviewData) => {
+    setData(overview);
+    setCollectDrafts(buildCollectDrafts(overview.invoices));
+    setClassForm((prev) => ({
+      ...prev,
+      courseId: overview.courses.some((c) => c.id === prev.courseId)
+        ? prev.courseId
+        : (overview.courses[0]?.id ?? prev.courseId),
+      teacherId: overview.teachers.some((t) => t.id === prev.teacherId)
+        ? prev.teacherId
+        : (overview.teachers[0]?.id ?? prev.teacherId),
+    }));
+    setScheduleForm((prev) => ({
+      ...prev,
+      classId: overview.classes.some((c) => c.id === prev.classId)
+        ? prev.classId
+        : (overview.classes[0]?.id ?? prev.classId),
+    }));
+    const refundableInvoices = overview.invoices.filter(
+      (inv) => inv.paymentStatus !== 'refunded' && Number(inv.amountPaid) > 0,
+    );
+    setRefundForm((prev) => ({
+      ...prev,
+      invoiceId: refundableInvoices.some((inv) => inv.id === prev.invoiceId)
+        ? prev.invoiceId
+        : (refundableInvoices[0]?.id ?? overview.invoices[0]?.id ?? prev.invoiceId),
+    }));
+  }, []);
 
   const loadOverview = useCallback(async () => {
-    setLoading(true);
     setError(null);
     try {
       const overview = await fetchStaffOverview();
-      setData(overview);
+      applyOverview(overview);
     } catch (err) {
       setError(err instanceof HttpClientError ? err.message : 'Không tải được dữ liệu Giáo vụ.');
-    } finally {
-      setLoading(false);
     }
-  }, []);
+  }, [applyOverview]);
 
   useEffect(() => {
     let cancelled = false;
     void fetchStaffOverview()
       .then((overview) => {
         if (!cancelled) {
-          setData(overview);
+          applyOverview(overview);
           setError(null);
         }
       })
@@ -78,7 +132,7 @@ export function StaffWorkspacePage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [applyOverview]);
 
   const handleCreateStudent = async (e: FormEvent) => {
     e.preventDefault();
@@ -122,22 +176,41 @@ export function StaffWorkspacePage() {
     }
   };
 
-  const handleCollect = async (invoiceId: number) => {
+  const handleCollect = async (invoiceId: number, remaining: number) => {
+    if (collectingInvoiceId !== null) return;
     setNotice(null);
     setError(null);
+
+    const rawValue = (collectDrafts[invoiceId] ?? '').trim();
+    const amount = Number(rawValue);
+
+    if (rawValue === '' || !Number.isInteger(amount) || amount <= 0) {
+      setError('Số tiền thu phải là số nguyên dương lớn hơn 0.');
+      return;
+    }
+    if (amount > remaining) {
+      setError(`Số tiền thu không được vượt quá công nợ còn lại (${formatMoney(remaining)}).`);
+      return;
+    }
+
+    setCollectingInvoiceId(invoiceId);
     try {
-      const msg = await collectTuitionPayment(invoiceId, 500000);
+      const msg = await collectTuitionPayment(invoiceId, amount);
       setNotice(msg);
       await loadOverview();
     } catch (err) {
       setError(err instanceof HttpClientError ? err.message : 'Thu học phí thất bại.');
+    } finally {
+      setCollectingInvoiceId(null);
     }
   };
 
   const handleCreateRefund = async (e: FormEvent) => {
     e.preventDefault();
+    if (!canRequestRefund || submittingRefund) return;
     setNotice(null);
     setError(null);
+    setSubmittingRefund(true);
     try {
       const msg = await createRefundRequest(refundForm);
       setNotice(msg);
@@ -145,19 +218,28 @@ export function StaffWorkspacePage() {
       await loadOverview();
     } catch (err) {
       setError(err instanceof HttpClientError ? err.message : 'Lập đề nghị hoàn tiền thất bại.');
+    } finally {
+      setSubmittingRefund(false);
     }
   };
+
+  const selectedRefundInvoice = data?.invoices.find((inv) => inv.id === refundForm.invoiceId);
+  const maxRefundableAmount = selectedRefundInvoice ? Number(selectedRefundInvoice.amountPaid) : 0;
 
   return (
     <section className="rbac-page">
       <div className="rbac-page__header">
         <div>
-          <span className="rbac-tag rbac-tag--navy">CẤP 3 — GIÁO VỤ (ACADEMIC STAFF)</span>
+          <span className={isAdmin ? 'rbac-tag' : 'rbac-tag rbac-tag--navy'}>
+            {isAdmin
+              ? 'CẤP 4 — ADMIN (VẬN HÀNH HỌC VỤ, TRỪ LẬP HOÀN TIỀN)'
+              : 'CẤP 3 — GIÁO VỤ (ACADEMIC STAFF)'}
+          </span>
           <h1>Vận hành hồ sơ, mở lớp, xếp lịch &amp; thu học phí</h1>
           <p className="rbac-muted">
-            Phụ trách vận hành hằng ngày: tạo hồ sơ học viên, mở lớp, phân công giảng viên, xếp lịch
-            học, thu học phí và lập đề nghị hoàn tiền chuyển Admin phê duyệt (không có quyền đổi
-            phân quyền hệ thống hay tự duyệt hoàn tiền).
+            {isAdmin
+              ? 'Admin hỗ trợ vận hành hồ sơ, mở lớp, xếp lịch và thu học phí theo công nợ thực tế. Riêng chức năng lập yêu cầu hoàn tiền chỉ dành cho Giáo vụ nhằm đảm bảo nguyên tắc người lập không tự phê duyệt.'
+              : 'Phụ trách vận hành hằng ngày: tạo hồ sơ học viên, mở lớp, phân công giảng viên, xếp lịch học, thu học phí theo công nợ thực tế và lập đề nghị hoàn tiền chuyển Admin phê duyệt.'}
           </p>
         </div>
       </div>
@@ -498,7 +580,7 @@ export function StaffWorkspacePage() {
           {activeTab === 'tuition' && (
             <div className="rbac-stack">
               <div className="rbac-card">
-                <h2>Phiếu thu học phí (Giáo vụ ghi nhận thu)</h2>
+                <h2>Phiếu thu học phí (thu theo công nợ thực tế)</h2>
                 <div className="rbac-table-wrap">
                   <table className="rbac-table">
                     <thead>
@@ -507,96 +589,180 @@ export function StaffWorkspacePage() {
                         <th>Học viên / Lớp</th>
                         <th>Phải thu</th>
                         <th>Đã thu</th>
+                        <th>Còn nợ</th>
                         <th>Trạng thái</th>
-                        <th>Thao tác</th>
+                        <th>Thu học phí</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {data.invoices.map((inv) => (
-                        <tr key={inv.id}>
-                          <td>
-                            <code>{inv.invoiceCode}</code>
-                          </td>
-                          <td>
-                            {inv.studentName} ({inv.classCode})
-                          </td>
-                          <td>{formatMoney(Number(inv.amountDue))}</td>
-                          <td>{formatMoney(Number(inv.amountPaid))}</td>
-                          <td>{inv.paymentStatus}</td>
-                          <td>
-                            {inv.paymentStatus !== 'paid' && inv.paymentStatus !== 'refunded' ? (
-                              <button
-                                type="button"
-                                className="rbac-btn rbac-btn--primary rbac-btn--sm"
-                                onClick={() => void handleCollect(inv.id)}
-                              >
-                                Thu +500.000đ
-                              </button>
-                            ) : (
-                              <span className="rbac-muted">Hoàn tất</span>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
+                      {data.invoices.map((inv) => {
+                        const remaining = getRemainingBalance(inv);
+                        const isOpen =
+                          inv.paymentStatus !== 'paid' &&
+                          inv.paymentStatus !== 'refunded' &&
+                          remaining > 0;
+                        const isProcessingThis = collectingInvoiceId === inv.id;
+
+                        return (
+                          <tr key={inv.id}>
+                            <td>
+                              <code>{inv.invoiceCode}</code>
+                            </td>
+                            <td>
+                              {inv.studentName} ({inv.classCode})
+                            </td>
+                            <td>{formatMoney(Number(inv.amountDue))}</td>
+                            <td>{formatMoney(Number(inv.amountPaid))}</td>
+                            <td>
+                              <strong className={remaining > 0 ? 'rbac-balance-due' : ''}>
+                                {formatMoney(remaining)}
+                              </strong>
+                            </td>
+                            <td>{inv.paymentStatus}</td>
+                            <td>
+                              {isOpen ? (
+                                <div className="rbac-collect-group">
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    max={remaining}
+                                    step={1}
+                                    aria-label={`Số tiền thu cho phiếu ${inv.invoiceCode}`}
+                                    className="rbac-input-sm rbac-collect-input"
+                                    value={collectDrafts[inv.id] ?? String(remaining)}
+                                    disabled={collectingInvoiceId !== null}
+                                    onChange={(e) => {
+                                      const nextVal = e.target.value;
+                                      if (nextVal === '') {
+                                        setCollectDrafts((prev) => ({ ...prev, [inv.id]: '' }));
+                                        return;
+                                      }
+                                      const numeric = Number(nextVal);
+                                      const clamped =
+                                        !Number.isNaN(numeric) && numeric > remaining
+                                          ? String(remaining)
+                                          : nextVal;
+                                      setCollectDrafts((prev) => ({
+                                        ...prev,
+                                        [inv.id]: clamped,
+                                      }));
+                                    }}
+                                  />
+                                  <button
+                                    type="button"
+                                    className="rbac-btn rbac-btn--primary rbac-btn--sm"
+                                    disabled={collectingInvoiceId !== null}
+                                    onClick={() => void handleCollect(inv.id, remaining)}
+                                  >
+                                    {isProcessingThis ? 'Đang xử lý...' : 'Thu học phí'}
+                                  </button>
+                                </div>
+                              ) : (
+                                <span className="rbac-muted">
+                                  {inv.paymentStatus === 'refunded' ? 'Đã hoàn tiền' : 'Hoàn tất'}
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
               </div>
 
               <div className="rbac-two-col">
-                <div className="rbac-card">
-                  <h2>Lập đề nghị hoàn tiền (chuyển Admin duyệt)</h2>
-                  <p className="rbac-muted">
-                    Tách biệt người lập phiếu và người duyệt tiền: Giáo vụ chỉ tạo đề nghị ở trạng
-                    thái <code>pending</code>, chỉ Admin mới có quyền phê duyệt.
-                  </p>
-                  <form className="rbac-form" onSubmit={(e) => void handleCreateRefund(e)}>
-                    <div className="rbac-field">
-                      <label htmlFor="rf-inv">Phiếu thu</label>
-                      <select
-                        id="rf-inv"
-                        value={refundForm.invoiceId}
-                        onChange={(e) =>
-                          setRefundForm((prev) => ({ ...prev, invoiceId: Number(e.target.value) }))
-                        }
+                {canRequestRefund ? (
+                  <div className="rbac-card">
+                    <h2>Lập đề nghị hoàn tiền (chuyển Admin duyệt)</h2>
+                    <p className="rbac-muted">
+                      Tách biệt người lập phiếu và người duyệt tiền: Giáo vụ tạo đề nghị ở trạng
+                      thái <code>pending</code>, chỉ Admin mới có quyền phê duyệt.
+                    </p>
+                    <form className="rbac-form" onSubmit={(e) => void handleCreateRefund(e)}>
+                      <div className="rbac-field">
+                        <label htmlFor="rf-inv">Phiếu thu</label>
+                        <select
+                          id="rf-inv"
+                          value={refundForm.invoiceId}
+                          onChange={(e) => {
+                            const nextId = Number(e.target.value);
+                            const targetInv = data.invoices.find((inv) => inv.id === nextId);
+                            const paid = targetInv ? Number(targetInv.amountPaid) : 0;
+                            setRefundForm((prev) => ({
+                              ...prev,
+                              invoiceId: nextId,
+                              amount: paid > 0 ? Math.min(prev.amount, paid) : prev.amount,
+                            }));
+                          }}
+                        >
+                          {data.invoices
+                            .filter(
+                              (inv) =>
+                                inv.paymentStatus !== 'refunded' && Number(inv.amountPaid) > 0,
+                            )
+                            .map((inv) => (
+                              <option key={inv.id} value={inv.id}>
+                                {inv.invoiceCode} — {inv.studentName} (Đã đóng:{' '}
+                                {formatMoney(Number(inv.amountPaid))})
+                              </option>
+                            ))}
+                        </select>
+                      </div>
+                      <div className="rbac-field">
+                        <label htmlFor="rf-amount">
+                          Số tiền đề nghị hoàn (VNĐ)
+                          {maxRefundableAmount > 0
+                            ? ` — Tối đa ${formatMoney(maxRefundableAmount)}`
+                            : ''}
+                        </label>
+                        <input
+                          id="rf-amount"
+                          type="number"
+                          min={1}
+                          max={maxRefundableAmount > 0 ? maxRefundableAmount : undefined}
+                          step={1}
+                          value={refundForm.amount}
+                          onChange={(e) =>
+                            setRefundForm((prev) => ({ ...prev, amount: Number(e.target.value) }))
+                          }
+                          required
+                        />
+                      </div>
+                      <div className="rbac-field">
+                        <label htmlFor="rf-reason">Lý do hoàn tiền *</label>
+                        <input
+                          id="rf-reason"
+                          value={refundForm.reason}
+                          onChange={(e) =>
+                            setRefundForm((prev) => ({ ...prev, reason: e.target.value }))
+                          }
+                          placeholder="Ví dụ: Chuyển lịch công tác, đề nghị hoàn phần học phí chưa học"
+                          required
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        className="rbac-btn rbac-btn--primary"
+                        disabled={submittingRefund || maxRefundableAmount <= 0}
                       >
-                        {data.invoices.map((inv) => (
-                          <option key={inv.id} value={inv.id}>
-                            {inv.invoiceCode} — {inv.studentName}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div className="rbac-field">
-                      <label htmlFor="rf-amount">Số tiền đề nghị hoàn (VNĐ)</label>
-                      <input
-                        id="rf-amount"
-                        type="number"
-                        min={10000}
-                        step={50000}
-                        value={refundForm.amount}
-                        onChange={(e) =>
-                          setRefundForm((prev) => ({ ...prev, amount: Number(e.target.value) }))
-                        }
-                      />
-                    </div>
-                    <div className="rbac-field">
-                      <label htmlFor="rf-reason">Lý do hoàn tiền *</label>
-                      <input
-                        id="rf-reason"
-                        value={refundForm.reason}
-                        onChange={(e) =>
-                          setRefundForm((prev) => ({ ...prev, reason: e.target.value }))
-                        }
-                        placeholder="Ví dụ: Chuyển lịch công tác, đề nghị hoàn phần học phí chưa học"
-                        required
-                      />
-                    </div>
-                    <button type="submit" className="rbac-btn rbac-btn--primary">
-                      Gửi Admin phê duyệt
-                    </button>
-                  </form>
-                </div>
+                        {submittingRefund ? 'Đang gửi yêu cầu...' : 'Gửi Admin phê duyệt'}
+                      </button>
+                    </form>
+                  </div>
+                ) : (
+                  <div className="rbac-card rbac-card--tint">
+                    <h2>Phân tách quyền hoàn tiền (Maker-Checker)</h2>
+                    <p className="rbac-muted" style={{ marginBottom: '0.9rem' }}>
+                      Theo quy tắc kiểm soát nội bộ, chỉ <strong>Giáo vụ</strong> mới được lập đề
+                      nghị hoàn tiền. Tài khoản <strong>Admin</strong> chỉ thực hiện phê duyệt hoặc
+                      từ chối yêu cầu do Giáo vụ gửi lên và không được tự lập để tự duyệt.
+                    </p>
+                    <Link to={ROUTES.ADMIN} className="rbac-btn rbac-btn--outline">
+                      Sang trang Admin để duyệt hoàn tiền
+                    </Link>
+                  </div>
+                )}
 
                 <div className="rbac-card">
                   <h2>Đề nghị hoàn tiền đã gửi</h2>

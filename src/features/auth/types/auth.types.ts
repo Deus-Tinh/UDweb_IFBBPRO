@@ -109,6 +109,7 @@ export interface RefundRequestRow {
   status: 'pending' | 'approved' | 'rejected';
   createdAt: string;
   decidedAt?: string | null;
+  requestedByUserId?: number;
   requestedByName?: string;
   approvedByName?: string | null;
 }

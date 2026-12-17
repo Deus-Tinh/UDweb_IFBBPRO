@@ -34,7 +34,6 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly PermissionKey[]> = {
     'system:manage_roles',
     'audit:view',
     'refunds:approve',
-    'refunds:request',
     'classes:manage_all',
     'classes:view_all_teaching',
     'teachers:manage_all',

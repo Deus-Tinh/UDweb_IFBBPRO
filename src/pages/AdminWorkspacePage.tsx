@@ -5,6 +5,7 @@ import {
   fetchAdminOverview,
   ROLE_SHORT_LABELS,
   updateUserRole,
+  useAuth,
 } from '@/features/auth';
 import type { AdminOverviewData, UserRole } from '@/features/auth';
 import { HttpClientError } from '@/shared/services';
@@ -17,22 +18,21 @@ function formatMoney(value: number): string {
 }
 
 export function AdminWorkspacePage() {
+  const { user } = useAuth();
   const [data, setData] = useState<AdminOverviewData | null>(null);
   const [activeTab, setActiveTab] = useState<AdminTab>('users');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [decidingRefundId, setDecidingRefundId] = useState<number | null>(null);
 
   const loadOverview = useCallback(async () => {
-    setLoading(true);
     setError(null);
     try {
       const overview = await fetchAdminOverview();
       setData(overview);
     } catch (err) {
       setError(err instanceof HttpClientError ? err.message : 'Không tải được dữ liệu Admin.');
-    } finally {
-      setLoading(false);
     }
   }, []);
 
@@ -73,14 +73,18 @@ export function AdminWorkspacePage() {
   };
 
   const handleRefundDecision = async (refundId: number, decision: 'approved' | 'rejected') => {
+    if (decidingRefundId !== null) return;
     setNotice(null);
     setError(null);
+    setDecidingRefundId(refundId);
     try {
       const msg = await decideRefundRequest(refundId, decision);
       setNotice(msg);
       await loadOverview();
     } catch (err) {
       setError(err instanceof HttpClientError ? err.message : 'Xử lý phê duyệt thất bại.');
+    } finally {
+      setDecidingRefundId(null);
     }
   };
 
@@ -288,22 +292,30 @@ export function AdminWorkspacePage() {
                         </td>
                         <td>
                           {rf.status === 'pending' ? (
-                            <div className="rbac-row-actions">
-                              <button
-                                type="button"
-                                className="rbac-btn rbac-btn--primary rbac-btn--sm"
-                                onClick={() => void handleRefundDecision(rf.id, 'approved')}
-                              >
-                                Duyệt
-                              </button>
-                              <button
-                                type="button"
-                                className="rbac-btn rbac-btn--danger rbac-btn--sm"
-                                onClick={() => void handleRefundDecision(rf.id, 'rejected')}
-                              >
-                                Từ chối
-                              </button>
-                            </div>
+                            user && Number(rf.requestedByUserId) === user.id ? (
+                              <span className="rbac-locked-badge">
+                                Không được tự duyệt phiếu tự tạo
+                              </span>
+                            ) : (
+                              <div className="rbac-row-actions">
+                                <button
+                                  type="button"
+                                  className="rbac-btn rbac-btn--primary rbac-btn--sm"
+                                  disabled={decidingRefundId !== null}
+                                  onClick={() => void handleRefundDecision(rf.id, 'approved')}
+                                >
+                                  {decidingRefundId === rf.id ? 'Đang xử lý...' : 'Duyệt'}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="rbac-btn rbac-btn--danger rbac-btn--sm"
+                                  disabled={decidingRefundId !== null}
+                                  onClick={() => void handleRefundDecision(rf.id, 'rejected')}
+                                >
+                                  Từ chối
+                                </button>
+                              </div>
+                            )
                           ) : (
                             <span className="rbac-muted">{rf.approvedByName ?? 'Đã xử lý'}</span>
                           )}

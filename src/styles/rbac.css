@@ -408,6 +408,33 @@
   color: #ffffff;
 }
 
+.rbac-btn:disabled,
+.rbac-field input:disabled,
+.rbac-field select:disabled,
+.rbac-select-inline:disabled,
+.rbac-input-sm:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.rbac-collect-group {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: nowrap;
+}
+
+.rbac-collect-input {
+  width: 130px;
+  min-width: 115px;
+  font-family: 'JetBrains Mono', monospace;
+}
+
+.rbac-balance-due {
+  color: #b45309;
+  font-family: 'JetBrains Mono', monospace;
+}
+
 .rbac-alert {
   margin: 0;
   padding: 0.75rem 0.95rem;

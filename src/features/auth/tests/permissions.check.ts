@@ -31,9 +31,13 @@ export function verifyRbacMatrix(): void {
     'admin role must not be assignable via role management',
   );
 
-  // Admin full-system authority across all 4 workspaces + audit logs
+  // Admin full-system authority across all 4 workspaces + audit logs, EXCEPT creating refund requests (Maker-Checker)
   assert(hasPermission('admin', 'audit:view'), 'admin must view audit logs');
   assert(hasPermission('admin', 'refunds:approve'), 'admin must approve refunds');
+  assert(
+    !hasPermission('admin', 'refunds:request'),
+    'admin must NOT request refunds (strict maker-checker separation)',
+  );
   assert(
     hasPermission('admin', 'classes:view_all_teaching') &&
       hasPermission('admin', 'attendance:manage_own') &&
