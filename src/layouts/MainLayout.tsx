@@ -17,7 +17,7 @@ export function MainLayout() {
               Cổng thông tin tĩnh
             </Link>
             <Link to={ROUTES.LOGIN} className="app-nav__link">
-              Đăng nhập (4 Role)
+              Đăng nhập
             </Link>
             <Link to={ROUTES.ARCHITECTURE} className="app-nav__link">
               Bản đồ 11 Module
