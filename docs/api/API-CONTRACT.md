@@ -64,7 +64,28 @@ Tương ứng với `src/shared/types/common.ts`:
 ## 3. Quy ước phân trang, tìm kiếm và lọc
 
 - Query chuẩn: `?page=1&pageSize=20&search=<keyword>&sortBy=<field>&sortOrder=asc|desc`.
-- Xác thực: Truyền token hoặc cookie theo cơ chế sẽ được nhóm chốt tại module `auth` (cập nhật vào `DECISIONS.md` và tài liệu này ngay khi Backend chốt cơ chế auth).
+- **Cơ chế xác thực (đã chốt theo `ADR-005`):**
+  - Header `Authorization: Bearer <jwt_hs256_token>` do `POST /auth/login` (Backend PHP 8.2) cấp phát.
+  - Mọi endpoint bảo vệ trả `HTTP 401` khi thiếu/hết hạn token và `HTTP 403` khi sai vai trò hoặc truy cập lớp không thuộc phạm vi sở hữu.
+
+### Danh mục Endpoint xác thực & phân quyền 4 vai trò (`backend-php/`)
+
+| Nhóm      | Phương thức & Endpoint                                                               | Vai trò được phép | Chức năng & Kiểm tra sở hữu                                                                |
+| --------- | ------------------------------------------------------------------------------------ | ----------------- | ------------------------------------------------------------------------------------------ |
+| Auth      | `POST /auth/login`                                                                   | Public            | Xác thực `email` + `password` (`bcrypt`), trả `token` & `user`                             |
+| Auth      | `GET /auth/me`                                                                       | Đã đăng nhập      | Trả thông tin tài khoản hiện tại + `assignedClassIds`                                      |
+| Auth      | `POST /auth/logout`                                                                  | Đã đăng nhập      | Đăng xuất phiên hiện tại                                                                   |
+| Admin     | `GET /admin/overview`                                                                | `admin`           | Tổng quan toàn bộ user, lớp, GV, HV, lịch, hoàn tiền                                       |
+| Admin     | `PATCH /admin/users/:id/role`                                                        | `admin`           | Đổi vai trò / trạng thái kích hoạt tài khoản                                               |
+| Admin     | `POST /admin/refunds/:id/decision`                                                   | `admin`           | Phê duyệt (`approved`) hoặc từ chối (`rejected`) hoàn tiền                                 |
+| Giáo vụ   | `GET /staff/overview`                                                                | `staff`, `admin`  | Dữ liệu vận hành (HV, GV, lớp, lịch, phiếu thu, đề nghị hoàn tiền)                         |
+| Giáo vụ   | `POST /staff/students`, `/staff/classes`, `/staff/schedules`                         | `staff`, `admin`  | Tạo hồ sơ HV, mở lớp & phân công GV, xếp lịch học                                          |
+| Giáo vụ   | `POST /staff/invoices/:id/collect`, `POST /staff/refunds`                            | `staff`, `admin`  | Ghi nhận thu học phí & lập đề nghị hoàn tiền (`pending`) gửi Admin duyệt                   |
+| Giáo viên | `GET /teacher/classes`, `GET /teacher/classes/:id`                                   | `teacher`         | Chỉ trả lớp của GV đó (`assert_teacher_owns_class` → `403` nếu lớp khác)                   |
+| Giáo viên | `POST /teacher/classes/:id/schedules`, `PATCH /teacher/schedules/:id/checkin-toggle` | `teacher`         | Thêm lịch học & bật/tắt cổng tự điểm danh cho lớp mình dạy                                 |
+| Giáo viên | `POST /teacher/classes/:id/attendance`, `POST /teacher/classes/:id/grades`           | `teacher`         | Chấm/sửa điểm danh và nhập điểm cho HV thuộc lớp mình dạy                                  |
+| Học viên  | `GET /student/dashboard`                                                             | `student`         | Chỉ trả lớp, lịch học, điểm danh, điểm số, học phí của chính HV đó                         |
+| Học viên  | `POST /student/attendance/check-in`                                                  | `student`         | Tự điểm danh cho buổi học có `checkin_open = 1` thuộc lớp đã ghi danh (`403` nếu khác lớp) |
 
 ## 4. Quy tắc thay đổi API Contract
 

@@ -1,0 +1,203 @@
+<?php
+declare(strict_types=1);
+
+function handle_staff_routes(PDO $pdo, string $method, string $path): bool
+{
+    if (!str_starts_with($path, '/staff')) {
+        return false;
+    }
+
+    $user = require_auth($pdo);
+    // Giao vu va Admin duoc truy cap nghiep vu van hanh; teacher & student bi chan 403
+    require_roles($user, ['staff', 'admin']);
+
+    if ($method === 'GET' && $path === '/staff/overview') {
+        $courses = $pdo->query(
+            'SELECT id, course_code AS courseCode, title, promo_fee AS promoFee FROM courses ORDER BY id ASC'
+        )->fetchAll();
+
+        $teachers = $pdo->query(
+            'SELECT id, teacher_code AS teacherCode, full_name AS fullName, specialization FROM teachers WHERE is_active = 1 ORDER BY id ASC'
+        )->fetchAll();
+
+        $students = $pdo->query(
+            'SELECT id, student_code AS studentCode, full_name AS fullName, phone, email, status FROM students ORDER BY id DESC'
+        )->fetchAll();
+
+        $classes = $pdo->query(
+            'SELECT c.id, c.class_code AS classCode, c.course_id AS courseId, co.title AS courseTitle,
+                    c.teacher_id AS teacherId, t.full_name AS teacherName,
+                    c.campus, c.room, c.start_date AS startDate, c.max_students AS maxStudents, c.status,
+                    (SELECT COUNT(*) FROM enrollments e WHERE e.class_id = c.id AND e.status IN ("confirmed","pending")) AS studentCount
+             FROM classes c
+             JOIN courses co ON co.id = c.course_id
+             LEFT JOIN teachers t ON t.id = c.teacher_id
+             ORDER BY c.id DESC'
+        )->fetchAll();
+
+        $schedules = $pdo->query(
+            'SELECT s.id, s.schedule_code AS scheduleCode, s.class_id AS classId, c.class_code AS classCode,
+                    s.title, s.event_date AS eventDate, s.time_slot AS timeSlot, s.location, s.checkin_open AS checkinOpen
+             FROM schedules s
+             JOIN classes c ON c.id = s.class_id
+             WHERE s.schedule_type = "class_session"
+             ORDER BY s.event_date ASC, s.id ASC'
+        )->fetchAll();
+
+        $invoices = $pdo->query(
+            'SELECT ti.id, ti.invoice_code AS invoiceCode, ti.enrollment_id AS enrollmentId,
+                    st.student_code AS studentCode, st.full_name AS studentName, c.class_code AS classCode,
+                    ti.amount_due AS amountDue, ti.amount_paid AS amountPaid, ti.payment_status AS paymentStatus,
+                    ti.due_date AS dueDate, ti.paid_at AS paidAt
+             FROM tuition_invoices ti
+             JOIN enrollments e ON e.id = ti.enrollment_id
+             JOIN students st ON st.id = e.student_id
+             JOIN classes c ON c.id = e.class_id
+             ORDER BY ti.id DESC'
+        )->fetchAll();
+
+        $refunds = $pdo->query(
+            'SELECT r.id, r.invoice_id AS invoiceId, ti.invoice_code AS invoiceCode,
+                    r.amount, r.reason, r.status, r.created_at AS createdAt
+             FROM refund_requests r
+             JOIN tuition_invoices ti ON ti.id = r.invoice_id
+             ORDER BY r.id DESC'
+        )->fetchAll();
+
+        send_success([
+            'courses' => $courses,
+            'teachers' => $teachers,
+            'students' => $students,
+            'classes' => $classes,
+            'schedules' => $schedules,
+            'invoices' => $invoices,
+            'refundRequests' => $refunds,
+        ]);
+    }
+
+    if ($method === 'POST' && $path === '/staff/students') {
+        $body = read_json_body();
+        $fullName = trim((string) ($body['fullName'] ?? ''));
+        $phone = trim((string) ($body['phone'] ?? ''));
+        $email = trim((string) ($body['email'] ?? ''));
+
+        if ($fullName === '' || $phone === '') {
+            send_error('VALIDATION_ERROR', 'Vui lòng nhập họ tên và số điện thoại học viên.', 400);
+        }
+
+        $code = 'HV-' . strtoupper(substr(bin2hex(random_bytes(3)), 0, 5));
+        $stmt = $pdo->prepare(
+            'INSERT INTO students (student_code, full_name, phone, email, status) VALUES (?, ?, ?, ?, "active")'
+        );
+        $stmt->execute([$code, $fullName, $phone, $email !== '' ? $email : null]);
+
+        send_success(
+            ['id' => (int) $pdo->lastInsertId(), 'studentCode' => $code, 'fullName' => $fullName],
+            'Đã tạo hồ sơ học viên mới.',
+            201
+        );
+    }
+
+    if ($method === 'POST' && $path === '/staff/classes') {
+        $body = read_json_body();
+        $courseId = (int) ($body['courseId'] ?? 0);
+        $teacherId = (int) ($body['teacherId'] ?? 0);
+        $classCode = strtoupper(trim((string) ($body['classCode'] ?? '')));
+        $room = trim((string) ($body['room'] ?? 'P.101'));
+        $startDate = trim((string) ($body['startDate'] ?? date('Y-m-d')));
+
+        if ($courseId <= 0 || $classCode === '') {
+            send_error('VALIDATION_ERROR', 'Vui lòng chọn khóa học và nhập mã lớp.', 400);
+        }
+
+        $stmt = $pdo->prepare(
+            'INSERT INTO classes (course_id, teacher_id, class_code, campus, room, start_date, max_students, status)
+             VALUES (?, ?, ?, "Cơ sở 1 - 128 Nguyễn Văn Cừ", ?, ?, 18, "open")'
+        );
+        $stmt->execute([$courseId, $teacherId > 0 ? $teacherId : null, $classCode, $room, $startDate]);
+
+        send_success(
+            ['id' => (int) $pdo->lastInsertId(), 'classCode' => $classCode],
+            'Đã mở lớp mới và phân công giảng viên.',
+            201
+        );
+    }
+
+    if ($method === 'POST' && $path === '/staff/schedules') {
+        $body = read_json_body();
+        $classId = (int) ($body['classId'] ?? 0);
+        $title = trim((string) ($body['title'] ?? ''));
+        $eventDate = trim((string) ($body['eventDate'] ?? date('Y-m-d')));
+        $timeSlot = trim((string) ($body['timeSlot'] ?? '18:30 - 20:30'));
+        $location = trim((string) ($body['location'] ?? 'P.204 - Cơ sở 1'));
+
+        if ($classId <= 0 || $title === '') {
+            send_error('VALIDATION_ERROR', 'Vui lòng chọn lớp và nhập tiêu đề buổi học.', 400);
+        }
+
+        $code = 'SCH-' . strtoupper(substr(bin2hex(random_bytes(3)), 0, 5));
+        $stmt = $pdo->prepare(
+            'INSERT INTO schedules (class_id, schedule_type, schedule_code, title, event_date, time_slot, location, registration_status, checkin_open, summary)
+             VALUES (?, "class_session", ?, ?, ?, ?, ?, "open", 0, "Buổi học do phòng Giáo vụ xếp lịch.")'
+        );
+        $stmt->execute([$classId, $code, $title, $eventDate, $timeSlot, $location]);
+
+        send_success(['id' => (int) $pdo->lastInsertId(), 'scheduleCode' => $code], 'Đã xếp lịch học mới.', 201);
+    }
+
+    if ($method === 'POST' && preg_match('#^/staff/invoices/(\d+)/collect$#', $path, $m) === 1) {
+        $invoiceId = (int) $m[1];
+        $body = read_json_body();
+        $addAmount = (int) ($body['amount'] ?? 0);
+
+        if ($addAmount <= 0) {
+            send_error('VALIDATION_ERROR', 'Số tiền thu phải lớn hơn 0.', 400);
+        }
+
+        $stmt = $pdo->prepare('SELECT id, amount_due, amount_paid, payment_status FROM tuition_invoices WHERE id = ?');
+        $stmt->execute([$invoiceId]);
+        $inv = $stmt->fetch();
+
+        if (!$inv) {
+            send_error('NOT_FOUND', 'Không tìm thấy phiếu thu học phí.', 404);
+        }
+
+        $newPaid = min((int) $inv['amount_due'], (int) $inv['amount_paid'] + $addAmount);
+        $newStatus = $newPaid >= (int) $inv['amount_due'] ? 'paid' : 'partial';
+
+        $upd = $pdo->prepare(
+            'UPDATE tuition_invoices SET amount_paid = ?, payment_status = ?, paid_at = NOW() WHERE id = ?'
+        );
+        $upd->execute([$newPaid, $newStatus, $invoiceId]);
+
+        send_success(
+            ['id' => $invoiceId, 'amountPaid' => $newPaid, 'paymentStatus' => $newStatus],
+            'Đã ghi nhận thu học phí.'
+        );
+    }
+
+    if ($method === 'POST' && $path === '/staff/refunds') {
+        $body = read_json_body();
+        $invoiceId = (int) ($body['invoiceId'] ?? 0);
+        $amount = (int) ($body['amount'] ?? 0);
+        $reason = trim((string) ($body['reason'] ?? ''));
+
+        if ($invoiceId <= 0 || $amount <= 0 || $reason === '') {
+            send_error('VALIDATION_ERROR', 'Vui lòng chọn phiếu thu, số tiền và lý do đề nghị hoàn tiền.', 400);
+        }
+
+        $stmt = $pdo->prepare(
+            'INSERT INTO refund_requests (invoice_id, requested_by_user_id, amount, reason, status)
+             VALUES (?, ?, ?, ?, "pending")'
+        );
+        $stmt->execute([$invoiceId, $user['id'], $amount, $reason]);
+
+        send_success(
+            ['id' => (int) $pdo->lastInsertId(), 'status' => 'pending'],
+            'Đã lập đề nghị hoàn tiền và gửi Admin phê duyệt.',
+            201
+        );
+    }
+
+    return false;
+}

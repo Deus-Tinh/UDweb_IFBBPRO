@@ -1,0 +1,218 @@
+export type UserRole = 'admin' | 'staff' | 'teacher' | 'student';
+
+export type PermissionKey =
+  | 'system:manage_roles'
+  | 'refunds:approve'
+  | 'refunds:request'
+  | 'classes:manage_all'
+  | 'classes:view_own'
+  | 'teachers:manage_all'
+  | 'students:manage_all'
+  | 'schedules:manage_all'
+  | 'schedules:manage_own'
+  | 'schedules:view_own'
+  | 'tuition:collect'
+  | 'tuition:view_own'
+  | 'attendance:manage_own'
+  | 'attendance:self_checkin'
+  | 'attendance:view_own'
+  | 'grades:manage_own'
+  | 'grades:view_own';
+
+export interface AuthUser {
+  id: number;
+  email: string;
+  fullName: string;
+  role: UserRole;
+  isActive: boolean;
+  teacherId: number | null;
+  studentId: number | null;
+  assignedClassIds: number[];
+}
+
+export interface LoginPayload {
+  email: string;
+  password: string;
+}
+
+export interface LoginResponseData {
+  token: string;
+  user: AuthUser;
+}
+
+export interface AdminUserRow {
+  id: number;
+  email: string;
+  fullName: string;
+  role: UserRole;
+  isActive: number | boolean;
+  createdAt: string;
+}
+
+export interface ClassOverviewRow {
+  id: number;
+  classCode: string;
+  courseTitle: string;
+  teacherName: string | null;
+  room: string;
+  campus: string;
+  startDate: string;
+  status: string;
+  maxStudents?: number;
+  studentCount: number;
+}
+
+export interface TeacherSummaryRow {
+  id: number;
+  teacherCode: string;
+  fullName: string;
+  email?: string;
+  phone?: string;
+  specialization: string;
+  isActive?: number | boolean;
+}
+
+export interface StudentSummaryRow {
+  id: number;
+  studentCode: string;
+  fullName: string;
+  phone: string;
+  email: string | null;
+  status: string;
+}
+
+export interface ScheduleOverviewRow {
+  id: number;
+  scheduleCode: string;
+  classId: number;
+  classCode?: string;
+  title: string;
+  eventDate: string;
+  timeSlot: string;
+  location: string;
+  checkinOpen: number | boolean;
+  summary?: string;
+}
+
+export interface RefundRequestRow {
+  id: number;
+  invoiceId: number;
+  invoiceCode: string;
+  studentName?: string;
+  classCode?: string;
+  amount: number;
+  reason: string;
+  status: 'pending' | 'approved' | 'rejected';
+  createdAt: string;
+  decidedAt?: string | null;
+  requestedByName?: string;
+  approvedByName?: string | null;
+}
+
+export interface TuitionInvoiceRow {
+  id: number;
+  invoiceCode: string;
+  enrollmentId?: number;
+  studentCode?: string;
+  studentName?: string;
+  classCode: string;
+  courseTitle?: string;
+  amountDue: number;
+  amountPaid: number;
+  paymentStatus: 'unpaid' | 'partial' | 'paid' | 'refunded';
+  dueDate: string;
+  paidAt: string | null;
+}
+
+export interface AdminOverviewData {
+  summary: {
+    usersCount: number;
+    classesCount: number;
+    teachersCount: number;
+    studentsCount: number;
+    schedulesCount: number;
+    pendingRefundsCount: number;
+  };
+  users: AdminUserRow[];
+  classes: ClassOverviewRow[];
+  teachers: TeacherSummaryRow[];
+  students: StudentSummaryRow[];
+  schedules: ScheduleOverviewRow[];
+  refundRequests: RefundRequestRow[];
+}
+
+export interface StaffOverviewData {
+  courses: { id: number; courseCode: string; title: string; promoFee: number }[];
+  teachers: TeacherSummaryRow[];
+  students: StudentSummaryRow[];
+  classes: ClassOverviewRow[];
+  schedules: ScheduleOverviewRow[];
+  invoices: TuitionInvoiceRow[];
+  refundRequests: RefundRequestRow[];
+}
+
+export interface TeacherStudentRow {
+  enrollmentId: number;
+  studentId: number;
+  studentCode: string;
+  fullName: string;
+  phone: string;
+  email: string | null;
+  midtermScore: string | number | null;
+  finalScore: string | number | null;
+  overallScore: string | number | null;
+  resultLabel: string | null;
+}
+
+export interface AttendanceRecordRow {
+  id: number;
+  classId?: number;
+  classCode?: string;
+  scheduleId?: number | null;
+  studentId?: number;
+  studentCode?: string;
+  fullName?: string;
+  sessionDate: string;
+  status: 'present' | 'late' | 'absent_excused' | 'absent_unexcused';
+  markedByRole: UserRole;
+  checkedInAt: string;
+  note: string | null;
+}
+
+export interface TeacherClassDetailData {
+  classInfo: ClassOverviewRow;
+  schedules: ScheduleOverviewRow[];
+  students: TeacherStudentRow[];
+  attendance: AttendanceRecordRow[];
+}
+
+export interface StudentScheduleRow extends ScheduleOverviewRow {
+  myAttendanceStatus: AttendanceRecordRow['status'] | null;
+  myMarkedByRole: UserRole | null;
+  myCheckedInAt: string | null;
+}
+
+export interface StudentGradeRow {
+  classCode: string;
+  courseTitle: string;
+  midtermScore: string | number | null;
+  finalScore: string | number | null;
+  overallScore: string | number | null;
+  resultLabel: string | null;
+}
+
+export interface StudentDashboardData {
+  classes: {
+    id: number;
+    classCode: string;
+    courseTitle: string;
+    room: string;
+    campus: string;
+    teacherName: string | null;
+    enrollmentStatus: string;
+  }[];
+  schedules: StudentScheduleRow[];
+  attendance: AttendanceRecordRow[];
+  grades: StudentGradeRow[];
+  tuitionInvoices: TuitionInvoiceRow[];
+}

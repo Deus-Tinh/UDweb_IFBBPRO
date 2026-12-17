@@ -44,3 +44,14 @@ Mọi quyết định quan trọng về công nghệ, kiến trúc, thư viện 
   - Toàn bộ chữ viết, dữ liệu khóa học/lịch thi/thông báo và hình ảnh minh họa trong `public/images/` được tạo mới hoàn toàn cho thương hiệu IFBBPRO.
   - Cơ sở dữ liệu chính thức sử dụng **MySQL / MariaDB chạy qua XAMPP** với lược đồ khởi tạo tại `docs/database/schema.sql`. Frontend React kết nối thông qua Backend REST API (`src/shared/services/httpClient.ts`), không kết nối trực tiếp tới MySQL từ trình duyệt.
 - **Hệ quả:** Giao diện phẳng đồng bộ, dễ tái sử dụng từng khối component và cấu trúc mock data khớp sẵn với các bảng MySQL khi nhóm triển khai Backend.
+
+## ADR-005: Phân quyền 4 vai trò (`admin` > `staff` > `teacher` > `student`) & Backend PHP 8.2 thuần trên XAMPP
+
+- **Ngày:** 2026-12-17
+- **Trạng thái:** Accepted
+- **Bối cảnh:** Trung tâm Ngoại ngữ cần tách biệt rõ vai trò vận hành hằng ngày (Giáo vụ lập hồ sơ, mở lớp, lập phiếu thu) với vai trò quản trị phê duyệt (Admin duyệt hoàn tiền, quản lý phân quyền), đồng thời khóa chặt phạm vi dữ liệu theo lớp cho Giáo viên và Học viên.
+- **Quyết định:**
+  - Áp dụng hệ thống 4 vai trò: `admin` (cấp 4) > `staff` / Giáo vụ (cấp 3) > `teacher` / Giáo viên (cấp 2) > `student` / Học viên (cấp 1).
+  - Thực thi kiểm tra quyền **2 lớp**: Frontend (`ProtectedRoute`, `PermissionGate`) để điều hướng UX, và Backend PHP 8.2 (`require_roles`, `assert_teacher_owns_class`, `assert_student_enrolled_class`) đối chiếu trực tiếp trên MySQL XAMPP để chặn triệt để truy cập trái phép (`HTTP 403`).
+  - Dùng PHP 8.2 thuần + PDO + Bearer Token HS256 (không phụ thuộc Composer) đặt trong `backend-php/` và đồng bộ sang `xampp/htdocs/ifbbpro-api`.
+- **Hệ quả:** Mọi thành viên dùng XAMPP đều có thể chạy Backend thật sau 1 bước copy + import SQL; mọi module nghiệp vụ sau này kế thừa trực tiếp middleware `auth.php` và `src/features/auth/`.

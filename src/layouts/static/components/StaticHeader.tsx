@@ -58,9 +58,9 @@ export function StaticHeader() {
         </nav>
 
         <div className="portal-header__actions">
-          <a href="#consultation-register" className="portal-btn portal-btn--outline">
+          <Link to={ROUTES.LOGIN} className="portal-btn portal-btn--outline">
             Đăng nhập
-          </a>
+          </Link>
           <a href="#consultation-register" className="portal-btn portal-btn--primary">
             Đăng ký
           </a>
@@ -148,13 +148,13 @@ export function StaticHeader() {
               </a>
             ))}
             <div className="portal-mobile-drawer__cta">
-              <a
-                href="#consultation-register"
+              <Link
+                to={ROUTES.LOGIN}
                 className="portal-btn portal-btn--outline"
                 onClick={() => setMobileMenuOpen(false)}
               >
                 Đăng nhập
-              </a>
+              </Link>
               <a
                 href="#consultation-register"
                 className="portal-btn portal-btn--primary"

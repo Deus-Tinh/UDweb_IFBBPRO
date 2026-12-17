@@ -7,12 +7,14 @@
 - **Tên dự án:** Hệ thống Quản lý Trung tâm Ngoại ngữ — IFBBPRO (`UDweb_IFBBPRO`)
 - **Mục tiêu:** Số hóa quy trình quản lý học viên, giảng viên, khóa học, lớp học, lịch học, ghi danh, học phí, điểm danh, điểm số và báo cáo thống kê cho trung tâm ngoại ngữ.
 
-## 2. Nhóm người dùng dự kiến (Actors)
+## 2. Nhóm người dùng chính thức (4 vai trò phân quyền)
 
-- **Quản trị viên (Admin):** Quản lý toàn bộ hệ thống, tài khoản, phân quyền và báo cáo.
-- **Nhân viên giáo vụ / Tư vấn viên:** Quản lý hồ sơ học viên, ghi danh, xếp lớp, lịch học và thu học phí.
-- **Giảng viên (Teacher):** Xem lịch giảng dạy, điểm danh buổi học và nhập điểm đánh giá.
-- **Học viên (Student):** _(Xác nhận phạm vi cùng nhóm)_ Xem lịch học, kết quả học tập và thông tin học phí.
+| Cấp | Vai trò (`users.role`)    | Nhiệm vụ cốt lõi                                                                                            | Phạm vi truy cập                                                               |
+| --- | ------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| 4   | **Admin (`admin`)**       | Quản trị hệ thống, phân quyền tài khoản, phê duyệt hoàn tiền/yêu cầu quan trọng                             | Toàn hệ thống (`/admin`, `/staff`)                                             |
+| 3   | **Giáo vụ (`staff`)**     | Quản lý hồ sơ học viên, ghi danh, mở lớp, xếp lịch, phân công giáo viên, thu học phí, lập đề nghị hoàn tiền | Vận hành trung tâm (`/staff`), không tự duyệt hoàn tiền hay đổi quyền hệ thống |
+| 2   | **Giáo viên (`teacher`)** | Giảng dạy, quản lý lịch buổi dạy, mở/chấm điểm danh, nhập điểm                                              | Chỉ lớp mình phụ trách (`/teacher`)                                            |
+| 1   | **Học viên (`student`)**  | Xem lịch học, xem & tự bấm điểm danh (check-in) buổi đang mở, xem điểm số và học phí                        | Chỉ dữ liệu & lớp mình đã ghi danh (`/student`)                                |
 
 ## 3. Danh mục 11 phân hệ nghiệp vụ
 

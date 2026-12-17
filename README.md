@@ -118,10 +118,16 @@ Mở trình duyệt tại địa chỉ Vite in ra (mặc định `http://localho
 - `/` hoặc `/static`: Giao diện cổng thông tin Trung tâm Ngoại ngữ IFBBPRO (`0px`, không `box-shadow`)
 - `/architecture`: Bản đồ 11 module nghiệp vụ
 
-### Chuẩn bị cơ sở dữ liệu XAMPP (MySQL)
+### Chuẩn bị cơ sở dữ liệu & Backend PHP trên XAMPP
 
 1. Mở **XAMPP Control Panel** và bật **Apache** + **MySQL**.
-2. Truy cập `http://localhost/phpmyadmin`, chọn **Import** và nạp file `docs/database/schema.sql` để tạo database `ifbbpro_center` (12 bảng + dữ liệu khóa học mẫu).
+2. Truy cập `http://localhost/phpmyadmin`, chọn **Import** và nạp file `docs/database/schema.sql` để tạo database `ifbbpro_center` (13 bảng + 6 tài khoản mẫu thuộc 4 vai trò `admin`, `staff`, `teacher`, `student`, mật khẩu dev chung: `Ifbbpro@2026`).
+3. Đồng bộ Backend PHP vào `xampp/htdocs/ifbbpro-api`:
+   ```powershell
+   .\backend-php\sync-to-xampp.ps1
+   ```
+   _(Hoặc copy toàn bộ nội dung thư mục `backend-php/` vào `C:\xampp\htdocs\ifbbpro-api` / `D:\xampp\htdocs\ifbbpro-api`, kiểm tra `http://localhost/ifbbpro-api/health`.)_
+4. Mở `http://localhost:5173/login` để đăng nhập và kiểm thử phân quyền 4 vai trò (`/admin`, `/staff`, `/teacher`, `/student`).
 
 ## Các lệnh kiểm tra
 

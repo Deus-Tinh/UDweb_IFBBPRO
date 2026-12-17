@@ -17,6 +17,7 @@ dist-ssr
 .env
 .env.local
 .env.*.local
+backend-php/config/config.php
 
 # Editor & OS files
 .vscode/*
