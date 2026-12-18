@@ -62,6 +62,7 @@ export {
   ROLE_LEVELS,
   ROLE_PERMISSIONS,
   ROLE_SHORT_LABELS,
+  WORKSPACE_ROUTE_ROLES,
 } from './utils/permissions';
 
 export type {

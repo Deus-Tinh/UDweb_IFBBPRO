@@ -165,6 +165,13 @@ export function verifyAuthRedirectAndValidation(): void {
     'Closing modal must remove only auth param while preserving other params and hash',
   );
   assert(
+    buildAuthModalHref(
+      { pathname: '/', search: '?utm=campaign&auth=login', hash: '#consultation-register' },
+      null,
+    ) === '/?utm=campaign#consultation-register',
+    'Jumping to consultation from AuthModal must preserve query params and hash while clearing auth param',
+  );
+  assert(
     buildAuthModalHref({ pathname: '/', search: '?auth=login', hash: '' }, null) === '/',
     'Closing modal with no other params must leave clean pathname',
   );

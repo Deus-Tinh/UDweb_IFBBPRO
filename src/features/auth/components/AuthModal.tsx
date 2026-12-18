@@ -260,7 +260,7 @@ export function AuthModal() {
     if (isSubmitting) {
       return;
     }
-    navigate(`${location.pathname}#consultation-register`, {
+    navigate(buildAuthModalHref({ ...location, hash: '#consultation-register' }, null), {
       replace: true,
       preventScrollReset: true,
     });

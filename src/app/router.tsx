@@ -1,5 +1,5 @@
 import { createBrowserRouter } from 'react-router-dom';
-import { ProtectedRoute } from '@/features/auth';
+import { ProtectedRoute, WORKSPACE_ROUTE_ROLES } from '@/features/auth';
 import { MainLayout, WorkspaceLayout } from '@/layouts';
 import { AdminWorkspacePage } from '@/pages/AdminWorkspacePage';
 import { ArchitecturePage } from '@/pages/ArchitecturePage';
@@ -64,7 +64,7 @@ export const router = createBrowserRouter([
   },
   {
     path: ROUTES.ADMIN,
-    element: <ProtectedRoute allowedRoles={['admin']} />,
+    element: <ProtectedRoute allowedRoles={WORKSPACE_ROUTE_ROLES.admin} />,
     children: [
       {
         element: <WorkspaceLayout />,
@@ -79,7 +79,7 @@ export const router = createBrowserRouter([
   },
   {
     path: ROUTES.STAFF,
-    element: <ProtectedRoute allowedRoles={['staff', 'admin']} />,
+    element: <ProtectedRoute allowedRoles={WORKSPACE_ROUTE_ROLES.staff} />,
     children: [
       {
         element: <WorkspaceLayout />,
@@ -94,7 +94,7 @@ export const router = createBrowserRouter([
   },
   {
     path: ROUTES.TEACHER,
-    element: <ProtectedRoute allowedRoles={['admin', 'staff', 'teacher']} />,
+    element: <ProtectedRoute allowedRoles={WORKSPACE_ROUTE_ROLES.teacher} />,
     children: [
       {
         element: <WorkspaceLayout />,
@@ -109,7 +109,7 @@ export const router = createBrowserRouter([
   },
   {
     path: ROUTES.STUDENT,
-    element: <ProtectedRoute allowedRoles={['admin', 'student']} />,
+    element: <ProtectedRoute allowedRoles={WORKSPACE_ROUTE_ROLES.student} />,
     children: [
       {
         element: <WorkspaceLayout />,

@@ -15,7 +15,26 @@ if (is_file(__DIR__ . '/../middleware/rate_limit.php')) {
     require_once __DIR__ . '/../middleware/rate_limit.php';
 }
 
-$apiBase = getenv('IFBBPRO_TEST_API_BASE') ?: 'http://localhost/ifbbpro-api';
+$apiBase = getenv('IFBBPRO_TEST_API_BASE') ?: '';
+$configuredDbName = (string) (load_app_config()['db']['name'] ?? '');
+if (
+    $configuredDbName === 'ifbbpro_center' ||
+    (!str_ends_with($configuredDbName, '_qa') && !str_ends_with($configuredDbName, '_test'))
+) {
+    fwrite(
+        STDERR,
+        "REFUSED: auth03_backend_test.php must ONLY run against an isolated *_qa or *_test database (got '{$configuredDbName}'). Use backend-php\\tests\\run-qa-tests.ps1.\n"
+    );
+    exit(1);
+}
+if ($apiBase === '' || str_contains($apiBase, '/ifbbpro-api')) {
+    fwrite(
+        STDERR,
+        "REFUSED: IFBBPRO_TEST_API_BASE must point to an isolated QA PHP server (not Apache /ifbbpro-api). Use backend-php\\tests\\run-qa-tests.ps1.\n"
+    );
+    exit(1);
+}
+
 $passed = 0;
 $failed = 0;
 
@@ -448,12 +467,21 @@ try {
     assert_true($lastLoginCode === 429, 'Repeated failed logins trigger HTTP 429 rate limiting');
     $pdo->exec("DELETE FROM auth_rate_limits");
 
-    // 11. Regression AUTH01: existing seed account with 12-char dev password (< 15 chars) STILL logs in cleanly!
-    $seedLogin = http_json('POST', '/auth/login', [
-        'email' => 'hv.an@ifbbpro.edu.vn',
-        'password' => 'Ifbbpro@2026',
+    // 11. Regression AUTH01: dynamic per-run legacy bcrypt account (<15-char password) STILL logs in cleanly!
+    $legacyEmail = "{$runTag}_legacy@ifbbpro.edu.vn";
+    $createdEmails[] = $legacyEmail;
+    $legacyPass = 'Legacy_' . bin2hex(random_bytes(3));
+    $legacyHash = password_hash($legacyPass, PASSWORD_BCRYPT);
+    $insLegacy = $pdo->prepare(
+        "INSERT INTO users (email, password_hash, full_name, role, is_active, account_status)
+         VALUES (?, ?, 'Legacy Bcrypt Student', 'student', 1, 'active')"
+    );
+    $insLegacy->execute([$legacyEmail, $legacyHash]);
+    $legacyLogin = http_json('POST', '/auth/login', [
+        'email' => $legacyEmail,
+        'password' => $legacyPass,
     ]);
-    assert_true($seedLogin['status'] === 200 && !empty($seedLogin['body']['data']['token']), 'AUTH01 regression: existing seed student logs in with existing 12-char dev password');
+    assert_true($legacyLogin['status'] === 200 && !empty($legacyLogin['body']['data']['token']), 'AUTH01 regression: legacy bcrypt account (<15-char password) logs in cleanly');
 
     // 12. Regression AUTH02: Admin blocked from creating refund request (maker-checker) & Staff overview accessible
     $admRefund = http_json('POST', '/staff/refunds', ['invoiceId' => 1, 'amount' => 50000, 'reason' => 'Test'], $adminToken);

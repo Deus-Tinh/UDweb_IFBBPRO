@@ -1,5 +1,5 @@
 import type { UserRole } from '@/features/auth/types/auth.types';
-import { hasAnyRole } from '@/features/auth/utils/permissions';
+import { hasAnyRole, WORKSPACE_ROUTE_ROLES } from '@/features/auth/utils/permissions';
 import { ROUTES } from '@/shared/constants';
 
 function hasControlCharacters(value: string): boolean {
@@ -113,10 +113,10 @@ interface ProtectedPrefixRule {
 }
 
 const PROTECTED_ROUTE_RULES: readonly ProtectedPrefixRule[] = [
-  { prefix: ROUTES.ADMIN, allowedRoles: ['admin'] },
-  { prefix: ROUTES.STAFF, allowedRoles: ['staff', 'admin'] },
-  { prefix: ROUTES.TEACHER, allowedRoles: ['admin', 'staff', 'teacher'] },
-  { prefix: ROUTES.STUDENT, allowedRoles: ['admin', 'student'] },
+  { prefix: ROUTES.ADMIN, allowedRoles: WORKSPACE_ROUTE_ROLES.admin },
+  { prefix: ROUTES.STAFF, allowedRoles: WORKSPACE_ROUTE_ROLES.staff },
+  { prefix: ROUTES.TEACHER, allowedRoles: WORKSPACE_ROUTE_ROLES.teacher },
+  { prefix: ROUTES.STUDENT, allowedRoles: WORKSPACE_ROUTE_ROLES.student },
 ];
 
 export function getRequiredRolesForPath(pathname: string): readonly UserRole[] | null {
