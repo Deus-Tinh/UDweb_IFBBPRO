@@ -6,16 +6,16 @@ Tài liệu mô tả mô hình thực thể liên kết (ERD) của hệ thống
 
 ## 1. Trạng thái triển khai các bảng
 
-| Nhóm                        | Danh sách bảng                                                                                                                                                                                                                                        | Trạng thái                              | Nguồn định nghĩa                                                                                                          |
-| :-------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------ |
-| **Đã triển khai (16 bảng)** | `users`, `students`, `teachers`, `courses`, `classes`, `schedules`, `enrollments`, `tuition_invoices`, `refund_requests`, `attendance`, `grades`, `announcements`, `consultation_requests`, `audit_logs`, `student_link_requests`, `auth_rate_limits` | **ĐÃ TRIỂN KHAI**                       | `docs/database/schema.sql`, `20261217_auth03_register_security.sql`, `20261218_sprint0_schedules_attendance_profiles.sql` |
-| **Đề xuất P0 (9 bảng)**     | `academic_terms`, `intakes`, `campuses`, `rooms`, `time_slots`, `holidays`, `teacher_availability`, `teacher_qualifications`, `session_assignments`                                                                                                   | **CHƯA TRIỂN KHAI** (Thiết kế Sprint 0) | Tài liệu này (chờ chốt phạm vi migration Phiên 2)                                                                         |
-| **Đề xuất P1 (6 bảng)**     | `teacher_leave_requests`, `substitution_requests`, `teacher_timesheets`, `session_logs`, `tuition_payments`, `notifications`                                                                                                                          | **CHƯA TRIỂN KHAI**                     | Tài liệu này (ưu tiên `tuition_payments` cho `BUG-05`)                                                                    |
-| **Đề xuất P2 (2 bảng)**     | `schedule_versions`, `schedule_generation_jobs`                                                                                                                                                                                                       | **CHƯA TRIỂN KHAI**                     | Tài liệu này (Sprint 3 & Sprint 7)                                                                                        |
+| Nhóm                        | Danh sách bảng                                                                                                                                                                                                                                                            | Trạng thái                              | Nguồn định nghĩa                                                                                                                                                         |
+| :-------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :-------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Đã triển khai (17 bảng)** | `users`, `students`, `teachers`, `courses`, `classes`, `schedules`, `enrollments`, `tuition_invoices`, `refund_requests`, `tuition_payments`, `attendance`, `grades`, `announcements`, `consultation_requests`, `audit_logs`, `student_link_requests`, `auth_rate_limits` | **ĐÃ TRIỂN KHAI**                       | `docs/database/schema.sql`, `20261217_auth03_register_security.sql`, `20261218_sprint0_schedules_attendance_profiles.sql`, `20261218_sprint0_tuition_partial_refund.sql` |
+| **Đề xuất P0 (9 bảng)**     | `academic_terms`, `intakes`, `campuses`, `rooms`, `time_slots`, `holidays`, `teacher_availability`, `teacher_qualifications`, `session_assignments`                                                                                                                       | **CHƯA TRIỂN KHAI** (Thiết kế Sprint 0) | Tài liệu này (triển khai ở Sprint 1–3)                                                                                                                                   |
+| **Đề xuất P1 (5 bảng)**     | `teacher_leave_requests`, `substitution_requests`, `teacher_timesheets`, `session_logs`, `notifications`                                                                                                                                                                  | **CHƯA TRIỂN KHAI**                     | Tài liệu này (Sprint 3–6)                                                                                                                                                |
+| **Đề xuất P2 (2 bảng)**     | `schedule_versions`, `schedule_generation_jobs`                                                                                                                                                                                                                           | **CHƯA TRIỂN KHAI**                     | Tài liệu này (Sprint 3 & Sprint 7)                                                                                                                                       |
 
 ---
 
-## 2. Mô hình 16 bảng hiện tại (ĐÃ TRIỂN KHAI)
+## 2. Mô hình 17 bảng hiện tại (ĐÃ TRIỂN KHAI)
 
 ```mermaid
 erDiagram
@@ -44,6 +44,9 @@ erDiagram
     enrollments ||--o{ tuition_invoices : "enrollment_id"
 
     tuition_invoices ||--o{ refund_requests : "invoice_id"
+    tuition_invoices ||--o{ tuition_payments : "invoice_id"
+    refund_requests ||--o| tuition_payments : "refund_request_id"
+    users ||--o{ tuition_payments : "actor_user_id (SET NULL)"
 
     users {
         int id PK
@@ -151,6 +154,7 @@ erDiagram
         varchar invoice_code UK
         int amount_due
         int amount_paid
+        int amount_refunded
         enum payment_status
         date due_date
         datetime paid_at
@@ -162,7 +166,23 @@ erDiagram
         int requested_by_user_id FK
         int approved_by_user_id FK
         int amount
+        enum refund_category
         enum status
+        datetime decided_at
+        datetime disbursed_at
+    }
+
+    tuition_payments {
+        int id PK
+        int invoice_id FK
+        int refund_request_id UK,FK
+        enum entry_type
+        int amount
+        enum payment_method
+        enum disbursement_status
+        int actor_user_id FK
+        varchar reference_code
+        datetime transacted_at
     }
 
     student_link_requests {
@@ -244,8 +264,6 @@ erDiagram
     schedules ||--o{ teacher_timesheets : "schedule_id"
     teachers ||--o{ teacher_timesheets : "teacher_id"
 
-    tuition_invoices ||--o{ tuition_payments : "invoice_id"
-    refund_requests ||--o| tuition_payments : "refund_request_id"
     users ||--o{ notifications : "user_id"
 
     academic_terms {
@@ -331,14 +349,6 @@ erDiagram
         int schedule_id UK,FK
         int teacher_id FK
         text lesson_summary
-    }
-    tuition_payments {
-        int id PK
-        int invoice_id FK
-        enum entry_type
-        int amount
-        int refund_request_id FK
-        int actor_user_id FK
     }
     notifications {
         int id PK

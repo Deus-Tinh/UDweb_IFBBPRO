@@ -122,7 +122,7 @@ Mở trình duyệt tại địa chỉ Vite in ra (mặc định `http://localho
 
 1. Mở **XAMPP Control Panel** và bật **Apache** + **MySQL**.
 2. **Cài đặt mới (Fresh Install) trên môi trường trống:**
-   - Nạp cấu trúc 16 bảng chuẩn UTF-8 từ `docs/database/schema.sql` (chỉ chứa DDL, không ghi đè dữ liệu):
+   - Nạp cấu trúc 17 bảng chuẩn UTF-8 từ `docs/database/schema.sql` (chỉ chứa DDL, không ghi đè dữ liệu):
      ```powershell
      D:\xampp\mysql\bin\mysql.exe --default-character-set=utf8mb4 -u root -e "SOURCE docs/database/schema.sql;"
      ```
@@ -141,7 +141,7 @@ Mở trình duyệt tại địa chỉ Vite in ra (mặc định `http://localho
      ```powershell
      D:\xampp\mysql\bin\mysqldump.exe --default-character-set=utf8mb4 --single-transaction -u root ifbbpro_center --result-file=D:\xampp\tmp\ifbbpro_backup.sql
      ```
-   - Chạy lần lượt các script trong `docs/database/migrations/` bằng `SOURCE` với `--default-character-set=utf8mb4` (tránh pipe `Get-Content | mysql.exe` trên PowerShell 5.1 làm hỏng dấu tiếng Việt; **không** chạy lại `dev_seed.sql`).
+   - Chạy lần lượt các script chẩn đoán & migration trong `docs/database/migrations/` bằng `SOURCE` với `--default-character-set=utf8mb4` theo đúng thứ tự (`20261217_auth03_register_security.sql` → `20261218_sprint0_schedules_attendance_profiles.sql` → `20261218_sprint0_tuition_partial_refund.sql`; tránh pipe `Get-Content | mysql.exe` trên PowerShell 5.1 làm hỏng dấu tiếng Việt nếu chưa dùng UTF-8; **không** chạy lại `dev_seed.sql`).
 4. Đồng bộ Backend PHP vào `xampp/htdocs/ifbbpro-api` (tự động loại trừ `tests/` và `scripts/`):
    ```powershell
    .\backend-php\sync-to-xampp.ps1
