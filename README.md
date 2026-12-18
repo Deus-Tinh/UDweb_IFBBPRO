@@ -18,9 +18,21 @@
 ```text
 UDweb_IFBBPRO/
 ├── .github/
+│   ├── workflows/
+│   │   └── ci.yml                   # CI tự động: typecheck, lint, format, build, php -l
 │   └── pull_request_template.md
+├── backend-php/                     # Backend PHP 8.2 REST API (XAMPP + MySQL PDO)
+│   ├── config/                      # config.example.php, database.php
+│   ├── middleware/                  # cors.php, auth.php, audit.php
+│   ├── routes/                      # auth.php, admin.php, staff.php, teacher.php, student.php
+│   ├── index.php
+│   ├── .htaccess
+│   ├── README.md
+│   ├── sync-to-xampp.ps1            # Đồng bộ XAMPP (Windows)
+│   └── sync-to-xampp.sh             # Đồng bộ XAMPP (Linux/macOS)
 ├── public/
-│   └── favicon.svg
+│   ├── favicon.svg
+│   └── images/
 ├── src/
 │   ├── app/
 │   │   ├── App.tsx
@@ -29,14 +41,21 @@ UDweb_IFBBPRO/
 │   │       └── AppProviders.tsx
 │   ├── assets/
 │   ├── layouts/
-│   │   ├── static/                  # Giao diện tĩnh (StaticLayout & layout tĩnh)
+│   │   ├── static/                  # Giao diện cổng thông tin tĩnh (0px, không box-shadow)
 │   │   │   ├── StaticLayout.tsx
 │   │   │   └── index.ts
 │   │   ├── MainLayout.tsx
+│   │   ├── WorkspaceLayout.tsx      # Khung làm việc theo vai trò RBAC
 │   │   └── index.ts
 │   ├── pages/
 │   │   ├── HomePage.tsx
-│   │   ├── StaticPreviewPage.tsx
+│   │   ├── ArchitecturePage.tsx
+│   │   ├── LoginPage.tsx
+│   │   ├── ForbiddenPage.tsx
+│   │   ├── AdminWorkspacePage.tsx
+│   │   ├── StaffWorkspacePage.tsx
+│   │   ├── TeacherWorkspacePage.tsx
+│   │   ├── StudentWorkspacePage.tsx
 │   │   └── NotFoundPage.tsx
 │   ├── features/
 │   │   ├── auth/
@@ -58,7 +77,8 @@ UDweb_IFBBPRO/
 │   │   ├── constants/               # routes.ts, modules.ts
 │   │   └── types/                   # common.ts
 │   ├── styles/
-│   │   └── global.css
+│   │   ├── global.css
+│   │   └── rbac.css
 │   └── main.tsx
 ├── docs/
 │   ├── README.md
@@ -66,7 +86,13 @@ UDweb_IFBBPRO/
 │   │   ├── DIRECTORY-MAP.md
 │   │   └── ARCHITECTURE.md
 │   ├── requirements/
-│   │   └── SRS.md
+│   │   ├── SRS.md
+│   │   └── RBAC-MATRIX.md
+│   ├── database/
+│   │   ├── ERD.md
+│   │   └── schema.sql
+│   ├── testing/
+│   │   └── TEST-PLAN.md
 │   ├── api/
 │   │   └── API-CONTRACT.md
 │   ├── tasks/
@@ -79,6 +105,7 @@ UDweb_IFBBPRO/
 ├── CONTRIBUTING.md
 ├── README.md
 ├── .env.example
+├── .gitattributes
 ├── .gitignore
 ├── .prettierrc
 ├── eslint.config.js
@@ -123,10 +150,15 @@ Mở trình duyệt tại địa chỉ Vite in ra (mặc định `http://localho
 1. Mở **XAMPP Control Panel** và bật **Apache** + **MySQL**.
 2. Truy cập `http://localhost/phpmyadmin`, chọn **Import** và nạp file `docs/database/schema.sql` để tạo database `ifbbpro_center` (14 bảng bao gồm `audit_logs`, 1 tài khoản Admin duy nhất bị khóa vai trò và 5 tài khoản dev thuộc 3 vai trò `staff`, `teacher`, `student`).
 3. Đồng bộ Backend PHP vào `xampp/htdocs/ifbbpro-api`:
-   ```powershell
-   .\backend-php\sync-to-xampp.ps1
-   ```
-   _(Hoặc copy toàn bộ nội dung thư mục `backend-php/` vào `C:\xampp\htdocs\ifbbpro-api` / `D:\xampp\htdocs\ifbbpro-api`, kiểm tra `http://localhost/ifbbpro-api/health`.)_
+   - Windows (PowerShell):
+     ```powershell
+     .\backend-php\sync-to-xampp.ps1
+     ```
+   - Linux / macOS (Bash):
+     ```bash
+     ./backend-php/sync-to-xampp.sh
+     ```
+   _(Xem thêm tùy chọn chạy bằng `php -S` và lệnh sao lưu/khôi phục MySQL tại `backend-php/README.md`; kiểm tra `http://localhost/ifbbpro-api/health`.)_
 4. Mở `http://localhost:5173/login` để đăng nhập và kiểm thử phân quyền 4 vai trò (`/admin`, `/staff`, `/teacher`, `/student`).
 
 ## Các lệnh kiểm tra
