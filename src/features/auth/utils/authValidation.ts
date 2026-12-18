@@ -1,4 +1,4 @@
-export const REGISTER_PASSWORD_MIN_LENGTH = 15;
+export const REGISTER_PASSWORD_MIN_LENGTH = 8;
 export const PASSWORD_MAX_LENGTH = 128;
 
 export type LoginFieldKey = 'email' | 'password';
@@ -7,6 +7,8 @@ export type RegisterFieldKey = 'fullName' | 'email' | 'phone' | 'password' | 'pa
 export type FieldErrorMap<K extends string> = Partial<Record<K, string>>;
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const UPPERCASE_CHAR_PATTERN = /\p{Lu}/u;
+const SPECIAL_CHAR_PATTERN = /[^\p{L}\p{N}\s]/u;
 
 function hasControlCharacters(value: string): boolean {
   for (let i = 0; i < value.length; i += 1) {
@@ -57,7 +59,7 @@ export interface LoginValidationResult {
 
 /**
  * Validate form Đăng nhập:
- * Không áp điều kiện >= 15 ký tự để tương thích ngược với các tài khoản hiện có.
+ * Không áp điều kiện độ phức tạp của đăng ký mới để tương thích ngược với các tài khoản hiện có.
  */
 export function validateLoginInput(input: LoginInput): LoginValidationResult {
   const email = input.email.trim().toLowerCase();
@@ -106,7 +108,8 @@ export interface RegisterValidationResult {
 
 /**
  * Validate form Đăng ký tài khoản học viên mới:
- * Bắt buộc mật khẩu từ 15 đến 128 ký tự, SĐT Việt Nam (0 / +84) và khớp mật khẩu xác nhận.
+ * Bắt buộc mật khẩu từ 8 đến 128 ký tự (ít nhất 1 chữ cái in hoa và 1 ký tự đặc biệt),
+ * SĐT Việt Nam (0 / +84) và khớp mật khẩu xác nhận.
  */
 export function validateRegisterInput(input: RegisterInput): RegisterValidationResult {
   const fullName = input.fullName.trim().replace(/\s+/g, ' ');
@@ -138,9 +141,14 @@ export function validateRegisterInput(input: RegisterInput): RegisterValidationR
 
   const passCharLen = Array.from(password).length;
   if (!password || !password.trim()) {
-    errors.password = `Vui lòng nhập mật khẩu (tối thiểu ${REGISTER_PASSWORD_MIN_LENGTH} ký tự).`;
-  } else if (passCharLen < REGISTER_PASSWORD_MIN_LENGTH || passCharLen > PASSWORD_MAX_LENGTH) {
-    errors.password = `Mật khẩu đăng ký mới phải có từ ${REGISTER_PASSWORD_MIN_LENGTH} đến ${PASSWORD_MAX_LENGTH} ký tự.`;
+    errors.password = 'Vui lòng nhập mật khẩu.';
+  } else if (
+    passCharLen < REGISTER_PASSWORD_MIN_LENGTH ||
+    passCharLen > PASSWORD_MAX_LENGTH ||
+    !UPPERCASE_CHAR_PATTERN.test(password) ||
+    !SPECIAL_CHAR_PATTERN.test(password)
+  ) {
+    errors.password = `Mật khẩu phải có từ ${REGISTER_PASSWORD_MIN_LENGTH} đến ${PASSWORD_MAX_LENGTH} ký tự, gồm ít nhất 1 chữ cái in hoa và 1 ký tự đặc biệt.`;
   }
 
   if (!passwordConfirm) {

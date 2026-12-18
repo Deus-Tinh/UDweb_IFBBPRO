@@ -40,17 +40,17 @@ export function verifyAuthRedirectAndValidation(): void {
     'Must reject phone numbers not starting with 0 or +84',
   );
 
-  // 2. Register validation (>= 15 char password policy, matching confirm, phone & email)
-  assert(REGISTER_PASSWORD_MIN_LENGTH === 15, 'Register password min length must be 15');
+  // 2. Register validation (>= 8 chars, 1 uppercase, 1 special char, matching confirm, phone & email)
+  assert(REGISTER_PASSWORD_MIN_LENGTH === 8, 'Register password min length must be 8');
 
   const validReg = validateRegisterInput({
     fullName: '  Nguyễn   Minh Khoa ',
     email: '  KHOA.HV@IFBBPRO.EDU.VN ',
     phone: '+84 918-777-888',
-    password: 'MatKhauAnToan_Ifbbpro_2026!',
-    passwordConfirm: 'MatKhauAnToan_Ifbbpro_2026!',
+    password: 'Matkhau!',
+    passwordConfirm: 'Matkhau!',
   });
-  assert(validReg.valid, 'Valid 15+ char registration must pass');
+  assert(validReg.valid, 'Valid 8-char password with uppercase + special char must pass');
   assert(
     validReg.normalized.fullName === 'Nguyễn Minh Khoa' &&
       validReg.normalized.email === 'khoa.hv@ifbbpro.edu.vn' &&
@@ -62,32 +62,56 @@ export function verifyAuthRedirectAndValidation(): void {
     fullName: 'Nguyễn Minh Khoa',
     email: 'khoa@ifbbpro.edu.vn',
     phone: '0918777888',
-    password: '14CharsPass!@#',
-    passwordConfirm: '14CharsPass!@#',
+    password: 'Abc!123',
+    passwordConfirm: 'Abc!123',
   });
   assert(
     !shortPassReg.valid && Boolean(shortPassReg.errors.password),
-    'Registration must reject 14-char password (< 15 chars)',
+    'Registration must reject 7-char password (< 8 chars)',
+  );
+
+  const noUpperPassReg = validateRegisterInput({
+    fullName: 'Nguyễn Minh Khoa',
+    email: 'khoa@ifbbpro.edu.vn',
+    phone: '0918777888',
+    password: 'matkhau!123',
+    passwordConfirm: 'matkhau!123',
+  });
+  assert(
+    !noUpperPassReg.valid && Boolean(noUpperPassReg.errors.password),
+    'Registration must reject password without an uppercase letter',
+  );
+
+  const noSpecialPassReg = validateRegisterInput({
+    fullName: 'Nguyễn Minh Khoa',
+    email: 'khoa@ifbbpro.edu.vn',
+    phone: '0918777888',
+    password: 'MatKhau1234',
+    passwordConfirm: 'MatKhau1234',
+  });
+  assert(
+    !noSpecialPassReg.valid && Boolean(noSpecialPassReg.errors.password),
+    'Registration must reject password without a special character',
   );
 
   const spaceOnlyPass = validateRegisterInput({
     fullName: 'Nguyễn Minh Khoa',
     email: 'khoa@ifbbpro.edu.vn',
     phone: '0918777888',
-    password: '                ',
-    passwordConfirm: '                ',
+    password: '        ',
+    passwordConfirm: '        ',
   });
   assert(
     !spaceOnlyPass.valid && Boolean(spaceOnlyPass.errors.password),
-    'Registration must reject whitespace-only password even if >= 15 chars',
+    'Registration must reject whitespace-only password even if >= 8 chars',
   );
 
   const mismatchReg = validateRegisterInput({
     fullName: 'A',
     email: 'invalid-email',
     phone: '0123',
-    password: 'MatKhauAnToan_Ifbbpro_2026!',
-    passwordConfirm: 'KhacMatKhau_Ifbbpro_2026!',
+    password: 'MatKhau!1',
+    passwordConfirm: 'KhacMatKhau!1',
   });
   assert(
     !mismatchReg.valid &&
@@ -98,12 +122,12 @@ export function verifyAuthRedirectAndValidation(): void {
     'Registration must report field-level errors for fullName, email, phone, and passwordConfirm',
   );
 
-  // 3. Login validation: MUST NOT block legacy accounts with < 15 char passwords
+  // 3. Login validation: MUST NOT block legacy accounts
   const legacyLogin = validateLoginInput({
     email: 'hv.an@ifbbpro.edu.vn',
     password: 'Ifbbpro@2026',
   });
-  assert(legacyLogin.valid, 'Login validation must allow existing <15-char dev passwords');
+  assert(legacyLogin.valid, 'Login validation must allow existing dev passwords');
 
   const invalidLogin = validateLoginInput({
     email: 'bad-email',

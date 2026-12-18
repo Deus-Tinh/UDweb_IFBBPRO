@@ -193,20 +193,46 @@ try {
     ]);
     assert_true($resDup['status'] === 409 && ($resDup['body']['code'] ?? '') === 'EMAIL_ALREADY_EXISTS', 'Duplicate email returns 409 EMAIL_ALREADY_EXISTS');
 
-    // 5. Validation errors: short password (<15 chars), mismatched confirm, bad email & phone
+    // 5. Validation errors: short password (<8 chars), missing uppercase, missing special char, mismatched confirm, bad email & phone
     $pdo->exec("DELETE FROM auth_rate_limits");
     $resInvalid = http_json('POST', '/auth/register', [
         'fullName' => 'A',
         'email' => 'not-an-email',
         'phone' => '123',
-        'password' => 'Short123!',
+        'password' => 'Abc!12',
         'passwordConfirm' => 'Different123!',
     ]);
     $errDetails = $resInvalid['body']['details'] ?? [];
     assert_true(
         $resInvalid['status'] === 400 &&
         isset($errDetails['fullName'], $errDetails['email'], $errDetails['phone'], $errDetails['password'], $errDetails['passwordConfirm']),
-        'Validation returns 400 with field-level details for fullName, email, phone, password (<15), passwordConfirm'
+        'Validation returns 400 with field-level details for fullName, email, phone, password (<8), passwordConfirm'
+    );
+
+    $pdo->exec("DELETE FROM auth_rate_limits");
+    $resNoUpper = http_json('POST', '/auth/register', [
+        'fullName' => 'Học Viên Test',
+        'email' => "{$runTag}_noupper@ifbbpro.edu.vn",
+        'phone' => '0918222333',
+        'password' => 'matkhau!123',
+        'passwordConfirm' => 'matkhau!123',
+    ]);
+    assert_true(
+        $resNoUpper['status'] === 400 && isset($resNoUpper['body']['details']['password']),
+        'Validation rejects password without uppercase letter (400)'
+    );
+
+    $pdo->exec("DELETE FROM auth_rate_limits");
+    $resNoSpecial = http_json('POST', '/auth/register', [
+        'fullName' => 'Học Viên Test',
+        'email' => "{$runTag}_nospecial@ifbbpro.edu.vn",
+        'phone' => '0918222333',
+        'password' => 'MatKhau1234',
+        'passwordConfirm' => 'MatKhau1234',
+    ]);
+    assert_true(
+        $resNoSpecial['status'] === 400 && isset($resNoSpecial['body']['details']['password']),
+        'Validation rejects password without special character (400)'
     );
 
     // 6. Case B: Existing student record with user_id IS NULL -> MUST NOT auto-link, MUST return 202 PENDING_VERIFICATION, MUST discard password, MUST block login & admin normal activation

@@ -13,7 +13,7 @@
 Hoàn thiện Chặng 1 của luồng tài khoản người dùng trên cổng thông tin và hệ thống quản lý IFBBPRO:
 
 - Chuyển trải nghiệm **Đăng nhập** và **Đăng ký tài khoản học viên** sang hộp thoại **Auth Modal căn chính giữa màn hình** điều khiển qua URL (`/?auth=login`, `/?auth=register`), giữ nguyên ranh giới kiến trúc `src/layouts/static/` không phụ thuộc `src/features/*` và bảo toàn 100% chức năng **Đăng ký tư vấn** (`#consultation-register`) trên cả Desktop lẫn Mobile Drawer.
-- Bổ sung endpoint đăng ký công khai `POST /auth/register` khóa cứng `role = 'student'`, chính sách mật khẩu mạnh `15..128` ký tự (`PASSWORD_ARGON2ID`, chặn cắt ngầm 72 byte nếu fallback `bcrypt`), chuẩn hóa số điện thoại Việt Nam (`0` / `+84` → `0xxxxxxxxx[x]`), giới hạn tần suất (`auth_rate_limits`), ghi `audit_logs` bắt buộc trong Transaction (`record_audit_log_strict`) và **ngăn chặn tuyệt đối tự động liên kết tài khoản mới vào hồ sơ học viên cũ chưa xác minh** (`PENDING_VERIFICATION` trên bảng `student_link_requests`, thời hạn 72 giờ, hủy mật khẩu chưa xác minh, tự giải phóng email khi hết hạn/từ chối).
+- Bổ sung endpoint đăng ký công khai `POST /auth/register` khóa cứng `role = 'student'`, chính sách mật khẩu mạnh `8..128` ký tự (ít nhất 1 chữ cái in hoa và 1 ký tự đặc biệt; `PASSWORD_ARGON2ID`, chặn cắt ngầm 72 byte nếu fallback `bcrypt`), chuẩn hóa số điện thoại Việt Nam (`0` / `+84` → `0xxxxxxxxx[x]`), giới hạn tần suất (`auth_rate_limits`), ghi `audit_logs` bắt buộc trong Transaction (`record_audit_log_strict`) và **ngăn chặn tuyệt đối tự động liên kết tài khoản mới vào hồ sơ học viên cũ chưa xác minh** (`PENDING_VERIFICATION` trên bảng `student_link_requests`, thời hạn 72 giờ, hủy mật khẩu chưa xác minh, tự giải phóng email khi hết hạn/từ chối).
 
 ## 2. Scope
 

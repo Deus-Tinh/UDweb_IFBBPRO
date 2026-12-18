@@ -894,12 +894,6 @@
   line-height: 1.35;
 }
 
-.rbac-field__hint {
-  font-size: 0.76rem;
-  color: #4b5563;
-  line-height: 1.35;
-}
-
 .rbac-pending-box {
   display: flex;
   flex-direction: column;

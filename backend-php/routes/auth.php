@@ -41,8 +41,10 @@ function validate_register_payload(array $body): array
     }
 
     $passLen = utf8_char_length($password);
-    if ($password === '' || trim($password) === '' || $passLen < 15 || $passLen > 128) {
-        $errors['password'] = ['Mật khẩu đăng ký mới phải có từ 15 đến 128 ký tự và không chỉ chứa khoảng trắng.'];
+    $hasUppercase = preg_match('/\p{Lu}/u', $password) === 1;
+    $hasSpecial = preg_match('/[^\p{L}\p{N}\s]/u', $password) === 1;
+    if ($password === '' || trim($password) === '' || $passLen < 8 || $passLen > 128 || !$hasUppercase || !$hasSpecial) {
+        $errors['password'] = ['Mật khẩu phải có từ 8 đến 128 ký tự, gồm ít nhất 1 chữ cái in hoa và 1 ký tự đặc biệt.'];
     }
 
     if ($passwordConfirm === '' || !hash_equals($password, $passwordConfirm)) {

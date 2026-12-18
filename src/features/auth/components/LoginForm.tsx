@@ -121,7 +121,6 @@ export function LoginForm({
               setEmail(e.target.value);
               clearFieldError('email');
             }}
-            placeholder="email@ifbbpro.edu.vn"
             autoComplete="username"
             disabled={submitting}
             aria-invalid={Boolean(fieldErrors.email)}
@@ -147,7 +146,6 @@ export function LoginForm({
                 setPassword(e.target.value);
                 clearFieldError('password');
               }}
-              placeholder="Nhập mật khẩu"
               autoComplete="current-password"
               disabled={submitting}
               aria-invalid={Boolean(fieldErrors.password)}

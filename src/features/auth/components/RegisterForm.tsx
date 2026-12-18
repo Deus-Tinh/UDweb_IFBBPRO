@@ -5,7 +5,6 @@ import { useAuth } from '@/features/auth/hooks/useAuth';
 import type { AuthUser } from '@/features/auth/types/auth.types';
 import {
   type FieldErrorMap,
-  REGISTER_PASSWORD_MIN_LENGTH,
   type RegisterFieldKey,
   validateRegisterInput,
 } from '@/features/auth/utils/authValidation';
@@ -175,7 +174,6 @@ export function RegisterForm({
               setFullName(e.target.value);
               clearFieldError('fullName');
             }}
-            placeholder="Ví dụ: Nguyễn Minh Khoa"
             autoComplete="name"
             disabled={submitting}
             aria-invalid={Boolean(fieldErrors.fullName)}
@@ -200,7 +198,6 @@ export function RegisterForm({
                 setEmail(e.target.value);
                 clearFieldError('email');
               }}
-              placeholder="hocvien@ifbbpro.edu.vn"
               autoComplete="email"
               disabled={submitting}
               aria-invalid={Boolean(fieldErrors.email)}
@@ -224,7 +221,6 @@ export function RegisterForm({
                 setPhone(e.target.value);
                 clearFieldError('phone');
               }}
-              placeholder="0912 345 678 hoặc +84..."
               autoComplete="tel"
               disabled={submitting}
               aria-invalid={Boolean(fieldErrors.phone)}
@@ -240,9 +236,7 @@ export function RegisterForm({
         </div>
 
         <div className="rbac-field">
-          <label htmlFor="register-password">
-            Mật khẩu mới (tối thiểu {REGISTER_PASSWORD_MIN_LENGTH} ký tự)
-          </label>
+          <label htmlFor="register-password">Mật khẩu mới</label>
           <div className="rbac-password-wrap">
             <input
               id="register-password"
@@ -253,13 +247,10 @@ export function RegisterForm({
                 setPassword(e.target.value);
                 clearFieldError('password');
               }}
-              placeholder={`Nhập tối thiểu ${REGISTER_PASSWORD_MIN_LENGTH} ký tự`}
               autoComplete="new-password"
               disabled={submitting}
               aria-invalid={Boolean(fieldErrors.password)}
-              aria-describedby={
-                fieldErrors.password ? 'register-password-error' : 'register-password-hint'
-              }
+              aria-describedby={fieldErrors.password ? 'register-password-error' : undefined}
               required
             />
             <button
@@ -279,10 +270,6 @@ export function RegisterForm({
               )}
             </button>
           </div>
-          <span id="register-password-hint" className="rbac-field__hint">
-            Sử dụng cụm mật khẩu dài từ {REGISTER_PASSWORD_MIN_LENGTH} đến 128 ký tự để bảo vệ tài
-            khoản học viên.
-          </span>
           {fieldErrors.password && (
             <span id="register-password-error" className="rbac-field__error" role="alert">
               {fieldErrors.password}
@@ -302,7 +289,6 @@ export function RegisterForm({
                 setPasswordConfirm(e.target.value);
                 clearFieldError('passwordConfirm');
               }}
-              placeholder="Nhập lại đúng mật khẩu ở trên"
               autoComplete="new-password"
               disabled={submitting}
               aria-invalid={Boolean(fieldErrors.passwordConfirm)}
