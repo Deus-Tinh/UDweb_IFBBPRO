@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
   createTeacherSchedule,
@@ -35,25 +35,22 @@ function formatActorLabel(role: UserRole): string {
   }
 }
 
-function buildGradeDrafts(
-  classDetail: TeacherClassDetailData,
-): Record<number, { midterm: string; final: string; label: string }> {
-  const nextDrafts: Record<number, { midterm: string; final: string; label: string }> = {};
-  classDetail.students.forEach((st) => {
-    nextDrafts[st.enrollmentId] = {
-      midterm: st.midtermScore !== null ? String(st.midtermScore) : '',
-      final: st.finalScore !== null ? String(st.finalScore) : '',
-      label: st.resultLabel ?? 'Đang học',
-    };
-  });
-  return nextDrafts;
+type GradeDraft = { midterm: string; final: string; label: string };
+
+function buildGradeDraft(student: TeacherClassDetailData['students'][number]): GradeDraft {
+  return {
+    midterm: student.midtermScore !== null ? String(student.midtermScore) : '',
+    final: student.finalScore !== null ? String(student.finalScore) : '',
+    label: student.resultLabel ?? 'Đang học',
+  };
 }
 
 export function TeacherWorkspacePage() {
   const { user } = useAuth();
   const [classes, setClasses] = useState<ClassOverviewRow[]>([]);
-  const [canWriteList, setCanWriteList] = useState(false);
   const [selectedClassId, setSelectedClassId] = useState<number | null>(null);
+  const activeClassId = useRef<number | null>(null);
+  const detailRequest = useRef(0);
   const [selectedScheduleId, setSelectedScheduleId] = useState<number | null>(null);
   const [detail, setDetail] = useState<TeacherClassDetailData | null>(null);
   const [activeTab, setActiveTab] = useState<TeacherTab>('attendance');
@@ -70,18 +67,15 @@ export function TeacherWorkspacePage() {
     checkinOpen: false,
   });
 
-  const [gradeDrafts, setGradeDrafts] = useState<
-    Record<number, { midterm: string; final: string; label: string }>
-  >({});
+  const [gradeDrafts, setGradeDrafts] = useState<Partial<Record<number, GradeDraft>>>({});
 
-  const canWrite = detail ? detail.canWrite : canWriteList;
+  const canWrite = detail?.canWrite ?? false;
   const isAdmin = user?.role === 'admin';
   const isStaff = user?.role === 'staff';
 
   const applyClassDetail = useCallback(
     (classDetail: TeacherClassDetailData, preferredScheduleId?: number | null) => {
       setDetail(classDetail);
-      setGradeDrafts(buildGradeDrafts(classDetail));
       setSelectedScheduleId((prevId) => {
         const candidateId = preferredScheduleId !== undefined ? preferredScheduleId : prevId;
         if (candidateId !== null && classDetail.schedules.some((sch) => sch.id === candidateId)) {
@@ -95,13 +89,21 @@ export function TeacherWorkspacePage() {
 
   const loadClassDetail = useCallback(
     async (classId: number, preferredScheduleId?: number | null) => {
+      if (activeClassId.current !== classId) return;
+      const request = ++detailRequest.current;
       setError(null);
       try {
         const classDetail = await fetchTeacherClassDetail(classId);
-        applyClassDetail(classDetail, preferredScheduleId);
+        if (request === detailRequest.current) {
+          applyClassDetail(classDetail, preferredScheduleId);
+          return true;
+        }
       } catch (err) {
-        setError(err instanceof HttpClientError ? err.message : 'Không tải được chi tiết lớp.');
+        if (request === detailRequest.current) {
+          setError(err instanceof HttpClientError ? err.message : 'Không tải được chi tiết lớp.');
+        }
       }
+      return false;
     },
     [applyClassDetail],
   );
@@ -112,14 +114,11 @@ export function TeacherWorkspacePage() {
       .then(async (res) => {
         if (cancelled) return;
         setClasses(res.classes);
-        setCanWriteList(res.canWrite);
         if (res.classes.length > 0) {
           const firstId = res.classes[0].id;
+          activeClassId.current = firstId;
           setSelectedClassId(firstId);
-          const classDetail = await fetchTeacherClassDetail(firstId);
-          if (!cancelled) {
-            applyClassDetail(classDetail, null);
-          }
+          await loadClassDetail(firstId, null);
         }
       })
       .catch((err: unknown) => {
@@ -139,12 +138,19 @@ export function TeacherWorkspacePage() {
 
     return () => {
       cancelled = true;
+      activeClassId.current = null;
+      detailRequest.current += 1;
     };
-  }, [applyClassDetail]);
+  }, [loadClassDetail]);
 
   const handleSelectClass = async (classId: number) => {
+    if (activeClassId.current === classId && detail) return;
+    activeClassId.current = classId;
     setSelectedClassId(classId);
+    setDetail(null);
+    setGradeDrafts({});
     setSelectedScheduleId(null);
+    setAdminOverrideReason('');
     setNotice(null);
     await loadClassDetail(classId, null);
   };
@@ -156,10 +162,12 @@ export function TeacherWorkspacePage() {
     setError(null);
     try {
       const msg = await createTeacherSchedule(selectedClassId, newSchedule);
+      if (activeClassId.current !== selectedClassId) return;
       setNotice(msg);
       setNewSchedule((prev) => ({ ...prev, title: '' }));
       await loadClassDetail(selectedClassId);
     } catch (err) {
+      if (activeClassId.current !== selectedClassId) return;
       setError(err instanceof HttpClientError ? err.message : 'Thêm lịch học thất bại.');
     }
   };
@@ -170,9 +178,11 @@ export function TeacherWorkspacePage() {
     setError(null);
     try {
       const msg = await toggleScheduleCheckin(scheduleId);
+      if (activeClassId.current !== selectedClassId) return;
       setNotice(msg);
       await loadClassDetail(selectedClassId);
     } catch (err) {
+      if (activeClassId.current !== selectedClassId) return;
       setError(err instanceof HttpClientError ? err.message : 'Cập nhật cổng điểm danh thất bại.');
     }
   };
@@ -220,17 +230,17 @@ export function TeacherWorkspacePage() {
         status,
         overrideReason: requiresAdminOverride ? adminOverrideReason.trim() : undefined,
       });
+      if (activeClassId.current !== selectedClassId) return;
       setNotice(msg);
       await loadClassDetail(selectedClassId, selectedSchedule.id);
     } catch (err) {
+      if (activeClassId.current !== selectedClassId) return;
       setError(err instanceof HttpClientError ? err.message : 'Chấm điểm danh thất bại.');
     }
   };
 
-  const handleSaveGrade = async (enrollmentId: number) => {
+  const handleSaveGrade = async (enrollmentId: number, draft: GradeDraft) => {
     if (!selectedClassId || !canWrite) return;
-    const draft = gradeDrafts[enrollmentId];
-    if (!draft) return;
     setNotice(null);
     setError(null);
     try {
@@ -240,9 +250,18 @@ export function TeacherWorkspacePage() {
         finalScore: draft.final,
         resultLabel: draft.label,
       });
+      if (activeClassId.current !== selectedClassId) return;
       setNotice(msg);
-      await loadClassDetail(selectedClassId);
+      if (await loadClassDetail(selectedClassId)) {
+        setGradeDrafts((prev) => {
+          if (prev[enrollmentId] !== draft) return prev;
+          const remaining = { ...prev };
+          delete remaining[enrollmentId];
+          return remaining;
+        });
+      }
     } catch (err) {
+      if (activeClassId.current !== selectedClassId) return;
       setError(err instanceof HttpClientError ? err.message : 'Lưu điểm số thất bại.');
     }
   };
@@ -323,6 +342,11 @@ export function TeacherWorkspacePage() {
             ))}
           </div>
 
+          {!detail && !error && (
+            <div className="rbac-card" role="status">
+              Đang tải chi tiết lớp...
+            </div>
+          )}
           {detail && (
             <>
               <div className="rbac-tabs" role="tablist">
@@ -690,11 +714,7 @@ export function TeacherWorkspacePage() {
                       </thead>
                       <tbody>
                         {detail.students.map((st) => {
-                          const draft = gradeDrafts[st.enrollmentId] ?? {
-                            midterm: '',
-                            final: '',
-                            label: 'Đang học',
-                          };
+                          const draft = gradeDrafts[st.enrollmentId] ?? buildGradeDraft(st);
                           return (
                             <tr key={st.enrollmentId}>
                               <td>
@@ -750,6 +770,7 @@ export function TeacherWorkspacePage() {
                                   <input
                                     aria-label={`Kết quả ${st.fullName}`}
                                     className="rbac-input-sm"
+                                    maxLength={32}
                                     value={draft.label}
                                     onChange={(e) =>
                                       setGradeDrafts((prev) => ({
@@ -767,7 +788,7 @@ export function TeacherWorkspacePage() {
                                   <button
                                     type="button"
                                     className="rbac-btn rbac-btn--primary rbac-btn--sm"
-                                    onClick={() => void handleSaveGrade(st.enrollmentId)}
+                                    onClick={() => void handleSaveGrade(st.enrollmentId, draft)}
                                   >
                                     Lưu điểm
                                   </button>

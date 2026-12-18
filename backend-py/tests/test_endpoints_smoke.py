@@ -294,6 +294,24 @@ def main() -> int:
             "POST /teacher/classes/{id}/schedules creates schedule (201)",
         )
 
+        invalid_checkin = http_json(
+            api_base,
+            "POST",
+            f"/teacher/classes/{cls_id}/schedules",
+            {
+                "title": f"Smoke Invalid Check-in {run_tag}",
+                "eventDate": "2026-12-30",
+                "timeSlot": "09:00 - 11:00",
+                "checkinOpen": "invalid",
+            },
+            token=teacher1_token,
+        )
+        t.assert_true(
+            invalid_checkin["status"] == 400
+            and invalid_checkin["body"].get("code") == "VALIDATION_ERROR",
+            "POST /teacher/classes/{id}/schedules rejects malformed checkinOpen",
+        )
+
         # Save grade & restore
         enr_row = query_one(
             conn,
@@ -327,6 +345,19 @@ def main() -> int:
             grade_res["status"] == 200
             and float(grade_res["body"].get("data", {}).get("overallScore") or 0) == 8.8,
             "POST /teacher/classes/1/grades computes weighted overallScore=8.8",
+        )
+
+        long_result = http_json(
+            api_base,
+            "POST",
+            "/teacher/classes/1/grades",
+            {"enrollmentId": enr_id, "resultLabel": "A" * 33},
+            token=teacher1_token,
+        )
+        t.assert_true(
+            long_result["status"] == 400
+            and long_result["body"].get("code") == "VALIDATION_ERROR",
+            "POST /teacher/classes/1/grades rejects result labels over 32 characters",
         )
 
         # 5. Student dashboard (student & admin) + logout
