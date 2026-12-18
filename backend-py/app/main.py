@@ -1,0 +1,131 @@
+from __future__ import annotations
+
+import sys
+
+import pymysql
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from app.config import load_app_config
+from app.db import create_connection, query_scalar
+from app.responses import ApiError, error_response, success_response
+from app.routes import admin, auth, staff, student, teacher
+
+app = FastAPI(
+    title="IFBBPRO Language Center API",
+    version="1.0.0",
+    description="Python FastAPI backend for UDweb_IFBBPRO",
+)
+
+_cors_origins = load_app_config().get("cors", {}).get("allowed_origins", [])
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_cors_origins,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization"],
+    max_age=86400,
+)
+
+
+@app.exception_handler(ApiError)
+async def handle_api_error(_request: Request, exc: ApiError) -> JSONResponse:
+    return error_response(exc.code, exc.message, exc.status_code, exc.details)
+
+
+@app.exception_handler(StarletteHTTPException)
+async def handle_http_exception(
+    request: Request, exc: StarletteHTTPException
+) -> JSONResponse:
+    if exc.status_code in {404, 405}:
+        return error_response(
+            "ROUTE_NOT_FOUND",
+            f"Endpoint {request.method.upper()} {request.url.path} không tồn tại.",
+            404,
+        )
+    return error_response(
+        "HTTP_ERROR", str(exc.detail or "Lỗi yêu cầu HTTP."), exc.status_code
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def handle_validation_error(
+    _request: Request, _exc: RequestValidationError
+) -> JSONResponse:
+    return error_response(
+        "VALIDATION_ERROR", "Dữ liệu yêu cầu không hợp lệ.", 400
+    )
+
+
+@app.exception_handler(pymysql.err.IntegrityError)
+async def handle_integrity_error(
+    _request: Request, _exc: pymysql.err.IntegrityError
+) -> JSONResponse:
+    return error_response(
+        "DUPLICATE_OR_CONSTRAINT",
+        "Dữ liệu bị trùng mã hoặc vi phạm ràng buộc khóa ngoại.",
+        409,
+    )
+
+
+@app.exception_handler(pymysql.MySQLError)
+async def handle_mysql_error(
+    _request: Request, exc: pymysql.MySQLError
+) -> JSONResponse:
+    print(f"[IFBBPRO pdo] {exc}", file=sys.stderr)
+    return error_response(
+        "DATABASE_ERROR", "Lỗi xử lý cơ sở dữ liệu MySQL.", 500
+    )
+
+
+@app.exception_handler(Exception)
+async def handle_unexpected_error(
+    _request: Request, exc: Exception
+) -> JSONResponse:
+    print(f"[IFBBPRO error] {exc}", file=sys.stderr)
+    return error_response(
+        "INTERNAL_ERROR", "Lỗi nội bộ máy chủ Python.", 500
+    )
+
+
+def _health_check() -> JSONResponse:
+    conn = None
+    try:
+        conn = create_connection()
+        query_scalar(conn, "SELECT 1")
+        return success_response(
+            {"status": "ok", "database": "connected"},
+            "IFBBPRO Python API đang hoạt động.",
+        )
+    except Exception as exc:
+        print(f"[IFBBPRO health] {exc}", file=sys.stderr)
+        return error_response(
+            "DB_UNAVAILABLE",
+            "Không kết nối được MySQL XAMPP. Vui lòng kiểm tra dịch vụ MySQL.",
+            503,
+        )
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+@app.get("/")
+def root_health() -> JSONResponse:
+    return _health_check()
+
+
+@app.get("/health")
+def health() -> JSONResponse:
+    return _health_check()
+
+
+app.include_router(auth.router)
+app.include_router(admin.router)
+app.include_router(staff.router)
+app.include_router(teacher.router)
+app.include_router(student.router)

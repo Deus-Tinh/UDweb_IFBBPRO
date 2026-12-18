@@ -1,13 +1,13 @@
 # Quy ước giao tiếp Frontend & Backend (API Contract)
 
-Tài liệu chuẩn hóa các endpoint REST API giữa Frontend (`src/shared/services/httpClient.ts` + `src/features/*/services/`) và Backend PHP (`backend-php/`), đồng thời phân tách rạch ròi giữa **API đã triển khai** và **API dự kiến (chưa triển khai)**.
+Tài liệu chuẩn hóa các endpoint REST API giữa Frontend (`src/shared/services/httpClient.ts` + `src/features/*/services/`) và Backend Python FastAPI (`backend-py/`), đồng thời phân tách rạch ròi giữa **API đã triển khai** và **API dự kiến (chưa triển khai)**.
 
 ---
 
 ## 1. Cấu hình Base URL & Định dạng phản hồi chuẩn
 
 - **Database:** MariaDB 10.4+ / MySQL 8.0+ (InnoDB, `utf8mb4_unicode_ci`), múi giờ nghiệp vụ chuẩn `Asia/Ho_Chi_Minh` (`+07:00`).
-- **Base URL (XAMPP dev):** `VITE_API_BASE_URL` trong `.env` (mặc định `http://localhost/ifbbpro-api`). Mọi service phía Frontend dùng đường dẫn tương đối.
+- **Base URL (dev):** `VITE_API_BASE_URL` trong `.env` (mặc định `http://localhost:8000`). Mọi service phía Frontend dùng đường dẫn tương đối.
 - **Xác thực:** Header `Authorization: Bearer <jwt_hs256_token>`. Payload JWT gồm `sub`, `email`, `role`, `ver` (`session_version`), `iat`, `exp`. Token tự động bị vô hiệu hóa (`401 SESSION_INVALIDATED`) khi `users.role`, `is_active`, `account_status` hoặc `session_version` thay đổi.
 
 ### Response thành công
@@ -36,13 +36,13 @@ Tài liệu chuẩn hóa các endpoint REST API giữa Frontend (`src/shared/ser
 
 ---
 
-## 2. Danh mục Endpoint ĐÃ TRIỂN KHAI (`backend-php/`)
+## 2. Danh mục Endpoint ĐÃ TRIỂN KHAI (`backend-py/`)
 
-### 2.1 Nhóm Health & Auth (`backend-php/routes/auth.php`)
+### 2.1 Nhóm Health & Auth (`backend-py/app/routes/auth.py` & `main.py`)
 
 | Method & Path         | Vai trò & Scope         | Request chính                                           | Response `data` chính                                                                                                                     | Validation / Ownership / Transaction & Error Code                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | --------------------- | ----------------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /health`         | Public                  | —                                                       | `{ status: 'ok', database: 'connected' }`                                                                                                 | Kiểm tra kết nối PDO tới MySQL; lỗi DB trả `503 DB_UNAVAILABLE`.                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `GET /health`         | Public                  | —                                                       | `{ status: 'ok', database: 'connected' }`                                                                                                 | Kiểm tra kết nối PyMySQL tới MySQL; lỗi DB trả `503 DB_UNAVAILABLE`.                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `POST /auth/login`    | Public (Rate-limited)   | `{ email, password }`                                   | `{ token, user }` (`teacherId`, `studentId`, `assignedClassIds`)                                                                          | Rate limit IP + IP\|email (`429 TOO_MANY_ATTEMPTS`). Tự động dọn `pending_verification` hết hạn. Chặn `403 ACCOUNT_PENDING_VERIFICATION`, `401 INVALID_CREDENTIALS`, `403 ACCOUNT_DISABLED`.                                                                                                                                                                                                                                                                                                        |
 | `POST /auth/register` | Public (Rate-limited)   | `{ fullName, email, phone, password, passwordConfirm }` | Case A: `201 { status: 'ACTIVE', token, user }`<br>Case B/C: `202 { status: 'PENDING_VERIFICATION', expiresAt, token: null, user: null }` | Khóa cứng `role = 'student'`. Mật khẩu `8..128` ký tự (1 hoa + 1 đặc biệt, băm Argon2id). Chuẩn hóa SĐT VN (`0`/`+84` -> `0xxxxxxxxx`). Transaction `FOR UPDATE` (`users -> students`) + `record_audit_log_strict`. Không tự liên kết hồ sơ `students` trùng email (`202` lưu `student_link_requests` 72h, hủy mật khẩu chưa xác minh). Môi trường ngoài localhost khi tắt OTP trả `503 EMAIL_VERIFICATION_REQUIRED`. Trùng email trả `409 EMAIL_ALREADY_EXISTS` hoặc `EMAIL_PENDING_VERIFICATION`. |
 | `GET /auth/me`        | Đã đăng nhập (`active`) | Header Bearer JWT                                       | `{ user }`                                                                                                                                | `require_auth` đối chiếu `users.is_active`, `account_status`, `role` và `session_version`. Sai/hết hạn trả `401 INVALID_TOKEN` / `ACCOUNT_DISABLED` / `SESSION_INVALIDATED`.                                                                                                                                                                                                                                                                                                                        |
@@ -50,7 +50,7 @@ Tài liệu chuẩn hóa các endpoint REST API giữa Frontend (`src/shared/ser
 
 ---
 
-### 2.2 Nhóm Admin (`backend-php/routes/admin.php`)
+### 2.2 Nhóm Admin (`backend-py/app/routes/admin.py`)
 
 | Method & Path                      | Vai trò & Scope                         | Request chính                                                                              | Response `data` chính                                                                       | Validation / Ownership / Transaction & Error Code                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | ---------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -61,7 +61,7 @@ Tài liệu chuẩn hóa các endpoint REST API giữa Frontend (`src/shared/ser
 
 ---
 
-### 2.3 Nhóm Giáo vụ (`backend-php/routes/staff.php`)
+### 2.3 Nhóm Giáo vụ (`backend-py/app/routes/staff.py`)
 
 | Method & Path                      | Vai trò & Scope                                  | Request chính                                            | Response `data` chính                                                                            | Validation / Ownership / Transaction & Error Code                                                                                                                                                                                                              |
 | ---------------------------------- | ------------------------------------------------ | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -74,7 +74,7 @@ Tài liệu chuẩn hóa các endpoint REST API giữa Frontend (`src/shared/ser
 
 ---
 
-### 2.4 Nhóm Giáo viên & Giảng dạy (`backend-php/routes/teacher.php`)
+### 2.4 Nhóm Giáo viên & Giảng dạy (`backend-py/app/routes/teacher.py`)
 
 | Method & Path                                 | Vai trò & Scope                                          | Request chính                                                             | Response `data` chính                                                    | Validation / Ownership / Transaction & Error Code                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | --------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -87,7 +87,7 @@ Tài liệu chuẩn hóa các endpoint REST API giữa Frontend (`src/shared/ser
 
 ---
 
-### 2.5 Nhóm Học viên (`backend-php/routes/student.php`)
+### 2.5 Nhóm Học viên (`backend-py/app/routes/student.py`)
 
 | Method & Path                            | Vai trò & Scope                                                | Request chính                                 | Response `data` chính                                                                             | Validation / Ownership / Transaction & Error Code                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | ---------------------------------------- | -------------------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -113,4 +113,4 @@ Tài liệu chuẩn hóa các endpoint REST API giữa Frontend (`src/shared/ser
 
 ## 4. Quy tắc thay đổi API Contract
 
-- Mọi thay đổi tên trường, mã lỗi hoặc cấu trúc phản hồi bắt buộc cập nhật đồng thời trong tài liệu này và kiểm thử lại qua `backend-php/tests/run-qa-tests.ps1`.
+- Mọi thay đổi tên trường, mã lỗi hoặc cấu trúc phản hồi bắt buộc cập nhật đồng thời trong tài liệu này và kiểm thử lại qua `backend-py/tests/run-qa-tests.ps1`.

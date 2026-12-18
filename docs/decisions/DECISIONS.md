@@ -103,3 +103,14 @@ Mọi quyết định quan trọng về công nghệ, kiến trúc, thư viện 
   - **Bổ sung bảng sổ cái bất biến `tuition_payments` (bảng thứ 17):** Ghi từng giao dịch thu (`entry_type='payment'`, `disbursement_status='recorded'`), từng giao dịch hoàn được duyệt (`entry_type='refund'`, `UNIQUE(refund_request_id)`, `disbursement_status='pending_payout'`) và chuyển sang `disbursed` qua endpoint `POST /admin/refunds/:id/disburse` kèm `refund_requests.disbursed_at`. Chuyển `fk_refund_invoice` sang `ON DELETE RESTRICT`.
   - **Khóa dòng đơn điệu & bảo toàn dữ liệu cũ:** Cả `POST /staff/refunds` lẫn `POST /admin/refunds/:id/decision` đều khóa `tuition_invoices FOR UPDATE` trước `refund_requests FOR UPDATE` và ghi `record_audit_log_strict` trong Transaction để triệt tiêu deadlock và phê duyệt trùng. Dữ liệu tài chính cũ chưa đối soát (`Invoice ID 1` ở local) không bị sửa tự động khi migrate.
 - **Hệ quả:** Hỗ trợ thu nhiều đợt, hoàn tiền nhiều lần theo đúng số dư thực thu, đối soát chặt chẽ giữa hóa đơn, sổ cái `tuition_payments` và `audit_logs`, mà vẫn tương thích 100% với quy tắc Maker-Checker của `AUTH02`.
+
+## ADR-010: Chuyển đổi Backend từ PHP 8.2 sang Python 3.11 + FastAPI (`backend-py/`)
+
+- **Ngày:** 2026-12-18
+- **Trạng thái:** Accepted
+- **Bối cảnh:** Dự án cần nền tảng Backend dễ mở rộng cho các Sprint tiếp theo (xếp lịch tự động, xử lý dữ liệu và xuất báo cáo), thuận tiện cài đặt cục bộ bằng Python thay vì đồng bộ mã nguồn sang Apache XAMPP, đồng thời giữ nguyên toàn bộ giao diện React + TypeScript (`src/`), lược đồ 17 bảng MySQL (`docs/database/schema.sql`) và hợp đồng API (`docs/api/API-CONTRACT.md`).
+- **Quyết định:**
+  - Thay thế hoàn toàn `backend-php/` bằng `backend-py/` sử dụng **Python 3.11 + FastAPI + Uvicorn + PyMySQL** (`argon2-cffi` + `bcrypt` tương thích cả hash `$argon2id$` và `$2y$` cũ, HS256 JWT tương thích ngược).
+  - Bảo toàn 100% endpoint, mã lỗi, quy tắc phân quyền 4 vai trò (`admin > staff > teacher > student`), khóa dòng đơn điệu (`SELECT ... FOR UPDATE`), sổ cái `tuition_payments` và nhật ký `audit_logs`.
+  - Chuyển mặc định `VITE_API_BASE_URL` sang `http://localhost:8000` (`.env.example`, `src/shared/utils/env.ts`) và giữ nguyên toàn bộ bộ kiểm thử QA cô lập trên `ifbbpro_center_qa` qua `backend-py/tests/run-qa-tests.ps1`.
+- **Hệ quả:** Loại bỏ bước đồng bộ file sang `xampp/htdocs/ifbbpro-api`; chỉ cần bật MySQL XAMPP và chạy `.\backend-py\start-dev.ps1`; toàn bộ 103 kiểm thử QA tự động (auth, lịch/điểm danh, thu-chi/hoàn tiền, smoke test endpoint) đều chạy trực tiếp trên Python Backend mới.

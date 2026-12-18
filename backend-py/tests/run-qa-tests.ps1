@@ -9,13 +9,12 @@ if ($QaDbName -eq 'ifbbpro_center' -or (-not ($QaDbName.EndsWith('_qa') -or $QaD
   throw "Refused: QaDbName must end with '_qa' or '_test' (never 'ifbbpro_center')."
 }
 
-$repoRoot = Resolve-Path (Join-Path $PSScriptRoot '..\..')
-$phpExe = @('D:\xampp\php\php.exe', 'C:\xampp\php\php.exe', 'php') | Where-Object {
-  (Test-Path $_) -or (Get-Command $_ -ErrorAction SilentlyContinue)
-} | Select-Object -First 1
+$backendRoot = Resolve-Path (Join-Path $PSScriptRoot '..')
+$venvPython = Join-Path $backendRoot '.venv\Scripts\python.exe'
+$pythonExe = if (Test-Path $venvPython) { $venvPython } else { 'python' }
 
-if (-not $phpExe) {
-  throw 'PHP executable not found.'
+if (-not (Get-Command $pythonExe -ErrorAction SilentlyContinue)) {
+  throw 'Python executable not found.'
 }
 
 $prevDb = $env:IFBBPRO_DB_NAME
@@ -26,15 +25,14 @@ try {
   $env:IFBBPRO_DB_NAME = $QaDbName
   $env:IFBBPRO_TEST_API_BASE = "http://127.0.0.1:$Port"
 
-  $routerFile = Join-Path $repoRoot 'backend-php\index.php'
-  $serverProc = Start-Process -FilePath $phpExe `
-    -ArgumentList '-S', "127.0.0.1:$Port", $routerFile `
-    -WorkingDirectory $repoRoot `
+  $serverProc = Start-Process -FilePath $pythonExe `
+    -ArgumentList '-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', "$Port", '--log-level', 'warning' `
+    -WorkingDirectory $backendRoot `
     -WindowStyle Hidden `
     -PassThru
 
   $healthy = $false
-  for ($i = 0; $i -lt 30; $i++) {
+  for ($i = 0; $i -lt 40; $i++) {
     Start-Sleep -Milliseconds 250
     try {
       $resp = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$Port/health" -TimeoutSec 2
@@ -43,22 +41,23 @@ try {
         break
       }
     } catch {
-      # Wait for built-in PHP server to finish binding
+      # Wait for uvicorn server to finish binding
     }
   }
 
   if (-not $healthy) {
-    throw "Isolated QA PHP server on port $Port did not become healthy."
+    throw "Isolated QA Python server on port $Port did not become healthy."
   }
 
   $testScripts = @(
-    (Join-Path $PSScriptRoot 'auth03_backend_test.php'),
-    (Join-Path $PSScriptRoot 'sprint0_phase2_qa_test.php'),
-    (Join-Path $PSScriptRoot 'sprint0_phase3_tuition_qa_test.php')
+    (Join-Path $PSScriptRoot 'test_auth03_backend.py'),
+    (Join-Path $PSScriptRoot 'test_sprint0_phase2_qa.py'),
+    (Join-Path $PSScriptRoot 'test_sprint0_phase3_tuition_qa.py'),
+    (Join-Path $PSScriptRoot 'test_endpoints_smoke.py')
   )
   foreach ($testScript in $testScripts) {
     Write-Output "`n--- Running $(Split-Path -Leaf $testScript) ---"
-    & $phpExe $testScript
+    & $pythonExe $testScript
     if ($LASTEXITCODE -ne 0) {
       throw "QA backend test script $(Split-Path -Leaf $testScript) failed with exit code $LASTEXITCODE"
     }

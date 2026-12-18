@@ -22,7 +22,7 @@ export function ProtectedRoute({ allowedRoles, children }: ProtectedRouteProps) 
     return (
       <section className="page-container">
         <div className="rbac-card">
-          <p>Đang xác thực phiên đăng nhập với máy chủ PHP XAMPP...</p>
+          <p>Đang xác thực phiên đăng nhập với máy chủ Backend API...</p>
         </div>
       </section>
     );
