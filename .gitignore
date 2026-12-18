@@ -33,3 +33,6 @@ Thumbs.db
 
 # Test & coverage
 coverage
+
+# External IDE/extension runtime cache
+.github/modernize/
