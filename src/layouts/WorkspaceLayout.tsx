@@ -1,6 +1,12 @@
 import { ShieldCheck, SignOut } from '@phosphor-icons/react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { ROLE_SHORT_LABELS, useAuth } from '@/features/auth';
+import {
+  hasAnyRole,
+  markManualLogoutRedirect,
+  ROLE_SHORT_LABELS,
+  useAuth,
+  WORKSPACE_ROUTE_ROLES,
+} from '@/features/auth';
 import { ROUTES } from '@/shared/constants';
 import '@/styles/rbac.css';
 
@@ -9,8 +15,9 @@ export function WorkspaceLayout() {
   const navigate = useNavigate();
 
   const handleLogout = async () => {
+    markManualLogoutRedirect();
     await logout();
-    navigate(ROUTES.LOGIN, { replace: true });
+    navigate(ROUTES.HOME, { replace: true });
   };
 
   return (
@@ -24,22 +31,22 @@ export function WorkspaceLayout() {
             </Link>
 
             <nav className="rbac-nav" aria-label="Điều hướng phân quyền">
-              {user?.role === 'admin' && (
+              {hasAnyRole(user?.role, WORKSPACE_ROUTE_ROLES.admin) && (
                 <NavLink to={ROUTES.ADMIN} className="rbac-nav__link">
                   Admin
                 </NavLink>
               )}
-              {(user?.role === 'admin' || user?.role === 'staff') && (
+              {hasAnyRole(user?.role, WORKSPACE_ROUTE_ROLES.staff) && (
                 <NavLink to={ROUTES.STAFF} className="rbac-nav__link">
                   Giáo vụ
                 </NavLink>
               )}
-              {(user?.role === 'admin' || user?.role === 'staff' || user?.role === 'teacher') && (
+              {hasAnyRole(user?.role, WORKSPACE_ROUTE_ROLES.teacher) && (
                 <NavLink to={ROUTES.TEACHER} className="rbac-nav__link">
-                  {user.role === 'staff' ? 'Giáo viên (Chỉ xem)' : 'Giáo viên'}
+                  {user?.role === 'staff' ? 'Giáo viên (Chỉ xem)' : 'Giáo viên'}
                 </NavLink>
               )}
-              {(user?.role === 'admin' || user?.role === 'student') && (
+              {hasAnyRole(user?.role, WORKSPACE_ROUTE_ROLES.student) && (
                 <NavLink to={ROUTES.STUDENT} className="rbac-nav__link">
                   Học viên
                 </NavLink>

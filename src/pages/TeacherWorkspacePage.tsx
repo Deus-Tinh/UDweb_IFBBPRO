@@ -4,7 +4,9 @@ import {
   createTeacherSchedule,
   fetchTeacherClassDetail,
   fetchTeacherClasses,
+  formatSessionStatusLabel,
   markStudentAttendance,
+  pickDefaultAttendanceSchedule,
   saveStudentGrade,
   toggleScheduleCheckin,
   useAuth,
@@ -12,6 +14,7 @@ import {
 import type {
   AttendanceRecordRow,
   ClassOverviewRow,
+  ScheduleOverviewRow,
   TeacherClassDetailData,
   UserRole,
 } from '@/features/auth';
@@ -51,18 +54,20 @@ export function TeacherWorkspacePage() {
   const [classes, setClasses] = useState<ClassOverviewRow[]>([]);
   const [canWriteList, setCanWriteList] = useState(false);
   const [selectedClassId, setSelectedClassId] = useState<number | null>(null);
+  const [selectedScheduleId, setSelectedScheduleId] = useState<number | null>(null);
   const [detail, setDetail] = useState<TeacherClassDetailData | null>(null);
   const [activeTab, setActiveTab] = useState<TeacherTab>('attendance');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [adminOverrideReason, setAdminOverrideReason] = useState('');
 
   const [newSchedule, setNewSchedule] = useState({
     title: '',
     eventDate: '2026-12-21',
     timeSlot: '18:30 - 20:30',
     location: 'P.204 - Cơ sở 1',
-    checkinOpen: true,
+    checkinOpen: false,
   });
 
   const [gradeDrafts, setGradeDrafts] = useState<
@@ -73,16 +78,33 @@ export function TeacherWorkspacePage() {
   const isAdmin = user?.role === 'admin';
   const isStaff = user?.role === 'staff';
 
-  const loadClassDetail = useCallback(async (classId: number) => {
-    setError(null);
-    try {
-      const classDetail = await fetchTeacherClassDetail(classId);
+  const applyClassDetail = useCallback(
+    (classDetail: TeacherClassDetailData, preferredScheduleId?: number | null) => {
       setDetail(classDetail);
       setGradeDrafts(buildGradeDrafts(classDetail));
-    } catch (err) {
-      setError(err instanceof HttpClientError ? err.message : 'Không tải được chi tiết lớp.');
-    }
-  }, []);
+      setSelectedScheduleId((prevId) => {
+        const candidateId = preferredScheduleId !== undefined ? preferredScheduleId : prevId;
+        if (candidateId !== null && classDetail.schedules.some((sch) => sch.id === candidateId)) {
+          return candidateId;
+        }
+        return pickDefaultAttendanceSchedule(classDetail.schedules)?.id ?? null;
+      });
+    },
+    [],
+  );
+
+  const loadClassDetail = useCallback(
+    async (classId: number, preferredScheduleId?: number | null) => {
+      setError(null);
+      try {
+        const classDetail = await fetchTeacherClassDetail(classId);
+        applyClassDetail(classDetail, preferredScheduleId);
+      } catch (err) {
+        setError(err instanceof HttpClientError ? err.message : 'Không tải được chi tiết lớp.');
+      }
+    },
+    [applyClassDetail],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -96,8 +118,7 @@ export function TeacherWorkspacePage() {
           setSelectedClassId(firstId);
           const classDetail = await fetchTeacherClassDetail(firstId);
           if (!cancelled) {
-            setDetail(classDetail);
-            setGradeDrafts(buildGradeDrafts(classDetail));
+            applyClassDetail(classDetail, null);
           }
         }
       })
@@ -119,12 +140,13 @@ export function TeacherWorkspacePage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [applyClassDetail]);
 
   const handleSelectClass = async (classId: number) => {
     setSelectedClassId(classId);
+    setSelectedScheduleId(null);
     setNotice(null);
-    await loadClassDetail(classId);
+    await loadClassDetail(classId, null);
   };
 
   const handleCreateSchedule = async (e: FormEvent) => {
@@ -155,11 +177,37 @@ export function TeacherWorkspacePage() {
     }
   };
 
+  const selectedSchedule: ScheduleOverviewRow | null =
+    detail?.schedules.find((sch) => sch.id === selectedScheduleId) ?? null;
+
+  const isSelectedInactive =
+    selectedSchedule?.sessionStatus === 'cancelled' ||
+    selectedSchedule?.sessionStatus === 'rescheduled';
+
+  const requiresAdminOverride = Boolean(
+    isAdmin &&
+    selectedSchedule &&
+    !isSelectedInactive &&
+    (Boolean(selectedSchedule.isLocked) || !selectedSchedule.canTeacherMarkAttendance),
+  );
+
+  const canMarkSelectedSchedule = Boolean(
+    canWrite &&
+    selectedSchedule &&
+    !isSelectedInactive &&
+    (selectedSchedule.canTeacherMarkAttendance || isAdmin),
+  );
+
   const handleMarkAttendance = async (studentId: number, status: AttendanceRecordRow['status']) => {
     if (!selectedClassId || !canWrite) return;
-    const latestSchedule = detail?.schedules[detail.schedules.length - 1];
-    if (!latestSchedule) {
-      setError('Lớp chưa có buổi học nào để chấm điểm danh. Vui lòng thêm lịch buổi học trước.');
+    if (!selectedSchedule) {
+      setError('Vui lòng chọn buổi học hợp lệ trước khi chấm điểm danh.');
+      return;
+    }
+    if (requiresAdminOverride && adminOverrideReason.trim() === '') {
+      setError(
+        'Buổi học đang khóa hoặc chưa tới giờ điểm danh. Admin vui lòng nhập lý do ngoại lệ.',
+      );
       return;
     }
     setNotice(null);
@@ -167,12 +215,13 @@ export function TeacherWorkspacePage() {
     try {
       const msg = await markStudentAttendance(selectedClassId, {
         studentId,
-        scheduleId: latestSchedule.id,
-        sessionDate: latestSchedule.eventDate,
+        scheduleId: selectedSchedule.id,
+        sessionDate: selectedSchedule.eventDate,
         status,
+        overrideReason: requiresAdminOverride ? adminOverrideReason.trim() : undefined,
       });
       setNotice(msg);
-      await loadClassDetail(selectedClassId);
+      await loadClassDetail(selectedClassId, selectedSchedule.id);
     } catch (err) {
       setError(err instanceof HttpClientError ? err.message : 'Chấm điểm danh thất bại.');
     }
@@ -311,9 +360,62 @@ export function TeacherWorkspacePage() {
                 <div className="rbac-stack">
                   <div className="rbac-card">
                     <h2>
-                      {canWrite ? 'Chấm điểm danh nhanh' : 'Danh sách học viên'} — Lớp{' '}
+                      {canWrite ? 'Chấm điểm danh theo buổi học' : 'Danh sách học viên'} — Lớp{' '}
                       <code>{detail.classInfo.classCode}</code>
                     </h2>
+
+                    <div className="rbac-selector-bar">
+                      <label htmlFor="teacher-schedule-selector">Chọn buổi học điểm danh:</label>
+                      <select
+                        id="teacher-schedule-selector"
+                        className="rbac-select-inline"
+                        value={selectedScheduleId ?? ''}
+                        onChange={(e) => {
+                          const nextVal = e.target.value;
+                          setSelectedScheduleId(nextVal ? Number(nextVal) : null);
+                        }}
+                      >
+                        <option value="">-- Chọn buổi học cụ thể --</option>
+                        {detail.schedules.map((sch) => (
+                          <option key={sch.id} value={sch.id}>
+                            {sch.eventDate} • {sch.timeSlot} • {sch.title} ({sch.location}) [
+                            {formatSessionStatusLabel(sch.sessionStatus)}]
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {selectedSchedule ? (
+                      <p className="rbac-alert rbac-alert--info" role="status">
+                        <strong>Buổi đang chọn:</strong> {selectedSchedule.eventDate} (
+                        {selectedSchedule.timeSlot}) — {selectedSchedule.location} • Trạng thái:{' '}
+                        <strong>{formatSessionStatusLabel(selectedSchedule.sessionStatus)}</strong>
+                        {!selectedSchedule.canTeacherMarkAttendance &&
+                          !isSelectedInactive &&
+                          ' • Chưa tới thời gian điểm danh hoặc buổi đã khóa'}
+                      </p>
+                    ) : (
+                      <p className="rbac-muted" style={{ marginBottom: '0.75rem' }}>
+                        {detail.schedules.length === 0
+                          ? 'Lớp chưa có buổi học nào.'
+                          : 'Chưa có buổi học nào đang diễn ra hoặc hợp lệ để chọn tự động. Vui lòng chọn đúng buổi học trong danh sách phía trên.'}
+                      </p>
+                    )}
+
+                    {requiresAdminOverride && (
+                      <div className="rbac-field" style={{ marginBottom: '0.85rem' }}>
+                        <label htmlFor="admin-att-override-reason">
+                          Lý do ngoại lệ của Admin (bắt buộc khi buổi khóa hoặc chưa tới giờ) *
+                        </label>
+                        <input
+                          id="admin-att-override-reason"
+                          value={adminOverrideReason}
+                          onChange={(e) => setAdminOverrideReason(e.target.value)}
+                          placeholder="Ví dụ: Học viên kiểm tra bù hoặc nhập sổ điểm danh giấy"
+                        />
+                      </div>
+                    )}
+
                     <div className="rbac-table-wrap">
                       <table className="rbac-table">
                         <thead>
@@ -321,52 +423,79 @@ export function TeacherWorkspacePage() {
                             <th>Mã HV</th>
                             <th>Họ tên</th>
                             <th>Liên hệ</th>
-                            {canWrite && <th>Cập nhật trạng thái buổi mới nhất</th>}
+                            <th>Trạng thái buổi đã chọn</th>
+                            {canWrite && <th>Cập nhật điểm danh</th>}
                           </tr>
                         </thead>
                         <tbody>
-                          {detail.students.map((st) => (
-                            <tr key={st.studentId}>
-                              <td>
-                                <code>{st.studentCode}</code>
-                              </td>
-                              <td>{st.fullName}</td>
-                              <td>{st.phone}</td>
-                              {canWrite && (
+                          {detail.students.map((st) => {
+                            const sessionAtt = selectedSchedule
+                              ? detail.attendance.find(
+                                  (att) =>
+                                    att.studentId === st.studentId &&
+                                    att.scheduleId === selectedSchedule.id,
+                                )
+                              : undefined;
+                            return (
+                              <tr key={st.studentId}>
                                 <td>
-                                  <div className="rbac-row-actions">
-                                    <button
-                                      type="button"
-                                      className="rbac-btn rbac-btn--primary rbac-btn--sm"
-                                      onClick={() =>
-                                        void handleMarkAttendance(st.studentId, 'present')
-                                      }
-                                    >
-                                      Có mặt
-                                    </button>
-                                    <button
-                                      type="button"
-                                      className="rbac-btn rbac-btn--outline rbac-btn--sm"
-                                      onClick={() =>
-                                        void handleMarkAttendance(st.studentId, 'late')
-                                      }
-                                    >
-                                      Đi trễ
-                                    </button>
-                                    <button
-                                      type="button"
-                                      className="rbac-btn rbac-btn--danger rbac-btn--sm"
-                                      onClick={() =>
-                                        void handleMarkAttendance(st.studentId, 'absent_unexcused')
-                                      }
-                                    >
-                                      Vắng
-                                    </button>
-                                  </div>
+                                  <code>{st.studentCode}</code>
                                 </td>
-                              )}
-                            </tr>
-                          ))}
+                                <td>{st.fullName}</td>
+                                <td>{st.phone}</td>
+                                <td>
+                                  {sessionAtt ? (
+                                    <span
+                                      className={`rbac-status rbac-status--${sessionAtt.status}`}
+                                    >
+                                      {sessionAtt.status}
+                                    </span>
+                                  ) : (
+                                    <span className="rbac-muted">Chưa ghi nhận</span>
+                                  )}
+                                </td>
+                                {canWrite && (
+                                  <td>
+                                    <div className="rbac-row-actions">
+                                      <button
+                                        type="button"
+                                        className="rbac-btn rbac-btn--primary rbac-btn--sm"
+                                        disabled={!canMarkSelectedSchedule}
+                                        onClick={() =>
+                                          void handleMarkAttendance(st.studentId, 'present')
+                                        }
+                                      >
+                                        Có mặt
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="rbac-btn rbac-btn--outline rbac-btn--sm"
+                                        disabled={!canMarkSelectedSchedule}
+                                        onClick={() =>
+                                          void handleMarkAttendance(st.studentId, 'late')
+                                        }
+                                      >
+                                        Đi trễ
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="rbac-btn rbac-btn--danger rbac-btn--sm"
+                                        disabled={!canMarkSelectedSchedule}
+                                        onClick={() =>
+                                          void handleMarkAttendance(
+                                            st.studentId,
+                                            'absent_unexcused',
+                                          )
+                                        }
+                                      >
+                                        Vắng
+                                      </button>
+                                    </div>
+                                  </td>
+                                )}
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>
@@ -379,6 +508,7 @@ export function TeacherWorkspacePage() {
                         <thead>
                           <tr>
                             <th>Ngày</th>
+                            <th>Buổi / Ca học</th>
                             <th>Học viên</th>
                             <th>Trạng thái</th>
                             <th>Nguồn ghi nhận</th>
@@ -389,6 +519,18 @@ export function TeacherWorkspacePage() {
                           {detail.attendance.map((att) => (
                             <tr key={att.id}>
                               <td>{att.sessionDate}</td>
+                              <td>
+                                {att.scheduleTitle ? (
+                                  <>
+                                    <strong>{att.scheduleTitle}</strong>
+                                    {att.timeSlot && (
+                                      <div className="rbac-muted">{att.timeSlot}</div>
+                                    )}
+                                  </>
+                                ) : (
+                                  <span className="rbac-muted">Buổi #{att.scheduleId ?? '—'}</span>
+                                )}
+                              </td>
                               <td>
                                 {att.studentCode} — {att.fullName}
                               </td>
@@ -496,21 +638,26 @@ export function TeacherWorkspacePage() {
                                     className={`rbac-btn rbac-btn--sm ${
                                       sch.checkinOpen ? 'rbac-btn--primary' : 'rbac-btn--outline'
                                     }`}
+                                    disabled={!sch.checkinOpen && !sch.canTeacherOpenCheckin}
                                     onClick={() => void handleToggleCheckin(sch.id)}
                                   >
                                     {sch.checkinOpen
-                                      ? 'Đang mở — Nhấn để đóng'
-                                      : 'Đang đóng — Mở ngay'}
+                                      ? sch.effectiveCheckinOpen
+                                        ? 'Đang mở — Nhấn để đóng'
+                                        : 'Đã quá hạn — Nhấn để đóng'
+                                      : sch.canTeacherOpenCheckin
+                                        ? 'Đang đóng — Mở ngay'
+                                        : 'Ngoài khung giờ mở'}
                                   </button>
                                 ) : (
                                   <span
                                     className={`rbac-status ${
-                                      sch.checkinOpen
+                                      sch.effectiveCheckinOpen
                                         ? 'rbac-status--present'
                                         : 'rbac-status--pending'
                                     }`}
                                   >
-                                    {sch.checkinOpen ? 'Đang mở' : 'Đang đóng'}
+                                    {sch.effectiveCheckinOpen ? 'Đang mở' : 'Đang đóng'}
                                   </span>
                                 )}
                               </td>

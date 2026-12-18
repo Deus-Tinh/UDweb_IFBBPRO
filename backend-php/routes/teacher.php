@@ -65,14 +65,15 @@ function handle_teacher_routes(PDO $pdo, string $method, string $path): bool
         $classInfo = $clsStmt->fetch();
 
         $schStmt = $pdo->prepare(
-            'SELECT id, schedule_code AS scheduleCode, title, event_date AS eventDate, time_slot AS timeSlot,
-                    location, checkin_open AS checkinOpen, summary
+            "SELECT id, schedule_code AS scheduleCode, title, event_date AS eventDate, time_slot AS timeSlot,
+                    start_at AS startAt, end_at AS endAt, location, session_status AS sessionStatus,
+                    checkin_open AS checkinOpen, is_locked AS isLocked, summary
              FROM schedules
-             WHERE class_id = ? AND schedule_type = "class_session"
-             ORDER BY event_date ASC, id ASC'
+             WHERE class_id = ? AND schedule_type = 'class_session'
+             ORDER BY COALESCE(start_at, CONCAT(event_date, ' 00:00:00')) ASC, id ASC"
         );
         $schStmt->execute([$classId]);
-        $schedules = $schStmt->fetchAll();
+        $schedules = array_map(static fn($row) => enrich_schedule_row($row), $schStmt->fetchAll());
 
         $stuStmt = $pdo->prepare(
             'SELECT e.id AS enrollmentId, s.id AS studentId, s.student_code AS studentCode,
@@ -89,11 +90,13 @@ function handle_teacher_routes(PDO $pdo, string $method, string $path): bool
         $students = $stuStmt->fetchAll();
 
         $attStmt = $pdo->prepare(
-            'SELECT a.id, a.schedule_id AS scheduleId, a.student_id AS studentId, s.student_code AS studentCode,
+            'SELECT a.id, a.schedule_id AS scheduleId, sch.title AS scheduleTitle, sch.time_slot AS timeSlot,
+                    a.student_id AS studentId, s.student_code AS studentCode,
                     s.full_name AS fullName, a.session_date AS sessionDate, a.status,
                     a.marked_by_role AS markedByRole, a.checked_in_at AS checkedInAt, a.note
              FROM attendance a
              JOIN students s ON s.id = a.student_id
+             LEFT JOIN schedules sch ON sch.id = a.schedule_id
              WHERE a.class_id = ?
              ORDER BY a.session_date DESC, a.id DESC'
         );
@@ -132,12 +135,38 @@ function handle_teacher_routes(PDO $pdo, string $method, string $path): bool
             send_error('VALIDATION_ERROR', 'Ngày học phải theo định dạng YYYY-MM-DD.', 400);
         }
 
+        $bounds = parse_time_slot_bounds($eventDate, $timeSlot);
+        if ($bounds === null) {
+            send_error(
+                'VALIDATION_ERROR',
+                'Ca học phải đúng định dạng HH:MM - HH:MM (giờ kết thúc sau giờ bắt đầu).',
+                400
+            );
+        }
+
+        if ($checkinOpen === 1) {
+            $eval = evaluate_schedule_checkin_state([
+                'start_at' => $bounds['startAt'],
+                'end_at' => $bounds['endAt'],
+                'session_status' => 'scheduled',
+                'is_locked' => 0,
+                'checkin_open' => 1,
+            ]);
+            if (!$eval['canTeacherOpenCheckin']) {
+                send_error(
+                    'CHECKIN_OUTSIDE_WINDOW',
+                    'Không thể mở cổng tự điểm danh ngay cho buổi học chưa tới giờ hoặc đã kết thúc.',
+                    400
+                );
+            }
+        }
+
         $code = 'SCH-' . strtoupper(substr(bin2hex(random_bytes(3)), 0, 5));
         $stmt = $pdo->prepare(
-            'INSERT INTO schedules (class_id, schedule_type, schedule_code, title, event_date, time_slot, location, registration_status, checkin_open, summary)
-             VALUES (?, "class_session", ?, ?, ?, ?, ?, "open", ?, "Buổi học được cập nhật từ khu vực giảng dạy.")'
+            'INSERT INTO schedules (class_id, schedule_type, schedule_code, title, event_date, time_slot, start_at, end_at, location, registration_status, session_status, checkin_open, is_locked, summary)
+             VALUES (?, "class_session", ?, ?, ?, ?, ?, ?, ?, "open", "scheduled", ?, 0, "Buổi học được cập nhật từ khu vực giảng dạy.")'
         );
-        $stmt->execute([$classId, $code, $title, $eventDate, $timeSlot, $location, $checkinOpen]);
+        $stmt->execute([$classId, $code, $title, $eventDate, $bounds['normalizedSlot'], $bounds['startAt'], $bounds['endAt'], $location, $checkinOpen]);
         $newId = (int) $pdo->lastInsertId();
 
         record_audit_log($pdo, $user, 'ADD_CLASS_SCHEDULE', 'schedules', $newId, sprintf('Thêm lịch lớp #%d: %s (%s)', $classId, $title, $eventDate));
@@ -147,19 +176,42 @@ function handle_teacher_routes(PDO $pdo, string $method, string $path): bool
 
     if ($method === 'PATCH' && preg_match('#^/teacher/schedules/(\d+)/checkin-toggle$#', $path, $m) === 1) {
         $scheduleId = (int) $m[1];
-        $stmt = $pdo->prepare('SELECT id, class_id, title, checkin_open FROM schedules WHERE id = ? LIMIT 1');
+        $stmt = $pdo->prepare(
+            'SELECT id, class_id, schedule_type, title, event_date, time_slot, start_at, end_at, session_status, is_locked, checkin_open
+             FROM schedules WHERE id = ? LIMIT 1'
+        );
         $stmt->execute([$scheduleId]);
         $sch = $stmt->fetch();
 
-        if (!$sch || $sch['class_id'] === null) {
+        if (!$sch || $sch['class_id'] === null || $sch['schedule_type'] !== 'class_session') {
             send_error('NOT_FOUND', 'Không tìm thấy buổi học.', 404);
         }
 
         assert_can_write_teacher_class($pdo, $user, (int) $sch['class_id']);
 
         $nextOpen = (int) !(bool) $sch['checkin_open'];
+        if ($nextOpen === 1) {
+            $eval = evaluate_schedule_checkin_state($sch);
+            if (in_array($eval['sessionStatus'], ['cancelled', 'rescheduled', 'completed'], true)) {
+                send_error('SESSION_NOT_ACTIVE', format_checkin_closed_message($eval['checkinClosedReason']), 400);
+            }
+            if ($eval['isLocked']) {
+                send_error('SESSION_LOCKED', 'Buổi học đã bị khóa, không thể mở cổng tự điểm danh.', 403);
+            }
+            if (!$eval['canTeacherOpenCheckin']) {
+                send_error(
+                    'CHECKIN_OUTSIDE_WINDOW',
+                    'Chỉ được mở cổng tự điểm danh trong khung giờ diễn ra buổi học (không mở cho buổi quá hạn hoặc quá xa trong tương lai).',
+                    400
+                );
+            }
+        }
+
         $upd = $pdo->prepare('UPDATE schedules SET checkin_open = ? WHERE id = ?');
         $upd->execute([$nextOpen, $scheduleId]);
+
+        $sch['checkin_open'] = $nextOpen;
+        $updatedEval = evaluate_schedule_checkin_state($sch);
 
         record_audit_log(
             $pdo,
@@ -171,7 +223,12 @@ function handle_teacher_routes(PDO $pdo, string $method, string $path): bool
         );
 
         send_success(
-            ['scheduleId' => $scheduleId, 'checkinOpen' => (bool) $nextOpen],
+            [
+                'scheduleId' => $scheduleId,
+                'checkinOpen' => (bool) $nextOpen,
+                'effectiveCheckinOpen' => $updatedEval['effectiveCheckinOpen'],
+                'checkinClosedReason' => $updatedEval['checkinClosedReason'],
+            ],
             $nextOpen === 1 ? 'Đã mở cổng tự điểm danh cho học viên.' : 'Đã đóng cổng tự điểm danh.'
         );
     }
@@ -182,26 +239,60 @@ function handle_teacher_routes(PDO $pdo, string $method, string $path): bool
 
         $body = read_json_body();
         $studentId = (int) ($body['studentId'] ?? 0);
-        $scheduleId = isset($body['scheduleId']) ? (int) $body['scheduleId'] : null;
-        $sessionDate = trim((string) ($body['sessionDate'] ?? date('Y-m-d')));
+        $scheduleId = isset($body['scheduleId']) ? (int) $body['scheduleId'] : 0;
+        $requestedDate = trim((string) ($body['sessionDate'] ?? ''));
         $status = (string) ($body['status'] ?? 'present');
         $note = trim((string) ($body['note'] ?? ''));
+        $overrideReason = trim((string) ($body['overrideReason'] ?? ''));
 
-        if ($studentId <= 0 || !in_array($status, ['present', 'late', 'absent_excused', 'absent_unexcused'], true)) {
-            send_error('VALIDATION_ERROR', 'Thông tin điểm danh không hợp lệ.', 400);
+        if ($scheduleId <= 0 || $studentId <= 0 || !in_array($status, ['present', 'late', 'absent_excused', 'absent_unexcused'], true)) {
+            send_error('VALIDATION_ERROR', 'Vui lòng chọn buổi học, học viên và trạng thái điểm danh hợp lệ.', 400);
         }
-        if (!is_valid_ymd_date($sessionDate)) {
+        if ($requestedDate !== '' && !is_valid_ymd_date($requestedDate)) {
             send_error('VALIDATION_ERROR', 'Ngày điểm danh phải theo định dạng YYYY-MM-DD.', 400);
         }
 
-        if ($scheduleId !== null && $scheduleId > 0) {
-            $schCheck = $pdo->prepare('SELECT id FROM schedules WHERE id = ? AND class_id = ? LIMIT 1');
-            $schCheck->execute([$scheduleId, $classId]);
-            if (!$schCheck->fetch()) {
-                send_error('FORBIDDEN', 'Buổi học không thuộc lớp đang thao tác.', 403);
+        $schCheck = $pdo->prepare(
+            "SELECT id, class_id, title, event_date, time_slot, start_at, end_at, session_status, is_locked, checkin_open
+             FROM schedules
+             WHERE id = ? AND class_id = ? AND schedule_type = 'class_session'
+             LIMIT 1"
+        );
+        $schCheck->execute([$scheduleId, $classId]);
+        $sch = $schCheck->fetch();
+        if (!$sch) {
+            send_error('SESSION_NOT_IN_CLASS', 'Buổi học không thuộc lớp đang thao tác.', 403);
+        }
+
+        $actualDate = (string) $sch['event_date'];
+        if ($requestedDate !== '' && $requestedDate !== $actualDate) {
+            send_error(
+                'SESSION_DATE_MISMATCH',
+                sprintf('Ngày điểm danh (%s) không khớp với ngày thực tế của buổi học (%s).', $requestedDate, $actualDate),
+                400
+            );
+        }
+
+        $eval = evaluate_schedule_checkin_state($sch);
+        if (in_array($eval['sessionStatus'], ['cancelled', 'rescheduled'], true)) {
+            send_error('SESSION_NOT_ACTIVE', format_checkin_closed_message($eval['checkinClosedReason']), 400);
+        }
+
+        $needsOverride = $eval['isLocked'] || !$eval['canTeacherMarkAttendance'];
+        if ($needsOverride) {
+            if ($user['role'] !== 'admin') {
+                if ($eval['isLocked']) {
+                    send_error('SESSION_LOCKED', 'Buổi học đã bị khóa, giáo viên không thể chỉnh sửa điểm danh.', 403);
+                }
+                send_error('ATTENDANCE_TOO_EARLY', 'Chưa đến thời gian cho phép điểm danh cho buổi học này.', 400);
             }
-        } else {
-            $scheduleId = null;
+            if ($overrideReason === '') {
+                send_error(
+                    'OVERRIDE_REASON_REQUIRED',
+                    'Admin thao tác điểm danh ngoại lệ (buổi đã khóa hoặc chưa tới giờ) bắt buộc nhập lý do.',
+                    400
+                );
+            }
         }
 
         $checkEnr = $pdo->prepare(
@@ -213,24 +304,48 @@ function handle_teacher_routes(PDO $pdo, string $method, string $path): bool
         }
 
         $actorRole = $user['role'] === 'admin' ? 'admin' : 'teacher';
-        $stmt = $pdo->prepare(
-            'INSERT INTO attendance (class_id, schedule_id, student_id, session_date, status, marked_by_role, checked_in_at, note)
-             VALUES (?, ?, ?, ?, ?, ?, NOW(), ?)
-             ON DUPLICATE KEY UPDATE status = VALUES(status), schedule_id = VALUES(schedule_id),
-                                     marked_by_role = VALUES(marked_by_role), checked_in_at = NOW(), note = VALUES(note)'
-        );
-        $stmt->execute([$classId, $scheduleId ?: null, $studentId, $sessionDate, $status, $actorRole, $note !== '' ? $note : null]);
+        $finalNote = $note !== '' ? $note : ($needsOverride ? 'Ngoại lệ Admin: ' . $overrideReason : null);
 
-        record_audit_log(
-            $pdo,
-            $user,
-            'MARK_ATTENDANCE',
-            'attendance',
-            $studentId,
-            sprintf('Chấm điểm danh HV #%d lớp #%d ngày %s -> %s', $studentId, $classId, $sessionDate, $status)
-        );
+        $pdo->beginTransaction();
+        try {
+            $stmt = $pdo->prepare(
+                'INSERT INTO attendance (class_id, schedule_id, student_id, session_date, status, marked_by_role, checked_in_at, note)
+                 VALUES (?, ?, ?, ?, ?, ?, NOW(), ?)
+                 ON DUPLICATE KEY UPDATE class_id = VALUES(class_id), session_date = VALUES(session_date), status = VALUES(status),
+                                         marked_by_role = VALUES(marked_by_role), checked_in_at = NOW(), note = VALUES(note)'
+            );
+            $stmt->execute([$classId, $scheduleId, $studentId, $actualDate, $status, $actorRole, $finalNote]);
 
-        send_success(['classId' => $classId, 'studentId' => $studentId, 'status' => $status], 'Đã cập nhật điểm danh.');
+            record_audit_log_strict(
+                $pdo,
+                $user,
+                $needsOverride ? 'ADMIN_ATTENDANCE_OVERRIDE' : 'MARK_ATTENDANCE',
+                'attendance',
+                $studentId,
+                $needsOverride
+                    ? sprintf('Ngoại lệ Admin điểm danh HV #%d buổi #%d (%s) -> %s. Lý do: %s', $studentId, $scheduleId, $actualDate, $status, $overrideReason)
+                    : sprintf('Chấm điểm danh HV #%d lớp #%d buổi #%d (%s) -> %s', $studentId, $classId, $scheduleId, $actualDate, $status)
+            );
+
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            error_log('[IFBBPRO teacher_attendance] ' . $e->getMessage());
+            send_error('SERVER_ERROR', 'Không thể lưu điểm danh.', 500);
+        }
+
+        send_success(
+            [
+                'classId' => $classId,
+                'scheduleId' => $scheduleId,
+                'studentId' => $studentId,
+                'sessionDate' => $actualDate,
+                'status' => $status,
+            ],
+            'Đã cập nhật điểm danh.'
+        );
     }
 
     if ($method === 'POST' && preg_match('#^/teacher/classes/(\d+)/grades$#', $path, $m) === 1) {

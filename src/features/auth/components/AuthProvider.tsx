@@ -7,9 +7,16 @@ import {
   getStoredAccessToken,
   loginRequest,
   logoutRequest,
+  registerRequest,
   setStoredAccessToken,
+  shouldClearAccessTokenOnHydrateError,
 } from '@/features/auth/services/authService';
-import type { AuthUser, LoginPayload } from '@/features/auth/types/auth.types';
+import type {
+  AuthUser,
+  LoginPayload,
+  RegisterOutcome,
+  RegisterPayload,
+} from '@/features/auth/types/auth.types';
 import { registerAuthTokenProvider } from '@/shared/services';
 
 registerAuthTokenProvider(getStoredAccessToken);
@@ -34,8 +41,10 @@ export function AuthProvider({ children }: AuthProviderProps) {
     try {
       const current = await fetchMeRequest();
       setUser(current);
-    } catch {
-      clearStoredAccessToken();
+    } catch (error) {
+      if (shouldClearAccessTokenOnHydrateError(error)) {
+        clearStoredAccessToken();
+      }
       setUser(null);
     } finally {
       setIsLoading(false);
@@ -55,9 +64,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
           setUser(current);
         }
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (!cancelled) {
-          clearStoredAccessToken();
+          if (shouldClearAccessTokenOnHydrateError(error)) {
+            clearStoredAccessToken();
+          }
           setUser(null);
         }
       })
@@ -79,6 +90,27 @@ export function AuthProvider({ children }: AuthProviderProps) {
     return result.user;
   }, []);
 
+  const register = useCallback(async (payload: RegisterPayload): Promise<RegisterOutcome> => {
+    const result = await registerRequest(payload);
+    if (result.data.status === 'ACTIVE') {
+      setStoredAccessToken(result.data.token);
+      setUser(result.data.user);
+      return {
+        status: 'ACTIVE',
+        user: result.data.user,
+        expiresAt: null,
+        message: result.message,
+      };
+    }
+
+    return {
+      status: 'PENDING_VERIFICATION',
+      user: null,
+      expiresAt: result.data.expiresAt,
+      message: result.message,
+    };
+  }, []);
+
   const logout = useCallback(async () => {
     try {
       if (getStoredAccessToken()) {
@@ -98,10 +130,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
       isLoading,
       isAuthenticated: Boolean(user),
       login,
+      register,
       logout,
       refreshUser,
     }),
-    [user, isLoading, login, logout, refreshUser],
+    [user, isLoading, login, register, logout, refreshUser],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

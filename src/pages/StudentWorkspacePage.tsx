@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { CheckSquare } from '@phosphor-icons/react';
-import { fetchStudentDashboard, submitStudentCheckIn, useAuth } from '@/features/auth';
+import {
+  fetchStudentDashboard,
+  formatCheckinClosedReason,
+  submitStudentCheckIn,
+  useAuth,
+} from '@/features/auth';
 import type { StudentDashboardData, UserRole } from '@/features/auth';
 import { HttpClientError } from '@/shared/services';
 
@@ -32,6 +37,7 @@ export function StudentWorkspacePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [adminOverrideReason, setAdminOverrideReason] = useState('');
 
   const loadDashboard = useCallback(async (studentId?: number) => {
     setLoading(true);
@@ -84,14 +90,22 @@ export function StudentWorkspacePage() {
     await loadDashboard(studentId);
   };
 
-  const handleCheckIn = async (scheduleId: number) => {
+  const handleCheckIn = async (scheduleId: number, requiresOverride = false) => {
     setNotice(null);
     setError(null);
     const targetId = isAdmin
       ? (selectedStudentId ?? data?.activeStudentId ?? undefined)
       : undefined;
+    if (isAdmin && requiresOverride && adminOverrideReason.trim() === '') {
+      setError('Admin check-in hộ ngoài khung giờ mở cổng bắt buộc nhập lý do.');
+      return;
+    }
     try {
-      const msg = await submitStudentCheckIn(scheduleId, targetId);
+      const msg = await submitStudentCheckIn(
+        scheduleId,
+        targetId,
+        isAdmin && requiresOverride ? adminOverrideReason.trim() : undefined,
+      );
       setNotice(msg);
       await loadDashboard(targetId);
     } catch (err) {
@@ -228,6 +242,19 @@ export function StudentWorkspacePage() {
                   ? 'Lịch học của học viên & Điểm danh hộ (Admin)'
                   : 'Lịch học lớp đã đăng ký & Tự bấm điểm danh'}
               </h2>
+              {isAdmin && (
+                <div className="rbac-field" style={{ marginBottom: '0.85rem' }}>
+                  <label htmlFor="admin-student-override-reason">
+                    Lý do điểm danh hộ ngoài khung giờ (nếu buổi đã đóng hoặc quá hạn)
+                  </label>
+                  <input
+                    id="admin-student-override-reason"
+                    value={adminOverrideReason}
+                    onChange={(e) => setAdminOverrideReason(e.target.value)}
+                    placeholder="Ví dụ: Học viên gặp sự cố mạng trong giờ học"
+                  />
+                </div>
+              )}
               <div className="rbac-table-wrap">
                 <table className="rbac-table">
                   <thead>
@@ -256,25 +283,40 @@ export function StudentWorkspacePage() {
                               Đã điểm danh ({sch.myAttendanceStatus})
                             </span>
                           ) : isAdmin ? (
+                            sch.sessionStatus === 'cancelled' ||
+                            sch.sessionStatus === 'rescheduled' ? (
+                              <span className="rbac-muted">
+                                {formatCheckinClosedReason(sch.checkinClosedReason)}
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                className="rbac-btn rbac-btn--primary rbac-btn--sm"
+                                onClick={() =>
+                                  void handleCheckIn(sch.id, !sch.effectiveCheckinOpen)
+                                }
+                              >
+                                <CheckSquare size={15} weight="bold" aria-hidden="true" />
+                                <span>
+                                  {sch.effectiveCheckinOpen
+                                    ? 'Điểm danh hộ (Admin)'
+                                    : 'Điểm danh hộ ngoại lệ'}
+                                </span>
+                              </button>
+                            )
+                          ) : sch.effectiveCheckinOpen ? (
                             <button
                               type="button"
                               className="rbac-btn rbac-btn--primary rbac-btn--sm"
-                              onClick={() => void handleCheckIn(sch.id)}
-                            >
-                              <CheckSquare size={15} weight="bold" aria-hidden="true" />
-                              <span>Điểm danh hộ (Admin)</span>
-                            </button>
-                          ) : sch.checkinOpen ? (
-                            <button
-                              type="button"
-                              className="rbac-btn rbac-btn--primary rbac-btn--sm"
-                              onClick={() => void handleCheckIn(sch.id)}
+                              onClick={() => void handleCheckIn(sch.id, false)}
                             >
                               <CheckSquare size={15} weight="bold" aria-hidden="true" />
                               <span>Tự điểm danh (Check-in)</span>
                             </button>
                           ) : (
-                            <span className="rbac-muted">Chưa mở điểm danh</span>
+                            <span className="rbac-muted">
+                              {formatCheckinClosedReason(sch.checkinClosedReason)}
+                            </span>
                           )}
                         </td>
                       </tr>
@@ -294,6 +336,7 @@ export function StudentWorkspacePage() {
                     <tr>
                       <th>Lớp</th>
                       <th>Ngày học</th>
+                      <th>Buổi / Ca học</th>
                       <th>Trạng thái</th>
                       <th>Hình thức</th>
                       <th>Thời điểm ghi nhận</th>
@@ -306,6 +349,16 @@ export function StudentWorkspacePage() {
                           <code>{att.classCode}</code>
                         </td>
                         <td>{att.sessionDate}</td>
+                        <td>
+                          {att.scheduleTitle ? (
+                            <>
+                              <strong>{att.scheduleTitle}</strong>
+                              {att.timeSlot && <div className="rbac-muted">{att.timeSlot}</div>}
+                            </>
+                          ) : (
+                            <span className="rbac-muted">Buổi #{att.scheduleId ?? '—'}</span>
+                          )}
+                        </td>
                         <td>
                           <span className={`rbac-status rbac-status--${att.status}`}>
                             {att.status}
@@ -372,23 +425,43 @@ export function StudentWorkspacePage() {
                       <th>Lớp</th>
                       <th>Tổng phải đóng</th>
                       <th>Đã đóng</th>
+                      <th>Đã hoàn</th>
+                      <th>Thực thu</th>
                       <th>Hạn đóng</th>
                       <th>Trạng thái</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {data.tuitionInvoices.map((inv) => (
-                      <tr key={inv.id}>
-                        <td>
-                          <code>{inv.invoiceCode}</code>
-                        </td>
-                        <td>{inv.classCode}</td>
-                        <td>{formatMoney(Number(inv.amountDue))}</td>
-                        <td>{formatMoney(Number(inv.amountPaid))}</td>
-                        <td>{inv.dueDate}</td>
-                        <td>{inv.paymentStatus}</td>
-                      </tr>
-                    ))}
+                    {data.tuitionInvoices.map((inv) => {
+                      const refunded = Number(inv.amountRefunded ?? 0);
+                      const netPaid = inv.netPaid ?? Math.max(0, Number(inv.amountPaid) - refunded);
+                      const statusText =
+                        inv.paymentStatus === 'partially_refunded'
+                          ? 'Hoàn một phần'
+                          : inv.paymentStatus === 'refunded'
+                            ? 'Đã hoàn đủ'
+                            : inv.paymentStatus === 'paid'
+                              ? 'Đã đóng đủ'
+                              : inv.paymentStatus === 'partial'
+                                ? 'Đóng một phần'
+                                : 'Chưa đóng';
+                      return (
+                        <tr key={inv.id}>
+                          <td>
+                            <code>{inv.invoiceCode}</code>
+                          </td>
+                          <td>{inv.classCode}</td>
+                          <td>{formatMoney(Number(inv.amountDue))}</td>
+                          <td>{formatMoney(Number(inv.amountPaid))}</td>
+                          <td>{formatMoney(refunded)}</td>
+                          <td>
+                            <strong>{formatMoney(netPaid)}</strong>
+                          </td>
+                          <td>{inv.dueDate}</td>
+                          <td>{statusText}</td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

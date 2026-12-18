@@ -17,6 +17,16 @@ return [
     'auth' => [
         'jwt_secret' => getenv('IFBBPRO_JWT_SECRET') ?: 'ifbbpro_local_dev_secret_change_in_production',
         'token_ttl_seconds' => 60 * 60 * 12,
+        'pending_verification_ttl_hours' => 72,
+        'allow_unverified_localhost_signup' => true,
+        'email_verification_enabled' => filter_var(getenv('IFBBPRO_EMAIL_VERIFICATION_ENABLED') ?: 'false', FILTER_VALIDATE_BOOLEAN),
+    ],
+    'attendance' => [
+        'timezone' => 'Asia/Ho_Chi_Minh',
+        'checkin_early_minutes' => (int) (getenv('IFBBPRO_CHECKIN_EARLY_MINUTES') !== false ? getenv('IFBBPRO_CHECKIN_EARLY_MINUTES') : 15),
+        'checkin_grace_after_end_minutes' => (int) (getenv('IFBBPRO_CHECKIN_GRACE_AFTER_END_MINUTES') !== false ? getenv('IFBBPRO_CHECKIN_GRACE_AFTER_END_MINUTES') : 0),
+        'teacher_mark_early_minutes' => (int) (getenv('IFBBPRO_TEACHER_MARK_EARLY_MINUTES') !== false ? getenv('IFBBPRO_TEACHER_MARK_EARLY_MINUTES') : 30),
+        'teacher_toggle_open_early_minutes' => (int) (getenv('IFBBPRO_TEACHER_TOGGLE_EARLY_MINUTES') !== false ? getenv('IFBBPRO_TEACHER_TOGGLE_EARLY_MINUTES') : 30),
     ],
     'cors' => [
         'allowed_origins' => [

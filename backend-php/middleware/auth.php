@@ -15,6 +15,162 @@ function base64url_decode(string $data): string|false
     return base64_decode(strtr($data, '-_', '+/'), true);
 }
 
+function is_local_dev_host(): bool
+{
+    if (getenv('IFBBPRO_SIMULATE_NON_LOCALHOST') === '1') {
+        return false;
+    }
+    $rawHost = strtolower((string) ($_SERVER['HTTP_HOST'] ?? 'localhost'));
+    $host = preg_replace('/:\d+$/', '', $rawHost) ?? $rawHost;
+    return in_array($host, ['localhost', '127.0.0.1', '[::1]', '::1'], true) || PHP_SAPI === 'cli';
+}
+
+function normalize_vn_phone(string $raw): ?string
+{
+    $trimmed = trim($raw);
+    if ($trimmed === '') {
+        return null;
+    }
+    $compact = preg_replace('/[\s\-]+/', '', $trimmed);
+    if ($compact === null || $compact === '') {
+        return null;
+    }
+    if (str_starts_with($compact, '+84')) {
+        $compact = '0' . substr($compact, 3);
+    }
+    if (preg_match('/^0\d{9,10}$/', $compact) !== 1) {
+        return null;
+    }
+    return $compact;
+}
+
+function hash_user_password(string $password): string
+{
+    if (defined('PASSWORD_ARGON2ID')) {
+        return password_hash($password, PASSWORD_ARGON2ID);
+    }
+    // Chan cat ngam 72 byte neu moi truong PHP khong ho tro Argon2id va roi ve bcrypt
+    if (strlen($password) > 72) {
+        send_error(
+            'VALIDATION_ERROR',
+            'Mật khẩu vượt quá giới hạn 72 byte của thuật toán mã hóa hiện tại.',
+            400,
+            ['password' => ['Mật khẩu vượt quá giới hạn 72 byte của thuật toán mã hóa hiện tại.']]
+        );
+    }
+    return password_hash($password, PASSWORD_BCRYPT);
+}
+
+/**
+ * Don dep cac yeu cau dang ky cho xac minh da het han hoac da bi tu choi,
+ * giai phong users.email de email khong bao gio bi giu vinh vien boi tai khoan chua xac minh,
+ * dong thoi van bao toan 100% lich su trong student_link_requests va audit_logs (ON DELETE SET NULL).
+ */
+function cleanup_inactive_pending_registrations(PDO $pdo, ?string $email = null): void
+{
+    $ownTx = !$pdo->inTransaction();
+    if ($ownTx) {
+        $pdo->beginTransaction();
+    }
+
+    try {
+        if ($email !== null && $email !== '') {
+            $expReq = $pdo->prepare(
+                "UPDATE student_link_requests
+                 SET status = 'expired', note = COALESCE(note, 'Yêu cầu xác minh đã hết hạn.')
+                 WHERE status = 'pending' AND expires_at <= NOW() AND requested_email = ?"
+            );
+            $expReq->execute([$email]);
+
+            $delUsers = $pdo->prepare(
+                "DELETE u FROM users u
+                 WHERE u.account_status = 'pending_verification'
+                   AND u.email = ?
+                   AND (
+                     (u.verification_expires_at IS NOT NULL AND u.verification_expires_at <= NOW())
+                     OR NOT EXISTS (
+                       SELECT 1 FROM student_link_requests slr
+                       WHERE slr.user_id = u.id AND slr.status = 'pending' AND slr.expires_at > NOW()
+                     )
+                   )"
+            );
+            $delUsers->execute([$email]);
+        } else {
+            $pdo->exec(
+                "UPDATE student_link_requests
+                 SET status = 'expired', note = COALESCE(note, 'Yêu cầu xác minh đã hết hạn.')
+                 WHERE status = 'pending' AND expires_at <= NOW()"
+            );
+
+            $pdo->exec(
+                "DELETE u FROM users u
+                 WHERE u.account_status = 'pending_verification'
+                   AND (
+                     (u.verification_expires_at IS NOT NULL AND u.verification_expires_at <= NOW())
+                     OR NOT EXISTS (
+                       SELECT 1 FROM student_link_requests slr
+                       WHERE slr.user_id = u.id AND slr.status = 'pending' AND slr.expires_at > NOW()
+                     )
+                   )"
+            );
+        }
+
+        if ($ownTx) {
+            $pdo->commit();
+        }
+    } catch (Throwable $e) {
+        if ($ownTx && $pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        error_log('[IFBBPRO cleanup_pending] ' . $e->getMessage());
+    }
+}
+
+function reject_pending_link_request(PDO $pdo, int $requestId, ?int $reviewerUserId, string $note): void
+{
+    $ownTx = !$pdo->inTransaction();
+    if ($ownTx) {
+        $pdo->beginTransaction();
+    }
+
+    try {
+        $stmt = $pdo->prepare(
+            'SELECT id, user_id, requested_email, status FROM student_link_requests WHERE id = ? FOR UPDATE'
+        );
+        $stmt->execute([$requestId]);
+        $req = $stmt->fetch();
+        if (!$req || $req['status'] !== 'pending') {
+            if ($ownTx && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            return;
+        }
+
+        $upd = $pdo->prepare(
+            "UPDATE student_link_requests
+             SET status = 'rejected', reviewed_by_user_id = ?, reviewed_at = NOW(), note = ?
+             WHERE id = ?"
+        );
+        $upd->execute([$reviewerUserId, $note, $requestId]);
+
+        if ($req['user_id'] !== null) {
+            $delUser = $pdo->prepare(
+                "DELETE FROM users WHERE id = ? AND account_status = 'pending_verification'"
+            );
+            $delUser->execute([(int) $req['user_id']]);
+        }
+
+        if ($ownTx) {
+            $pdo->commit();
+        }
+    } catch (Throwable $e) {
+        if ($ownTx && $pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
+}
+
 function get_jwt_secret(): string
 {
     $secret = trim((string) (load_app_config()['auth']['jwt_secret'] ?? ''));
@@ -23,9 +179,7 @@ function get_jwt_secret(): string
     }
 
     $defaultPlaceholder = 'ifbbpro_local_dev_secret_change_in_production';
-    $rawHost = strtolower((string) ($_SERVER['HTTP_HOST'] ?? 'localhost'));
-    $host = preg_replace('/:\d+$/', '', $rawHost) ?? $rawHost;
-    $isLocalHost = in_array($host, ['localhost', '127.0.0.1', '[::1]', '::1'], true) || PHP_SAPI === 'cli';
+    $isLocalHost = is_local_dev_host();
 
     if (!$isLocalHost && $secret === $defaultPlaceholder) {
         send_error('SERVER_MISCONFIGURED', 'Khóa JWT mặc định không được phép sử dụng trên môi trường không phải localhost.', 500);
@@ -54,6 +208,7 @@ function issue_access_token(array $user): string
         'sub' => (int) $user['id'],
         'email' => (string) $user['email'],
         'role' => (string) $user['role'],
+        'ver' => (int) ($user['session_version'] ?? 1),
         'iat' => $now,
         'exp' => $now + (int) $auth['token_ttl_seconds'],
     ]));
@@ -181,12 +336,25 @@ function require_auth(PDO $pdo): array
         send_error('INVALID_TOKEN', 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.', 401);
     }
 
-    $stmt = $pdo->prepare('SELECT id, email, full_name, role, is_active FROM users WHERE id = ? LIMIT 1');
+    $stmt = $pdo->prepare(
+        'SELECT id, email, full_name, role, is_active, account_status, session_version FROM users WHERE id = ? LIMIT 1'
+    );
     $stmt->execute([(int) $payload['sub']]);
     $userRow = $stmt->fetch();
 
-    if (!$userRow || !(bool) $userRow['is_active']) {
-        send_error('ACCOUNT_DISABLED', 'Tài khoản không tồn tại hoặc đã bị khóa.', 401);
+    if (!$userRow || !(bool) $userRow['is_active'] || ($userRow['account_status'] ?? 'active') !== 'active') {
+        send_error('ACCOUNT_DISABLED', 'Tài khoản không tồn tại, chưa xác minh hoặc đã bị khóa.', 401);
+    }
+
+    $tokenRole = (string) ($payload['role'] ?? '');
+    $tokenVer = isset($payload['ver']) ? (int) $payload['ver'] : null;
+    $dbVer = (int) ($userRow['session_version'] ?? 1);
+    if ($tokenRole !== (string) $userRow['role'] || ($tokenVer !== null && $tokenVer !== $dbVer)) {
+        send_error(
+            'SESSION_INVALIDATED',
+            'Quyền hoặc trạng thái phiên đăng nhập đã thay đổi. Vui lòng đăng nhập lại.',
+            401
+        );
     }
 
     return hydrate_user_context($pdo, $userRow);

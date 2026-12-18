@@ -1,5 +1,11 @@
 export type UserRole = 'admin' | 'staff' | 'teacher' | 'student';
 
+export type AccountStatus = 'active' | 'pending_verification' | 'disabled';
+
+export type SessionStatus = 'scheduled' | 'ongoing' | 'completed' | 'cancelled' | 'rescheduled';
+
+export type RefundCategory = 'overpayment' | 'withdrawal' | 'course_transfer' | 'reserve' | 'other';
+
 export type PermissionKey =
   | 'system:manage_roles'
   | 'audit:view'
@@ -44,12 +50,47 @@ export interface LoginResponseData {
   user: AuthUser;
 }
 
+export interface RegisterPayload {
+  fullName: string;
+  email: string;
+  phone: string;
+  password: string;
+  passwordConfirm: string;
+}
+
+export type RegisterResponseData =
+  | {
+      status: 'ACTIVE';
+      token: string;
+      user: AuthUser;
+    }
+  | {
+      status: 'PENDING_VERIFICATION';
+      expiresAt: string;
+      token: null;
+      user: null;
+    };
+
+export interface RegisterOutcome {
+  status: 'ACTIVE' | 'PENDING_VERIFICATION';
+  user: AuthUser | null;
+  expiresAt: string | null;
+  message: string;
+}
+
 export interface AdminUserRow {
   id: number;
   email: string;
   fullName: string;
   role: UserRole;
   isActive: number | boolean;
+  accountStatus?: AccountStatus;
+  verificationExpiresAt?: string | null;
+  sessionVersion?: number;
+  teacherId?: number | null;
+  teacherCode?: string | null;
+  studentId?: number | null;
+  studentCode?: string | null;
   createdAt: string;
 }
 
@@ -68,6 +109,7 @@ export interface ClassOverviewRow {
 
 export interface TeacherSummaryRow {
   id: number;
+  userId?: number | null;
   teacherCode: string;
   fullName: string;
   email?: string;
@@ -78,6 +120,7 @@ export interface TeacherSummaryRow {
 
 export interface StudentSummaryRow {
   id: number;
+  userId?: number | null;
   studentCode: string;
   fullName: string;
   phone: string;
@@ -93,8 +136,16 @@ export interface ScheduleOverviewRow {
   title: string;
   eventDate: string;
   timeSlot: string;
+  startAt?: string | null;
+  endAt?: string | null;
   location: string;
+  sessionStatus?: SessionStatus;
   checkinOpen: number | boolean;
+  isLocked?: number | boolean;
+  effectiveCheckinOpen?: boolean;
+  canTeacherMarkAttendance?: boolean;
+  canTeacherOpenCheckin?: boolean;
+  checkinClosedReason?: string | null;
   summary?: string;
 }
 
@@ -106,9 +157,13 @@ export interface RefundRequestRow {
   classCode?: string;
   amount: number;
   reason: string;
+  refundCategory?: RefundCategory;
   status: 'pending' | 'approved' | 'rejected';
   createdAt: string;
   decidedAt?: string | null;
+  disbursedAt?: string | null;
+  disbursementStatus?: 'recorded' | 'pending_payout' | 'disbursed' | null;
+  payoutReferenceCode?: string | null;
   requestedByUserId?: number;
   requestedByName?: string;
   approvedByName?: string | null;
@@ -124,9 +179,28 @@ export interface TuitionInvoiceRow {
   courseTitle?: string;
   amountDue: number;
   amountPaid: number;
-  paymentStatus: 'unpaid' | 'partial' | 'paid' | 'refunded';
+  amountRefunded?: number;
+  netPaid?: number;
+  remainingBalance?: number;
+  refundableBalance?: number;
+  paymentStatus: 'unpaid' | 'partial' | 'paid' | 'partially_refunded' | 'refunded';
   dueDate: string;
   paidAt: string | null;
+}
+
+export interface TuitionPaymentRow {
+  id: number;
+  invoiceId: number;
+  invoiceCode: string;
+  refundRequestId: number | null;
+  entryType: 'payment' | 'refund';
+  amount: number;
+  paymentMethod: 'cash' | 'bank_transfer' | 'card' | 'other';
+  disbursementStatus: 'recorded' | 'pending_payout' | 'disbursed';
+  referenceCode: string | null;
+  note: string | null;
+  transactedAt: string;
+  actorName: string | null;
 }
 
 export interface AuditLogRow {
@@ -168,6 +242,7 @@ export interface StaffOverviewData {
   schedules: ScheduleOverviewRow[];
   invoices: TuitionInvoiceRow[];
   refundRequests: RefundRequestRow[];
+  tuitionPayments?: TuitionPaymentRow[];
 }
 
 export interface TeacherStudentRow {
@@ -188,6 +263,8 @@ export interface AttendanceRecordRow {
   classId?: number;
   classCode?: string;
   scheduleId?: number | null;
+  scheduleTitle?: string | null;
+  timeSlot?: string | null;
   studentId?: number;
   studentCode?: string;
   fullName?: string;

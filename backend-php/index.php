@@ -1,10 +1,14 @@
 <?php
 declare(strict_types=1);
 
+date_default_timezone_set('Asia/Ho_Chi_Minh');
+
 require_once __DIR__ . '/config/database.php';
 require_once __DIR__ . '/middleware/cors.php';
 require_once __DIR__ . '/middleware/auth.php';
+require_once __DIR__ . '/middleware/schedule_helpers.php';
 require_once __DIR__ . '/middleware/audit.php';
+require_once __DIR__ . '/middleware/rate_limit.php';
 require_once __DIR__ . '/routes/auth.php';
 require_once __DIR__ . '/routes/admin.php';
 require_once __DIR__ . '/routes/staff.php';
@@ -15,7 +19,7 @@ apply_cors();
 
 $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
 $requestUri = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
-$scriptDir = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '')), '/');
+$scriptDir = PHP_SAPI === 'cli-server' ? '' : rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '')), '/');
 
 $path = $requestUri;
 if ($scriptDir !== '' && $scriptDir !== '/' && str_starts_with($path, $scriptDir)) {

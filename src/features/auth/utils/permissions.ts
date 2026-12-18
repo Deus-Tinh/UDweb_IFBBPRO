@@ -22,6 +22,14 @@ export const ROLE_SHORT_LABELS: Record<UserRole, string> = {
   student: 'Học viên',
 };
 
+/** Nguồn chân lý duy nhất cho phân quyền truy cập từng route Workspace */
+export const WORKSPACE_ROUTE_ROLES = {
+  admin: ['admin'],
+  staff: ['staff', 'admin'],
+  teacher: ['admin', 'staff', 'teacher'],
+  student: ['admin', 'student'],
+} as const satisfies Record<'admin' | 'staff' | 'teacher' | 'student', readonly UserRole[]>;
+
 /** Chi ton tai 1 tai khoan Admin duy nhat: chi cho phep phan quyen cac vai tro ben duoi */
 export const ASSIGNABLE_ROLES: readonly Exclude<UserRole, 'admin'>[] = [
   'staff',

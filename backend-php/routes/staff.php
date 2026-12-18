@@ -34,33 +34,70 @@ function handle_staff_routes(PDO $pdo, string $method, string $path): bool
              ORDER BY c.id DESC'
         )->fetchAll();
 
-        $schedules = $pdo->query(
-            'SELECT s.id, s.schedule_code AS scheduleCode, s.class_id AS classId, c.class_code AS classCode,
-                    s.title, s.event_date AS eventDate, s.time_slot AS timeSlot, s.location, s.checkin_open AS checkinOpen
+        $schStmt = $pdo->query(
+            "SELECT s.id, s.schedule_code AS scheduleCode, s.class_id AS classId, c.class_code AS classCode,
+                    s.title, s.event_date AS eventDate, s.time_slot AS timeSlot,
+                    s.start_at AS startAt, s.end_at AS endAt, s.location,
+                    s.session_status AS sessionStatus, s.checkin_open AS checkinOpen, s.is_locked AS isLocked
              FROM schedules s
              JOIN classes c ON c.id = s.class_id
-             WHERE s.schedule_type = "class_session"
-             ORDER BY s.event_date ASC, s.id ASC'
-        )->fetchAll();
+             WHERE s.schedule_type = 'class_session'
+             ORDER BY COALESCE(s.start_at, CONCAT(s.event_date, ' 00:00:00')) ASC, s.id ASC"
+        );
+        $schedules = array_map(static fn($row) => enrich_schedule_row($row), $schStmt->fetchAll());
 
-        $invoices = $pdo->query(
-            'SELECT ti.id, ti.invoice_code AS invoiceCode, ti.enrollment_id AS enrollmentId,
+        $rawInvoices = $pdo->query(
+            "SELECT ti.id, ti.invoice_code AS invoiceCode, ti.enrollment_id AS enrollmentId,
                     st.student_code AS studentCode, st.full_name AS studentName, c.class_code AS classCode,
-                    ti.amount_due AS amountDue, ti.amount_paid AS amountPaid, ti.payment_status AS paymentStatus,
-                    ti.due_date AS dueDate, ti.paid_at AS paidAt
+                    ti.amount_due AS amountDue, ti.amount_paid AS amountPaid,
+                    GREATEST(
+                        ti.amount_refunded,
+                        COALESCE((SELECT SUM(r2.amount) FROM refund_requests r2 WHERE r2.invoice_id = ti.id AND r2.status = 'approved'), 0)
+                    ) AS amountRefunded,
+                    ti.payment_status AS paymentStatus, ti.due_date AS dueDate, ti.paid_at AS paidAt
              FROM tuition_invoices ti
              JOIN enrollments e ON e.id = ti.enrollment_id
              JOIN students st ON st.id = e.student_id
              JOIN classes c ON c.id = e.class_id
-             ORDER BY ti.id DESC'
+             ORDER BY ti.id DESC"
         )->fetchAll();
+
+        $invoices = array_map(static function (array $inv): array {
+            $due = (int) $inv['amountDue'];
+            $paid = (int) $inv['amountPaid'];
+            $refunded = (int) $inv['amountRefunded'];
+            $status = (string) $inv['paymentStatus'];
+            $netPaid = max(0, $paid - $refunded);
+            $isClosed = in_array($status, ['paid', 'partially_refunded', 'refunded'], true);
+            $inv['amountRefunded'] = $refunded;
+            $inv['netPaid'] = $netPaid;
+            $inv['remainingBalance'] = $isClosed ? 0 : max(0, $due - $paid);
+            $inv['refundableBalance'] = $status === 'refunded' ? 0 : $netPaid;
+            return $inv;
+        }, $rawInvoices);
 
         $refunds = $pdo->query(
             'SELECT r.id, r.invoice_id AS invoiceId, ti.invoice_code AS invoiceCode,
-                    r.amount, r.reason, r.status, r.created_at AS createdAt
+                    r.amount, r.reason, r.refund_category AS refundCategory, r.status,
+                    r.created_at AS createdAt, r.decided_at AS decidedAt, r.disbursed_at AS disbursedAt,
+                    tp.disbursement_status AS disbursementStatus, tp.reference_code AS payoutReferenceCode
              FROM refund_requests r
              JOIN tuition_invoices ti ON ti.id = r.invoice_id
+             LEFT JOIN tuition_payments tp ON tp.refund_request_id = r.id
              ORDER BY r.id DESC'
+        )->fetchAll();
+
+        $tuitionPayments = $pdo->query(
+            'SELECT tp.id, tp.invoice_id AS invoiceId, ti.invoice_code AS invoiceCode,
+                    tp.refund_request_id AS refundRequestId, tp.entry_type AS entryType,
+                    tp.amount, tp.payment_method AS paymentMethod, tp.disbursement_status AS disbursementStatus,
+                    tp.reference_code AS referenceCode, tp.note, tp.transacted_at AS transactedAt,
+                    u.full_name AS actorName
+             FROM tuition_payments tp
+             JOIN tuition_invoices ti ON ti.id = tp.invoice_id
+             LEFT JOIN users u ON u.id = tp.actor_user_id
+             ORDER BY tp.id DESC
+             LIMIT 50'
         )->fetchAll();
 
         send_success([
@@ -71,6 +108,7 @@ function handle_staff_routes(PDO $pdo, string $method, string $path): bool
             'schedules' => $schedules,
             'invoices' => $invoices,
             'refundRequests' => $refunds,
+            'tuitionPayments' => $tuitionPayments,
         ]);
     }
 
@@ -146,12 +184,21 @@ function handle_staff_routes(PDO $pdo, string $method, string $path): bool
             send_error('VALIDATION_ERROR', 'Ngày học phải theo định dạng YYYY-MM-DD.', 400);
         }
 
+        $bounds = parse_time_slot_bounds($eventDate, $timeSlot);
+        if ($bounds === null) {
+            send_error(
+                'VALIDATION_ERROR',
+                'Ca học phải đúng định dạng HH:MM - HH:MM (giờ kết thúc sau giờ bắt đầu).',
+                400
+            );
+        }
+
         $code = 'SCH-' . strtoupper(substr(bin2hex(random_bytes(3)), 0, 5));
         $stmt = $pdo->prepare(
-            'INSERT INTO schedules (class_id, schedule_type, schedule_code, title, event_date, time_slot, location, registration_status, checkin_open, summary)
-             VALUES (?, "class_session", ?, ?, ?, ?, ?, "open", 0, "Buổi học do phòng Giáo vụ xếp lịch.")'
+            'INSERT INTO schedules (class_id, schedule_type, schedule_code, title, event_date, time_slot, start_at, end_at, location, registration_status, session_status, checkin_open, is_locked, summary)
+             VALUES (?, "class_session", ?, ?, ?, ?, ?, ?, ?, "open", "scheduled", 0, 0, "Buổi học do phòng Giáo vụ xếp lịch.")'
         );
-        $stmt->execute([$classId, $code, $title, $eventDate, $timeSlot, $location]);
+        $stmt->execute([$classId, $code, $title, $eventDate, $bounds['normalizedSlot'], $bounds['startAt'], $bounds['endAt'], $location]);
         $newId = (int) $pdo->lastInsertId();
 
         record_audit_log($pdo, $user, 'CREATE_SCHEDULE', 'schedules', $newId, sprintf('Xếp lịch lớp #%d: %s (%s)', $classId, $title, $eventDate));
@@ -172,10 +219,16 @@ function handle_staff_routes(PDO $pdo, string $method, string $path): bool
         }
         $addAmount = (int) $parsedAmount;
 
+        $paymentMethod = trim((string) ($body['paymentMethod'] ?? 'bank_transfer'));
+        if (!in_array($paymentMethod, ['cash', 'bank_transfer', 'card', 'other'], true)) {
+            send_error('VALIDATION_ERROR', 'Phương thức thanh toán không hợp lệ.', 400);
+        }
+        $paymentNote = trim((string) ($body['note'] ?? ''));
+
         $pdo->beginTransaction();
         try {
             $stmt = $pdo->prepare(
-                'SELECT id, invoice_code, amount_due, amount_paid, payment_status FROM tuition_invoices WHERE id = ? FOR UPDATE'
+                'SELECT id, invoice_code, amount_due, amount_paid, amount_refunded, payment_status FROM tuition_invoices WHERE id = ? FOR UPDATE'
             );
             $stmt->execute([$invoiceId]);
             $inv = $stmt->fetch();
@@ -185,9 +238,9 @@ function handle_staff_routes(PDO $pdo, string $method, string $path): bool
                 send_error('NOT_FOUND', 'Không tìm thấy phiếu thu học phí.', 404);
             }
 
-            if (in_array($inv['payment_status'], ['paid', 'refunded'], true)) {
+            if (in_array($inv['payment_status'], ['paid', 'partially_refunded', 'refunded'], true)) {
                 $pdo->rollBack();
-                send_error('INVOICE_CLOSED', 'Phiếu thu này đã hoàn tất hoặc đã hoàn tiền, không thể thu thêm.', 400);
+                send_error('INVOICE_CLOSED', 'Phiếu thu này đã hoàn tất hoặc đã phát sinh hoàn tiền, không thể thu thêm.', 400);
             }
 
             $remaining = (int) $inv['amount_due'] - (int) $inv['amount_paid'];
@@ -213,6 +266,39 @@ function handle_staff_routes(PDO $pdo, string $method, string $path): bool
                 'UPDATE tuition_invoices SET amount_paid = ?, payment_status = ?, paid_at = NOW() WHERE id = ?'
             );
             $upd->execute([$newPaid, $newStatus, $invoiceId]);
+
+            $refCode = 'PAY-' . strtoupper(bin2hex(random_bytes(4)));
+            $payIns = $pdo->prepare(
+                "INSERT INTO tuition_payments
+                 (invoice_id, refund_request_id, entry_type, amount, payment_method, disbursement_status, actor_user_id, reference_code, note, transacted_at)
+                 VALUES (?, NULL, 'payment', ?, ?, 'recorded', ?, ?, ?, NOW())"
+            );
+            $payIns->execute([
+                $invoiceId,
+                $addAmount,
+                $paymentMethod,
+                $user['id'],
+                $refCode,
+                $paymentNote !== '' ? $paymentNote : 'Thu học phí trực tiếp',
+            ]);
+            $paymentId = (int) $pdo->lastInsertId();
+
+            record_audit_log_strict(
+                $pdo,
+                $user,
+                'COLLECT_TUITION',
+                'tuition_invoices',
+                $invoiceId,
+                sprintf(
+                    'Thu +%s đ cho phiếu %s (%s, còn nợ: %s đ, trạng thái: %s)',
+                    number_format($addAmount, 0, ',', '.'),
+                    $inv['invoice_code'],
+                    $refCode,
+                    number_format($newRemaining, 0, ',', '.'),
+                    $newStatus
+                )
+            );
+
             $pdo->commit();
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) {
@@ -222,24 +308,11 @@ function handle_staff_routes(PDO $pdo, string $method, string $path): bool
             send_error('SERVER_ERROR', 'Không thể ghi nhận thu học phí.', 500);
         }
 
-        record_audit_log(
-            $pdo,
-            $user,
-            'COLLECT_TUITION',
-            'tuition_invoices',
-            $invoiceId,
-            sprintf(
-                'Thu +%s đ cho phiếu %s (còn nợ: %s đ, trạng thái: %s)',
-                number_format($addAmount, 0, ',', '.'),
-                $inv['invoice_code'],
-                number_format($newRemaining, 0, ',', '.'),
-                $newStatus
-            )
-        );
-
         send_success(
             [
                 'id' => $invoiceId,
+                'paymentId' => $paymentId,
+                'referenceCode' => $refCode,
                 'collectedAmount' => $addAmount,
                 'amountPaid' => $newPaid,
                 'remainingBalance' => $newRemaining,
@@ -255,8 +328,17 @@ function handle_staff_routes(PDO $pdo, string $method, string $path): bool
 
         $body = read_json_body();
         $invoiceId = (int) ($body['invoiceId'] ?? 0);
-        $amount = (int) ($body['amount'] ?? 0);
+        $rawAmount = $body['amount'] ?? null;
+        $parsedAmount = is_int($rawAmount)
+            ? $rawAmount
+            : ((is_string($rawAmount) || is_float($rawAmount)) ? filter_var($rawAmount, FILTER_VALIDATE_INT) : false);
+        $amount = $parsedAmount !== false ? (int) $parsedAmount : 0;
         $reason = trim((string) ($body['reason'] ?? ''));
+        $refundCategory = trim((string) ($body['refundCategory'] ?? 'other'));
+
+        if (!in_array($refundCategory, ['overpayment', 'withdrawal', 'course_transfer', 'reserve', 'other'], true)) {
+            send_error('VALIDATION_ERROR', 'Phân loại hoàn tiền không hợp lệ.', 400);
+        }
 
         if ($invoiceId <= 0 || $amount <= 0 || $reason === '') {
             send_error('VALIDATION_ERROR', 'Vui lòng chọn phiếu thu, số tiền và lý do đề nghị hoàn tiền.', 400);
@@ -264,8 +346,10 @@ function handle_staff_routes(PDO $pdo, string $method, string $path): bool
 
         $pdo->beginTransaction();
         try {
+            // Thu tu khoa don dieu: tuition_invoices -> refund_requests
             $invStmt = $pdo->prepare(
-                'SELECT id, invoice_code, amount_paid, payment_status FROM tuition_invoices WHERE id = ? FOR UPDATE'
+                'SELECT id, invoice_code, amount_due, amount_paid, amount_refunded, payment_status
+                 FROM tuition_invoices WHERE id = ? FOR UPDATE'
             );
             $invStmt->execute([$invoiceId]);
             $inv = $invStmt->fetch();
@@ -275,16 +359,28 @@ function handle_staff_routes(PDO $pdo, string $method, string $path): bool
                 send_error('NOT_FOUND', 'Không tìm thấy phiếu thu học phí.', 404);
             }
 
-            if ($inv['payment_status'] === 'refunded') {
+            $approvedStmt = $pdo->prepare(
+                "SELECT COALESCE(SUM(amount), 0) FROM refund_requests WHERE invoice_id = ? AND status = 'approved' FOR UPDATE"
+            );
+            $approvedStmt->execute([$invoiceId]);
+            $approvedSum = (int) $approvedStmt->fetchColumn();
+            $effectiveRefunded = max((int) $inv['amount_refunded'], $approvedSum);
+            $refundableBalance = max(0, (int) $inv['amount_paid'] - $effectiveRefunded);
+
+            if ($inv['payment_status'] === 'refunded' || $refundableBalance <= 0) {
                 $pdo->rollBack();
-                send_error('ALREADY_REFUNDED', 'Phiếu thu này đã được hoàn tiền trước đó.', 400);
+                send_error('ALREADY_REFUNDED', 'Phiếu thu này đã hoàn đủ số tiền đã thu trước đó.', 400);
             }
 
-            if ((int) $inv['amount_paid'] <= 0 || $amount > (int) $inv['amount_paid']) {
+            if ($amount > $refundableBalance) {
                 $pdo->rollBack();
                 send_error(
                     'INVALID_REFUND_AMOUNT',
-                    'Số tiền đề nghị hoàn không được vượt quá số tiền học viên đã đóng.',
+                    sprintf(
+                        'Số tiền đề nghị hoàn (%s đ) vượt quá số dư thực thu còn có thể hoàn (%s đ).',
+                        number_format($amount, 0, ',', '.'),
+                        number_format($refundableBalance, 0, ',', '.')
+                    ),
                     400
                 );
             }
@@ -303,11 +399,27 @@ function handle_staff_routes(PDO $pdo, string $method, string $path): bool
             }
 
             $stmt = $pdo->prepare(
-                'INSERT INTO refund_requests (invoice_id, requested_by_user_id, amount, reason, status)
-                 VALUES (?, ?, ?, ?, "pending")'
+                'INSERT INTO refund_requests (invoice_id, requested_by_user_id, amount, reason, refund_category, status)
+                 VALUES (?, ?, ?, ?, ?, "pending")'
             );
-            $stmt->execute([$invoiceId, $user['id'], $amount, $reason]);
+            $stmt->execute([$invoiceId, $user['id'], $amount, $reason, $refundCategory]);
             $newId = (int) $pdo->lastInsertId();
+
+            record_audit_log_strict(
+                $pdo,
+                $user,
+                'CREATE_REFUND_REQUEST',
+                'refund_requests',
+                $newId,
+                sprintf(
+                    'Lập đề nghị hoàn %s đ cho phiếu %s [%s] (khả hoàn còn lại: %s đ)',
+                    number_format($amount, 0, ',', '.'),
+                    $inv['invoice_code'],
+                    $refundCategory,
+                    number_format($refundableBalance, 0, ',', '.')
+                )
+            );
+
             $pdo->commit();
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) {
@@ -317,17 +429,8 @@ function handle_staff_routes(PDO $pdo, string $method, string $path): bool
             send_error('SERVER_ERROR', 'Không thể lập đề nghị hoàn tiền.', 500);
         }
 
-        record_audit_log(
-            $pdo,
-            $user,
-            'CREATE_REFUND_REQUEST',
-            'refund_requests',
-            $newId,
-            sprintf('Lập đề nghị hoàn %s đ cho phiếu %s', number_format($amount, 0, ',', '.'), $inv['invoice_code'])
-        );
-
         send_success(
-            ['id' => $newId, 'status' => 'pending'],
+            ['id' => $newId, 'status' => 'pending', 'refundableBalance' => $refundableBalance],
             'Đã lập đề nghị hoàn tiền và gửi Admin phê duyệt.',
             201
         );

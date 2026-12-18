@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   ASSIGNABLE_ROLES,
   decideRefundRequest,
+  disburseRefundRequest,
   fetchAdminOverview,
   ROLE_SHORT_LABELS,
   updateUserRole,
@@ -25,6 +26,9 @@ export function AdminWorkspacePage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [decidingRefundId, setDecidingRefundId] = useState<number | null>(null);
+  const [roleDrafts, setRoleDrafts] = useState<
+    Record<number, { role: AssignableRole; profileId: string }>
+  >({});
 
   const loadOverview = useCallback(async () => {
     setError(null);
@@ -60,11 +64,20 @@ export function AdminWorkspacePage() {
     };
   }, []);
 
-  const handleRoleChange = async (userId: number, role: AssignableRole) => {
+  const handleRoleChange = async (
+    userId: number,
+    role: AssignableRole,
+    options?: { teacherProfileId?: number; studentProfileId?: number; isActive?: boolean },
+  ) => {
     setNotice(null);
     setError(null);
     try {
-      await updateUserRole(userId, role);
+      await updateUserRole(userId, role, options);
+      setRoleDrafts((prev) => {
+        const next = { ...prev };
+        delete next[userId];
+        return next;
+      });
       setNotice(`Đã cập nhật vai trò tài khoản #${userId} sang ${ROLE_SHORT_LABELS[role]}.`);
       await loadOverview();
     } catch (err) {
@@ -83,6 +96,22 @@ export function AdminWorkspacePage() {
       await loadOverview();
     } catch (err) {
       setError(err instanceof HttpClientError ? err.message : 'Xử lý phê duyệt thất bại.');
+    } finally {
+      setDecidingRefundId(null);
+    }
+  };
+
+  const handleDisburseRefund = async (refundId: number) => {
+    if (decidingRefundId !== null) return;
+    setNotice(null);
+    setError(null);
+    setDecidingRefundId(refundId);
+    try {
+      const msg = await disburseRefundRequest(refundId);
+      setNotice(msg);
+      await loadOverview();
+    } catch (err) {
+      setError(err instanceof HttpClientError ? err.message : 'Xác nhận chi tiền thất bại.');
     } finally {
       setDecidingRefundId(null);
     }
@@ -212,45 +241,147 @@ export function AdminWorkspacePage() {
                       <th>ID</th>
                       <th>Họ tên</th>
                       <th>Email</th>
-                      <th>Vai trò hiện tại</th>
-                      <th>Đổi phân quyền</th>
+                      <th>Vai trò &amp; Hồ sơ gắn kết</th>
+                      <th>Đổi phân quyền &amp; Đồng bộ hồ sơ</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {data.users.map((u) => (
-                      <tr key={u.id}>
-                        <td>#{u.id}</td>
-                        <td>{u.fullName}</td>
-                        <td>
-                          <code>{u.email}</code>
-                        </td>
-                        <td>
-                          <span className={`rbac-role-chip rbac-role-chip--${u.role}`}>
-                            {ROLE_SHORT_LABELS[u.role]}
-                          </span>
-                        </td>
-                        <td>
-                          {u.role === 'admin' ? (
-                            <span className="rbac-locked-badge">Admin duy nhất (Đã khóa)</span>
-                          ) : (
-                            <select
-                              aria-label={`Chọn vai trò cho ${u.email}`}
-                              value={u.role}
-                              onChange={(e) =>
-                                void handleRoleChange(u.id, e.target.value as AssignableRole)
-                              }
-                              className="rbac-select-inline"
-                            >
-                              {ASSIGNABLE_ROLES.map((r) => (
-                                <option key={r} value={r}>
-                                  {ROLE_SHORT_LABELS[r]}
-                                </option>
-                              ))}
-                            </select>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
+                    {data.users.map((u) => {
+                      const draft = roleDrafts[u.id];
+                      const targetRole = draft?.role ?? (u.role === 'admin' ? 'staff' : u.role);
+                      const needsTeacherLink = targetRole === 'teacher' && !u.teacherId;
+                      const needsStudentLink = targetRole === 'student' && !u.studentId;
+                      const unlinkedTeachers = data.teachers.filter((t) => !t.userId);
+                      const unlinkedStudents = data.students.filter((s) => !s.userId);
+                      const needsProfilePicker = needsTeacherLink || needsStudentLink;
+                      const isCurrentlyActive = Boolean(u.isActive);
+
+                      return (
+                        <tr key={u.id}>
+                          <td>#{u.id}</td>
+                          <td>
+                            <div>{u.fullName}</div>
+                            {!isCurrentlyActive && u.accountStatus !== 'pending_verification' && (
+                              <span className="rbac-muted">Đang tạm khóa</span>
+                            )}
+                          </td>
+                          <td>
+                            <code>{u.email}</code>
+                          </td>
+                          <td>
+                            <div>
+                              <span className={`rbac-role-chip rbac-role-chip--${u.role}`}>
+                                {ROLE_SHORT_LABELS[u.role]}
+                              </span>
+                            </div>
+                            <div className="rbac-muted" style={{ marginTop: '0.25rem' }}>
+                              {u.teacherCode && `GV: ${u.teacherCode}`}
+                              {u.teacherCode && u.studentCode && ' • '}
+                              {u.studentCode && `HV: ${u.studentCode}`}
+                              {!u.teacherCode && !u.studentCode && 'Chưa gắn hồ sơ GV/HV'}
+                            </div>
+                          </td>
+                          <td>
+                            {u.role === 'admin' ? (
+                              <span className="rbac-locked-badge">Admin duy nhất (Đã khóa)</span>
+                            ) : u.accountStatus === 'pending_verification' ? (
+                              <span className="rbac-locked-badge">Chờ Giáo vụ xác minh hồ sơ</span>
+                            ) : (
+                              <div className="rbac-stack" style={{ gap: '0.4rem' }}>
+                                <div className="rbac-row-actions">
+                                  <select
+                                    aria-label={`Chọn vai trò cho ${u.email}`}
+                                    value={targetRole}
+                                    onChange={(e) => {
+                                      const nextRole = e.target.value as AssignableRole;
+                                      const requiresPick =
+                                        (nextRole === 'teacher' && !u.teacherId) ||
+                                        (nextRole === 'student' && !u.studentId);
+                                      if (requiresPick) {
+                                        setRoleDrafts((prev) => ({
+                                          ...prev,
+                                          [u.id]: { role: nextRole, profileId: '' },
+                                        }));
+                                        return;
+                                      }
+                                      void handleRoleChange(u.id, nextRole);
+                                    }}
+                                    className="rbac-select-inline"
+                                  >
+                                    {ASSIGNABLE_ROLES.map((r) => (
+                                      <option key={r} value={r}>
+                                        {ROLE_SHORT_LABELS[r]}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <button
+                                    type="button"
+                                    className="rbac-btn rbac-btn--outline rbac-btn--sm"
+                                    onClick={() =>
+                                      void handleRoleChange(
+                                        u.id,
+                                        (u.role === 'admin' ? 'staff' : u.role) as AssignableRole,
+                                        { isActive: !isCurrentlyActive },
+                                      )
+                                    }
+                                  >
+                                    {isCurrentlyActive ? 'Tạm khóa' : 'Kích hoạt'}
+                                  </button>
+                                </div>
+
+                                {needsProfilePicker && (
+                                  <div className="rbac-row-actions">
+                                    <select
+                                      aria-label={`Chọn hồ sơ gắn kết cho ${u.email}`}
+                                      className="rbac-select-inline"
+                                      value={draft?.profileId ?? ''}
+                                      onChange={(e) =>
+                                        setRoleDrafts((prev) => ({
+                                          ...prev,
+                                          [u.id]: { role: targetRole, profileId: e.target.value },
+                                        }))
+                                      }
+                                    >
+                                      <option value="">
+                                        {needsTeacherLink
+                                          ? '-- Chọn hồ sơ GV chưa gắn --'
+                                          : '-- Chọn hồ sơ HV chưa gắn --'}
+                                      </option>
+                                      {(needsTeacherLink ? unlinkedTeachers : unlinkedStudents).map(
+                                        (p) => (
+                                          <option key={p.id} value={p.id}>
+                                            {'teacherCode' in p ? p.teacherCode : p.studentCode} —{' '}
+                                            {p.fullName}
+                                          </option>
+                                        ),
+                                      )}
+                                    </select>
+                                    <button
+                                      type="button"
+                                      className="rbac-btn rbac-btn--primary rbac-btn--sm"
+                                      disabled={!draft?.profileId}
+                                      onClick={() => {
+                                        const pickedId = Number(draft?.profileId ?? 0);
+                                        if (!pickedId) return;
+                                        void handleRoleChange(
+                                          u.id,
+                                          targetRole,
+                                          needsTeacherLink
+                                            ? { teacherProfileId: pickedId }
+                                            : { studentProfileId: pickedId },
+                                        );
+                                      }}
+                                    >
+                                      Xác nhận
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -269,8 +400,8 @@ export function AdminWorkspacePage() {
                       <th>Số tiền</th>
                       <th>Người lập (Giáo vụ)</th>
                       <th>Lý do</th>
-                      <th>Trạng thái</th>
-                      <th>Phê duyệt (chỉ Admin)</th>
+                      <th>Trạng thái duyệt</th>
+                      <th>Chi tiền &amp; Phê duyệt (chỉ Admin)</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -316,8 +447,28 @@ export function AdminWorkspacePage() {
                                 </button>
                               </div>
                             )
+                          ) : rf.status === 'approved' ? (
+                            rf.disbursedAt ? (
+                              <span className="rbac-muted">
+                                Đã chi ({rf.payoutReferenceCode ?? rf.approvedByName ?? 'Admin'})
+                              </span>
+                            ) : (
+                              <div className="rbac-row-actions">
+                                <span className="rbac-muted">Chờ chi tiền</span>
+                                <button
+                                  type="button"
+                                  className="rbac-btn rbac-btn--primary rbac-btn--sm"
+                                  disabled={decidingRefundId !== null}
+                                  onClick={() => void handleDisburseRefund(rf.id)}
+                                >
+                                  {decidingRefundId === rf.id
+                                    ? 'Đang xử lý...'
+                                    : 'Xác nhận đã chi tiền'}
+                                </button>
+                              </div>
+                            )
                           ) : (
-                            <span className="rbac-muted">{rf.approvedByName ?? 'Đã xử lý'}</span>
+                            <span className="rbac-muted">{rf.approvedByName ?? 'Đã từ chối'}</span>
                           )}
                         </td>
                       </tr>
@@ -386,7 +537,7 @@ export function AdminWorkspacePage() {
                           <td>{sch.title}</td>
                           <td>{sch.eventDate}</td>
                           <td>{sch.timeSlot}</td>
-                          <td>{sch.checkinOpen ? 'Đang mở' : 'Đóng'}</td>
+                          <td>{sch.effectiveCheckinOpen ? 'Đang mở' : 'Đóng'}</td>
                         </tr>
                       ))}
                     </tbody>

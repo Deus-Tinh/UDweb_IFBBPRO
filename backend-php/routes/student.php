@@ -28,6 +28,9 @@ function handle_student_routes(PDO $pdo, string $method, string $path): bool
     }
 
     if ($method === 'GET' && $path === '/student/dashboard') {
+        if (!$isAdmin && $studentId === null) {
+            send_error('PROFILE_NOT_LINKED', 'Tài khoản học viên chưa liên kết hồ sơ học viên hợp lệ.', 403);
+        }
         if ($studentId === null) {
             send_success([
                 'activeStudentId' => null,
@@ -53,24 +56,28 @@ function handle_student_routes(PDO $pdo, string $method, string $path): bool
         $classesStmt->execute([$studentId]);
 
         $schedulesStmt = $pdo->prepare(
-            'SELECT s.id, s.schedule_code AS scheduleCode, s.class_id AS classId, c.class_code AS classCode,
-                    s.title, s.event_date AS eventDate, s.time_slot AS timeSlot, s.location,
-                    s.checkin_open AS checkinOpen,
+            "SELECT s.id, s.schedule_code AS scheduleCode, s.class_id AS classId, c.class_code AS classCode,
+                    s.title, s.event_date AS eventDate, s.time_slot AS timeSlot,
+                    s.start_at AS startAt, s.end_at AS endAt, s.location,
+                    s.session_status AS sessionStatus, s.checkin_open AS checkinOpen, s.is_locked AS isLocked,
                     a.status AS myAttendanceStatus, a.marked_by_role AS myMarkedByRole, a.checked_in_at AS myCheckedInAt
              FROM schedules s
              JOIN classes c ON c.id = s.class_id
-             JOIN enrollments e ON e.class_id = c.id AND e.student_id = ? AND e.status IN ("confirmed","pending")
-             LEFT JOIN attendance a ON a.class_id = c.id AND a.student_id = ? AND a.session_date = s.event_date
-             WHERE s.schedule_type = "class_session"
-             ORDER BY s.event_date ASC, s.id ASC'
+             JOIN enrollments e ON e.class_id = c.id AND e.student_id = ? AND e.status IN ('confirmed', 'pending')
+             LEFT JOIN attendance a ON a.schedule_id = s.id AND a.student_id = ?
+             WHERE s.schedule_type = 'class_session'
+             ORDER BY COALESCE(s.start_at, CONCAT(s.event_date, ' 00:00:00')) ASC, s.id ASC"
         );
         $schedulesStmt->execute([$studentId, $studentId]);
+        $schedules = array_map(static fn($row) => enrich_schedule_row($row), $schedulesStmt->fetchAll());
 
         $attendanceStmt = $pdo->prepare(
-            'SELECT a.id, a.class_id AS classId, c.class_code AS classCode, a.session_date AS sessionDate,
+            'SELECT a.id, a.class_id AS classId, c.class_code AS classCode, a.schedule_id AS scheduleId,
+                    s.title AS scheduleTitle, s.time_slot AS timeSlot, a.session_date AS sessionDate,
                     a.status, a.marked_by_role AS markedByRole, a.checked_in_at AS checkedInAt, a.note
              FROM attendance a
              JOIN classes c ON c.id = a.class_id
+             LEFT JOIN schedules s ON s.id = a.schedule_id
              WHERE a.student_id = ?
              ORDER BY a.session_date DESC, a.id DESC'
         );
@@ -90,40 +97,61 @@ function handle_student_routes(PDO $pdo, string $method, string $path): bool
         $gradesStmt->execute([$studentId]);
 
         $tuitionStmt = $pdo->prepare(
-            'SELECT ti.id, ti.invoice_code AS invoiceCode, c.class_code AS classCode, co.title AS courseTitle,
-                    ti.amount_due AS amountDue, ti.amount_paid AS amountPaid, ti.payment_status AS paymentStatus,
-                    ti.due_date AS dueDate, ti.paid_at AS paidAt
+            "SELECT ti.id, ti.invoice_code AS invoiceCode, c.class_code AS classCode, co.title AS courseTitle,
+                    ti.amount_due AS amountDue, ti.amount_paid AS amountPaid,
+                    GREATEST(
+                        ti.amount_refunded,
+                        COALESCE((SELECT SUM(r.amount) FROM refund_requests r WHERE r.invoice_id = ti.id AND r.status = 'approved'), 0)
+                    ) AS amountRefunded,
+                    ti.payment_status AS paymentStatus, ti.due_date AS dueDate, ti.paid_at AS paidAt
              FROM tuition_invoices ti
              JOIN enrollments e ON e.id = ti.enrollment_id
              JOIN classes c ON c.id = e.class_id
              JOIN courses co ON co.id = c.course_id
              WHERE e.student_id = ?
-             ORDER BY ti.id DESC'
+             ORDER BY ti.id DESC"
         );
         $tuitionStmt->execute([$studentId]);
+        $tuitionInvoices = array_map(static function (array $inv): array {
+            $due = (int) $inv['amountDue'];
+            $paid = (int) $inv['amountPaid'];
+            $refunded = (int) $inv['amountRefunded'];
+            $status = (string) $inv['paymentStatus'];
+            $isClosed = in_array($status, ['paid', 'partially_refunded', 'refunded'], true);
+            $inv['amountRefunded'] = $refunded;
+            $inv['netPaid'] = max(0, $paid - $refunded);
+            $inv['remainingBalance'] = $isClosed ? 0 : max(0, $due - $paid);
+            return $inv;
+        }, $tuitionStmt->fetchAll());
 
         send_success([
             'activeStudentId' => $studentId,
             'availableStudents' => $availableStudents,
             'classes' => $classesStmt->fetchAll(),
-            'schedules' => $schedulesStmt->fetchAll(),
+            'schedules' => $schedules,
             'attendance' => $attendanceStmt->fetchAll(),
             'grades' => $gradesStmt->fetchAll(),
-            'tuitionInvoices' => $tuitionStmt->fetchAll(),
+            'tuitionInvoices' => $tuitionInvoices,
         ]);
     }
 
     if ($method === 'POST' && $path === '/student/attendance/check-in') {
+        if (!$isAdmin && $studentId === null) {
+            send_error('PROFILE_NOT_LINKED', 'Tài khoản học viên chưa liên kết hồ sơ học viên hợp lệ.', 403);
+        }
+
         $body = read_json_body();
         $scheduleId = (int) ($body['scheduleId'] ?? 0);
         $targetStudentId = $isAdmin ? (int) ($body['studentId'] ?? 0) : (int) $studentId;
+        $overrideReason = trim((string) ($body['overrideReason'] ?? ''));
 
         if ($scheduleId <= 0 || $targetStudentId <= 0) {
             send_error('VALIDATION_ERROR', 'Thiếu mã buổi học hoặc mã học viên cần điểm danh.', 400);
         }
 
         $stmt = $pdo->prepare(
-            'SELECT id, class_id, title, event_date, checkin_open FROM schedules WHERE id = ? AND schedule_type = "class_session" LIMIT 1'
+            'SELECT id, class_id, schedule_type, title, event_date, time_slot, start_at, end_at, session_status, is_locked, checkin_open
+             FROM schedules WHERE id = ? AND schedule_type = "class_session" LIMIT 1'
         );
         $stmt->execute([$scheduleId]);
         $schedule = $stmt->fetch();
@@ -135,16 +163,23 @@ function handle_student_routes(PDO $pdo, string $method, string $path): bool
         $classId = (int) $schedule['class_id'];
         assert_student_enrolled_class($pdo, $targetStudentId, $classId);
 
-        if (!$isAdmin && !(bool) $schedule['checkin_open']) {
-            send_error('CHECKIN_CLOSED', 'Buổi học này hiện chưa mở hoặc đã đóng cổng tự điểm danh.', 400);
+        $eval = evaluate_schedule_checkin_state($schedule);
+        if (in_array($eval['sessionStatus'], ['cancelled', 'rescheduled'], true)) {
+            send_error('SESSION_NOT_ACTIVE', format_checkin_closed_message($eval['checkinClosedReason']), 400);
         }
 
-        // Chan hoc vien tu ghi de trang thai diem danh da ton tai (do GV/Admin cham truoc do)
+        $needsOverride = !$eval['effectiveCheckinOpen'];
         if (!$isAdmin) {
+            if ($needsOverride) {
+                $reasonCode = $eval['checkinClosedReason'] ?? 'CHECKIN_CLOSED';
+                send_error($reasonCode, format_checkin_closed_message($reasonCode), 400);
+            }
+
+            // Chan hoc vien tu ghi de trang thai diem danh da ton tai (do GV/Admin cham truoc do)
             $existingStmt = $pdo->prepare(
-                'SELECT id, status, marked_by_role FROM attendance WHERE class_id = ? AND student_id = ? AND session_date = ? LIMIT 1'
+                'SELECT id, status, marked_by_role FROM attendance WHERE schedule_id = ? AND student_id = ? LIMIT 1'
             );
-            $existingStmt->execute([$classId, $targetStudentId, $schedule['event_date']]);
+            $existingStmt->execute([$scheduleId, $targetStudentId]);
             $existingAtt = $existingStmt->fetch();
             if ($existingAtt) {
                 send_error(
@@ -153,27 +188,48 @@ function handle_student_routes(PDO $pdo, string $method, string $path): bool
                     409
                 );
             }
+        } elseif ($needsOverride && $overrideReason === '') {
+            send_error(
+                'OVERRIDE_REASON_REQUIRED',
+                'Admin check-in hộ ngoài khung giờ mở cổng bắt buộc nhập lý do.',
+                400
+            );
         }
 
         $markedByRole = $isAdmin ? 'admin' : 'student';
-        $note = $isAdmin ? 'Admin điểm danh hộ học viên' : 'Học viên tự điểm danh trực tuyến';
+        $note = $isAdmin
+            ? ($needsOverride ? 'Admin check-in ngoại lệ: ' . $overrideReason : 'Admin điểm danh hộ học viên')
+            : 'Học viên tự điểm danh trực tuyến';
 
-        $ins = $pdo->prepare(
-            'INSERT INTO attendance (class_id, schedule_id, student_id, session_date, status, marked_by_role, checked_in_at, note)
-             VALUES (?, ?, ?, ?, "present", ?, NOW(), ?)
-             ON DUPLICATE KEY UPDATE schedule_id = VALUES(schedule_id), status = "present",
-                                     marked_by_role = VALUES(marked_by_role), checked_in_at = NOW(), note = VALUES(note)'
-        );
-        $ins->execute([$classId, $scheduleId, $targetStudentId, $schedule['event_date'], $markedByRole, $note]);
+        $pdo->beginTransaction();
+        try {
+            $ins = $pdo->prepare(
+                'INSERT INTO attendance (class_id, schedule_id, student_id, session_date, status, marked_by_role, checked_in_at, note)
+                 VALUES (?, ?, ?, ?, "present", ?, NOW(), ?)
+                 ON DUPLICATE KEY UPDATE class_id = VALUES(class_id), session_date = VALUES(session_date), status = "present",
+                                         marked_by_role = VALUES(marked_by_role), checked_in_at = NOW(), note = VALUES(note)'
+            );
+            $ins->execute([$classId, $scheduleId, $targetStudentId, $schedule['event_date'], $markedByRole, $note]);
 
-        record_audit_log(
-            $pdo,
-            $user,
-            $isAdmin ? 'ADMIN_STUDENT_CHECKIN' : 'STUDENT_SELF_CHECKIN',
-            'attendance',
-            $targetStudentId,
-            sprintf('%s cho HV #%d buổi "%s"', $isAdmin ? 'Admin check-in hộ' : 'Tự check-in', $targetStudentId, $schedule['title'])
-        );
+            record_audit_log_strict(
+                $pdo,
+                $user,
+                $isAdmin && $needsOverride ? 'ADMIN_STUDENT_CHECKIN_OVERRIDE' : ($isAdmin ? 'ADMIN_STUDENT_CHECKIN' : 'STUDENT_SELF_CHECKIN'),
+                'attendance',
+                $targetStudentId,
+                $isAdmin && $needsOverride
+                    ? sprintf('Admin check-in hộ ngoại lệ HV #%d buổi "%s" (#%d). Lý do: %s', $targetStudentId, $schedule['title'], $scheduleId, $overrideReason)
+                    : sprintf('%s cho HV #%d buổi "%s" (#%d)', $isAdmin ? 'Admin check-in hộ' : 'Tự check-in', $targetStudentId, $schedule['title'], $scheduleId)
+            );
+
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            error_log('[IFBBPRO student_checkin] ' . $e->getMessage());
+            send_error('SERVER_ERROR', 'Không thể ghi nhận check-in điểm danh.', 500);
+        }
 
         send_success([
             'scheduleId' => $scheduleId,

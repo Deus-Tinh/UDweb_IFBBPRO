@@ -1,94 +1,116 @@
 # Quy ước giao tiếp Frontend & Backend (API Contract)
 
-Tài liệu thống nhất cấu trúc request/response và xử lý lỗi giữa Frontend (`src/shared/services/httpClient.ts` + `src/features/*/services/`) và Backend.
+Tài liệu chuẩn hóa các endpoint REST API giữa Frontend (`src/shared/services/httpClient.ts` + `src/features/*/services/`) và Backend PHP (`backend-php/`), đồng thời phân tách rạch ròi giữa **API đã triển khai** và **API dự kiến (chưa triển khai)**.
 
-## 1. Cấu hình Base URL & Kiến trúc kết nối XAMPP MySQL
+---
 
-- **Cơ sở dữ liệu:** MySQL / MariaDB trên XAMPP (`localhost:3306`, database `ifbbpro_center`, file lược đồ: `docs/database/schema.sql`).
-- **Luồng kết nối:** `React SPA (Vite)` → `src/shared/services/httpClient.ts` → `Backend REST API (PHP trên Apache/XAMPP hoặc Node/Express)` → `MySQL XAMPP`. Trình duyệt **không** kết nối trực tiếp vào MySQL.
-- **Biến môi trường:** `VITE_API_BASE_URL` (khai báo mẫu trong `.env.example`, ví dụ `http://localhost/ifbbpro-api` nếu dùng PHP/XAMPP hoặc `http://localhost:3000/api` nếu dùng Node/Express).
-- Mọi endpoint trong feature service dùng đường dẫn tương đối (ví dụ: `/courses`, `/schedules`, `/announcements`, `/consultations`), **không** hardcode domain.
+## 1. Cấu hình Base URL & Định dạng phản hồi chuẩn
 
-### Nhóm endpoint công khai dự kiến cho cổng thông tin tĩnh
+- **Database:** MariaDB 10.4+ / MySQL 8.0+ (InnoDB, `utf8mb4_unicode_ci`), múi giờ nghiệp vụ chuẩn `Asia/Ho_Chi_Minh` (`+07:00`).
+- **Base URL (XAMPP dev):** `VITE_API_BASE_URL` trong `.env` (mặc định `http://localhost/ifbbpro-api`). Mọi service phía Frontend dùng đường dẫn tương đối.
+- **Xác thực:** Header `Authorization: Bearer <jwt_hs256_token>`. Payload JWT gồm `sub`, `email`, `role`, `ver` (`session_version`), `iat`, `exp`. Token tự động bị vô hiệu hóa (`401 SESSION_INVALIDATED`) khi `users.role`, `is_active`, `account_status` hoặc `session_version` thay đổi.
 
-| Phương thức | Endpoint                    | Bảng MySQL tương ứng    | Mục đích                                             |
-| ----------- | --------------------------- | ----------------------- | ---------------------------------------------------- |
-| `GET`       | `/courses?featured=1`       | `courses`               | Lấy danh sách khóa học nổi bật                       |
-| `GET`       | `/schedules?type=exam`      | `schedules`             | Lấy lịch thi đánh giá năng lực / khai giảng gần nhất |
-| `GET`       | `/announcements?featured=1` | `announcements`         | Lấy danh sách thông báo học vụ nổi bật               |
-| `POST`      | `/consultations`            | `consultation_requests` | Gửi yêu cầu tư vấn lộ trình / để lại email liên hệ   |
-
-## 2. Định dạng phản hồi chuẩn (Response Envelope)
-
-Tương ứng với `src/shared/types/common.ts`:
-
-### Thành công (đối tượng đơn)
+### Response thành công
 
 ```json
 {
   "success": true,
   "data": {},
-  "message": "Optional message"
+  "message": "Thông báo tùy chọn"
 }
 ```
 
-### Thành công (danh sách phân trang)
+### Response lỗi chuẩn (HTTP 4xx / 5xx)
 
 ```json
 {
-  "success": true,
-  "data": {
-    "items": [],
-    "meta": {
-      "page": 1,
-      "pageSize": 20,
-      "totalItems": 0,
-      "totalPages": 0
-    }
-  }
-}
-```
-
-### Lỗi chuẩn (HTTP 4xx / 5xx)
-
-```json
-{
-  "code": "VALIDATION_ERROR",
-  "message": "Dữ liệu không hợp lệ",
+  "code": "ERROR_CODE",
+  "message": "Thông báo tiếng Việt dễ hiểu cho người dùng",
   "details": {
-    "email": ["Email không đúng định dạng"]
+    "fieldName": ["Thông báo lỗi theo từng trường (nếu có)"]
   }
 }
 ```
 
-## 3. Quy ước phân trang, tìm kiếm và lọc
+> Lưu ý bảo mật: Tuyệt đối không trả stack trace, SQL query hay thông tin nội bộ trong `message`/`details`.
 
-- Query chuẩn: `?page=1&pageSize=20&search=<keyword>&sortBy=<field>&sortOrder=asc|desc`.
-- **Cơ chế xác thực (đã chốt theo `ADR-005`):**
-  - Header `Authorization: Bearer <jwt_hs256_token>` do `POST /auth/login` (Backend PHP 8.2) cấp phát.
-  - Mọi endpoint bảo vệ trả `HTTP 401` khi thiếu/hết hạn token và `HTTP 403` khi sai vai trò hoặc truy cập lớp không thuộc phạm vi sở hữu.
+---
 
-### Danh mục Endpoint xác thực & phân quyền 4 vai trò (`backend-php/`)
+## 2. Danh mục Endpoint ĐÃ TRIỂN KHAI (`backend-php/`)
 
-| Nhóm      | Phương thức & Endpoint                                                               | Vai trò được phép           | Chức năng & Kiểm tra sở hữu                                                                                            |
-| --------- | ------------------------------------------------------------------------------------ | --------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Auth      | `POST /auth/login`                                                                   | Public                      | Xác thực `email` + `password` (`bcrypt`), trả `token` & `user`                                                         |
-| Auth      | `GET /auth/me`                                                                       | Đã đăng nhập                | Trả thông tin tài khoản hiện tại + `assignedClassIds`                                                                  |
-| Auth      | `POST /auth/logout`                                                                  | Đã đăng nhập                | Đăng xuất phiên hiện tại                                                                                               |
-| Admin     | `GET /admin/overview`                                                                | `admin`                     | Tổng quan toàn bộ user, lớp, GV, HV, lịch, hoàn tiền và `auditLogs` (100 dòng gần nhất)                                |
-| Admin     | `PATCH /admin/users/:id/role`                                                        | `admin`                     | Chỉ đổi vai trò trong nhóm `staff`, `teacher`, `student`; khóa cứng tài khoản Admin duy nhất (`403`)                   |
-| Admin     | `POST /admin/refunds/:id/decision`                                                   | `admin`                     | Phê duyệt (`approved`) hoặc từ chối (`rejected`) hoàn tiền; chặn tự duyệt phiếu tự tạo (`403 SELF_APPROVAL_FORBIDDEN`) |
-| Giáo vụ   | `GET /staff/overview`                                                                | `staff`, `admin`            | Dữ liệu vận hành (HV, GV, lớp, lịch, phiếu thu, đề nghị hoàn tiền)                                                     |
-| Giáo vụ   | `POST /staff/students`, `/staff/classes`, `/staff/schedules`                         | `staff`, `admin`            | Tạo hồ sơ HV, mở lớp & phân công GV, xếp lịch học + ghi `audit_logs`                                                   |
-| Giáo vụ   | `POST /staff/invoices/:id/collect`                                                   | `staff`, `admin`            | Thu học phí theo công nợ thực tế (`FOR UPDATE`, chặn thu vượt nợ `400 PAYMENT_EXCEEDS_BALANCE`) + ghi `audit_logs`     |
-| Giáo vụ   | `POST /staff/refunds`                                                                | `staff`                     | Chỉ Giáo vụ lập đề nghị hoàn tiền (`pending`) chuyển Admin duyệt (tách biệt Maker-Checker; Admin → `403`)              |
-| Giáo viên | `GET /teacher/classes`, `GET /teacher/classes/:id`                                   | `admin`, `staff`, `teacher` | Admin/Staff xem tất cả lớp (`canWrite: true/false`); Teacher chỉ xem lớp mình dạy (`403` lớp khác)                     |
-| Giáo viên | `POST /teacher/classes/:id/schedules`, `PATCH /teacher/schedules/:id/checkin-toggle` | `admin`, `teacher`          | Thêm lịch học & bật/tắt cổng check-in (Admin mọi lớp, Teacher lớp mình; Staff → `403`) + ghi `audit_logs`              |
-| Giáo viên | `POST /teacher/classes/:id/attendance`, `POST /teacher/classes/:id/grades`           | `admin`, `teacher`          | Chấm điểm danh & nhập điểm (Admin mọi lớp `marked_by_role='admin'`, Teacher lớp mình; Staff → `403`)                   |
-| Học viên  | `GET /student/dashboard[?studentId=:id]`                                             | `admin`, `student`          | Admin xem mọi HV (`availableStudents`); Student chỉ xem lớp, lịch, điểm danh, điểm, học phí của chính mình             |
-| Học viên  | `POST /student/attendance/check-in`                                                  | `admin`, `student`          | Student tự check-in khi `checkin_open = 1`; Admin check-in hộ theo `studentId` (`marked_by_role='admin'`)              |
+### 2.1 Nhóm Health & Auth (`backend-php/routes/auth.php`)
+
+| Method & Path         | Vai trò & Scope         | Request chính                                           | Response `data` chính                                                                                                                     | Validation / Ownership / Transaction & Error Code                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| --------------------- | ----------------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /health`         | Public                  | —                                                       | `{ status: 'ok', database: 'connected' }`                                                                                                 | Kiểm tra kết nối PDO tới MySQL; lỗi DB trả `503 DB_UNAVAILABLE`.                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `POST /auth/login`    | Public (Rate-limited)   | `{ email, password }`                                   | `{ token, user }` (`teacherId`, `studentId`, `assignedClassIds`)                                                                          | Rate limit IP + IP\|email (`429 TOO_MANY_ATTEMPTS`). Tự động dọn `pending_verification` hết hạn. Chặn `403 ACCOUNT_PENDING_VERIFICATION`, `401 INVALID_CREDENTIALS`, `403 ACCOUNT_DISABLED`.                                                                                                                                                                                                                                                                                                        |
+| `POST /auth/register` | Public (Rate-limited)   | `{ fullName, email, phone, password, passwordConfirm }` | Case A: `201 { status: 'ACTIVE', token, user }`<br>Case B/C: `202 { status: 'PENDING_VERIFICATION', expiresAt, token: null, user: null }` | Khóa cứng `role = 'student'`. Mật khẩu `8..128` ký tự (1 hoa + 1 đặc biệt, băm Argon2id). Chuẩn hóa SĐT VN (`0`/`+84` -> `0xxxxxxxxx`). Transaction `FOR UPDATE` (`users -> students`) + `record_audit_log_strict`. Không tự liên kết hồ sơ `students` trùng email (`202` lưu `student_link_requests` 72h, hủy mật khẩu chưa xác minh). Môi trường ngoài localhost khi tắt OTP trả `503 EMAIL_VERIFICATION_REQUIRED`. Trùng email trả `409 EMAIL_ALREADY_EXISTS` hoặc `EMAIL_PENDING_VERIFICATION`. |
+| `GET /auth/me`        | Đã đăng nhập (`active`) | Header Bearer JWT                                       | `{ user }`                                                                                                                                | `require_auth` đối chiếu `users.is_active`, `account_status`, `role` và `session_version`. Sai/hết hạn trả `401 INVALID_TOKEN` / `ACCOUNT_DISABLED` / `SESSION_INVALIDATED`.                                                                                                                                                                                                                                                                                                                        |
+| `POST /auth/logout`   | Đã đăng nhập (`active`) | Header Bearer JWT                                       | `{ loggedOut: true }`                                                                                                                     | Stateless JWT cleanup phía client; trả `200`.                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+
+---
+
+### 2.2 Nhóm Admin (`backend-php/routes/admin.php`)
+
+| Method & Path                      | Vai trò & Scope                         | Request chính                                                                              | Response `data` chính                                                                       | Validation / Ownership / Transaction & Error Code                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ---------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /admin/overview`              | Chỉ `admin`                             | —                                                                                          | `{ summary, users, classes, teachers, students, schedules, refundRequests, auditLogs }`     | `users` kèm `teacherId`, `teacherCode`, `studentId`, `studentCode`, `sessionVersion`; `refundRequests` kèm `refundCategory`, `disbursedAt`, `disbursementStatus`, `payoutReferenceCode`; `schedules` đã tính trạng thái check-in theo giờ.                                                                                                                                                                                                                                               |
+| `PATCH /admin/users/:id/role`      | Chỉ `admin` (không tự sửa chính mình)   | `{ role: 'staff'\|'teacher'\|'student', isActive?, teacherProfileId?, studentProfileId? }` | `{ id, role, isActive, accountStatus, sessionVersion, linkedTeacherId, linkedStudentId }`   | Chặn `403 ADMIN_ROLE_LOCKED` (gán `admin`), `403 ADMIN_ACCOUNT_LOCKED` (sửa Admin), `403 SELF_ROLE_CHANGE_FORBIDDEN` (tự sửa mình), `403 PENDING_VERIFICATION_LOCKED`. Transaction `FOR UPDATE`: bắt buộc có/gắn hồ sơ `teachers` hoặc `students` chưa liên kết (`409 TEACHER_PROFILE_REQUIRED` / `STUDENT_PROFILE_REQUIRED` / `PROFILE_ALREADY_LINKED`), không xóa lịch sử hồ sơ cũ, tăng `session_version`, ghi `record_audit_log_strict`.                                             |
+| `POST /admin/refunds/:id/decision` | Chỉ `admin` (`!= requested_by_user_id`) | `{ decision: 'approved'\|'rejected' }`                                                     | `{ id, status, invoiceStatus, amountRefunded, netPaid, disbursementStatus, referenceCode }` | Khóa dòng đơn điệu `tuition_invoices FOR UPDATE -> refund_requests FOR UPDATE`. Chặn `403 SELF_APPROVAL_FORBIDDEN`, `400 ALREADY_DECIDED`, `409 ALREADY_REFUNDED`, `409 REFUND_EXCEEDS_PAID`. Giữ nguyên `amount_due` và `amount_paid`; cập nhật `amount_refunded` + chuyển `payment_status` sang `partially_refunded` (nếu `amount_refunded < amount_paid`) hoặc `refunded` (nếu hoàn đủ). Ghi 1 dòng `'refund'` (`pending_payout`) vào `tuition_payments` + `record_audit_log_strict`. |
+| `POST /admin/refunds/:id/disburse` | Chỉ `admin`                             | `{ paymentMethod?, referenceCode?, note? }`                                                | `{ id, disbursementStatus: 'disbursed', referenceCode }`                                    | Transaction `FOR UPDATE` (`tuition_invoices -> refund_requests -> tuition_payments`). Yêu cầu `status = 'approved'` (`400 REFUND_NOT_APPROVED`). Chặn chi trùng `409 ALREADY_DISBURSED`. Cập nhật `refund_requests.disbursed_at` + `tuition_payments.disbursement_status = 'disbursed'` + `record_audit_log_strict` (`DISBURSE_REFUND`).                                                                                                                                                 |
+
+---
+
+### 2.3 Nhóm Giáo vụ (`backend-php/routes/staff.php`)
+
+| Method & Path                      | Vai trò & Scope                                  | Request chính                                            | Response `data` chính                                                                            | Validation / Ownership / Transaction & Error Code                                                                                                                                                                                                              |
+| ---------------------------------- | ------------------------------------------------ | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /staff/overview`              | `staff`, `admin`                                 | —                                                        | `{ courses, teachers, students, classes, schedules, invoices, refundRequests, tuitionPayments }` | `invoices` trả đủ `amountDue`, `amountPaid`, `amountRefunded`, `netPaid`, `remainingBalance`, `refundableBalance`.                                                                                                                                             |
+| `POST /staff/students`             | `staff`, `admin`                                 | `{ fullName, phone, email? }`                            | `201 { id, studentCode, fullName }`                                                              | Validate bắt buộc `fullName` & `phone`; ghi `audit_logs`.                                                                                                                                                                                                      |
+| `POST /staff/classes`              | `staff`, `admin`                                 | `{ courseId, teacherId?, classCode, room?, startDate? }` | `201 { id, classCode }`                                                                          | Validate `startDate` (`YYYY-MM-DD`); trùng mã trả `409`.                                                                                                                                                                                                       |
+| `POST /staff/schedules`            | `staff`, `admin`                                 | `{ classId, title, eventDate, timeSlot, location? }`     | `201 { id, scheduleCode }`                                                                       | Validate `eventDate` & `timeSlot` (`HH:MM - HH:MM`, giờ kết thúc > giờ bắt đầu), lưu `start_at`, `end_at`, `session_status = 'scheduled'`.                                                                                                                     |
+| `POST /staff/invoices/:id/collect` | `staff`, `admin`                                 | `{ amount, paymentMethod?, note? }`                      | `{ id, paymentId, referenceCode, collectedAmount, amountPaid, remainingBalance, paymentStatus }` | Transaction `FOR UPDATE` trên `tuition_invoices`. Chặn `400 INVOICE_CLOSED` (`paid\|partially_refunded\|refunded`), `400 PAYMENT_EXCEEDS_BALANCE` (`amount > remaining`). Ghi `'payment'` vào `tuition_payments` + `record_audit_log_strict`.                  |
+| `POST /staff/refunds`              | **Chỉ `staff`** (Maker-Checker; `admin` → `403`) | `{ invoiceId, amount, reason, refundCategory? }`         | `201 { id, status: 'pending', refundableBalance }`                                               | Transaction `FOR UPDATE` (`tuition_invoices -> refund_requests`). Tính khả hoàn từ `amount_paid - MAX(amount_refunded, SUM(approved))`. Chặn `400 ALREADY_REFUNDED`, `400 INVALID_REFUND_AMOUNT`, `409 REFUND_ALREADY_PENDING`. Ghi `record_audit_log_strict`. |
+
+---
+
+### 2.4 Nhóm Giáo viên & Giảng dạy (`backend-php/routes/teacher.php`)
+
+| Method & Path                                 | Vai trò & Scope                                          | Request chính                                                             | Response `data` chính                                                    | Validation / Ownership / Transaction & Error Code                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| --------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /teacher/classes`                        | `admin`, `staff` (xem tất cả), `teacher` (chỉ lớp mình)  | —                                                                         | `{ classes, canWrite }`                                                  | `staff` nhận `canWrite = false`; `teacher` không có hồ sơ `teachers` trả `403`.                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `GET /teacher/classes/:id`                    | `admin`, `staff` (chỉ xem), `teacher` (chỉ lớp được gán) | —                                                                         | `{ classInfo, schedules, students, attendance, canWrite }`               | Ownership check `assert_can_view_teacher_class` (`403 CLASS_ACCESS_DENIED`). `schedules` sắp xếp theo `start_at ASC, id ASC`, kèm `effectiveCheckinOpen`, `canTeacherMarkAttendance`, `canTeacherOpenCheckin`, `checkinClosedReason`. `attendance` kèm `scheduleTitle`, `timeSlot`.                                                                                                                                                                                                          |
+| `POST /teacher/classes/:id/schedules`         | `admin`, `teacher` (chỉ lớp mình; `staff` → `403`)       | `{ title, eventDate, timeSlot, location?, checkinOpen? }`                 | `201 { id, scheduleCode }`                                               | Validate `HH:MM - HH:MM`. Nếu `checkinOpen = true` ngoài khung giờ hiện tại -> `400 CHECKIN_OUTSIDE_WINDOW`.                                                                                                                                                                                                                                                                                                                                                                                 |
+| `PATCH /teacher/schedules/:id/checkin-toggle` | `admin`, `teacher` (chỉ lớp mình; `staff` → `403`)       | —                                                                         | `{ scheduleId, checkinOpen, effectiveCheckinOpen, checkinClosedReason }` | Cho phép đóng cổng bất cứ lúc nào. Chỉ cho phép **mở** cổng khi buổi học chưa hủy/dời/hoàn tất/khóa và thời gian hiện tại (`Asia/Ho_Chi_Minh`) trong khung mở cổng (`400 SESSION_NOT_ACTIVE` / `403 SESSION_LOCKED` / `400 CHECKIN_OUTSIDE_WINDOW`).                                                                                                                                                                                                                                         |
+| `POST /teacher/classes/:id/attendance`        | `admin`, `teacher` (chỉ lớp mình; `staff` → `403`)       | `{ studentId, scheduleId, sessionDate?, status, note?, overrideReason? }` | `{ classId, scheduleId, studentId, sessionDate, status }`                | Bắt buộc `scheduleId` thuộc lớp (`403 SESSION_NOT_IN_CLASS`). Nếu gửi `sessionDate` khác `schedules.event_date` -> `400 SESSION_DATE_MISMATCH`. Luôn lưu ngày từ DB buổi học. Chặn buổi hủy/dời (`400 SESSION_NOT_ACTIVE`). `teacher` bị chặn khi buổi khóa (`403 SESSION_LOCKED`) hoặc quá sớm (`400 ATTENDANCE_TOO_EARLY`); `admin` ngoại lệ phải nhập `overrideReason` (`400 OVERRIDE_REASON_REQUIRED`) + ghi `ADMIN_ATTENDANCE_OVERRIDE`. Upsert trên `UNIQUE(schedule_id, student_id)`. |
+| `POST /teacher/classes/:id/grades`            | `admin`, `teacher` (chỉ lớp mình; `staff` → `403`)       | `{ enrollmentId, midtermScore?, finalScore?, resultLabel? }`              | `{ enrollmentId, overallScore }`                                         | Điểm số `0..10`; kiểm tra ghi danh thuộc lớp (`403`).                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+
+---
+
+### 2.5 Nhóm Học viên (`backend-php/routes/student.php`)
+
+| Method & Path                            | Vai trò & Scope                                                | Request chính                                 | Response `data` chính                                                                             | Validation / Ownership / Transaction & Error Code                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ---------------------------------------- | -------------------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /student/dashboard[?studentId=:id]` | `admin` (mọi HV), `student` (chỉ chính mình)                   | Query `studentId` (chỉ `admin`)               | `{ activeStudentId, availableStudents, classes, schedules, attendance, grades, tuitionInvoices }` | `student` chưa gắn hồ sơ -> `403 PROFILE_NOT_LINKED`. `schedules` JOIN `attendance` theo `a.schedule_id = s.id` (hỗ trợ nhiều buổi/ngày) và trả `effectiveCheckinOpen`, `checkinClosedReason`. `tuitionInvoices` kèm `amountRefunded`, `netPaid`, `remainingBalance`.                                                                                                                                                                                               |
+| `POST /student/attendance/check-in`      | `admin` (check-in hộ), `student` (tự check-in lớp đã ghi danh) | `{ scheduleId, studentId?, overrideReason? }` | `{ scheduleId, classId, studentId, sessionDate, status: 'present' }`                              | Kiểm tra ghi danh (`403 CLASS_ACCESS_DENIED`). Chặn buổi hủy/dời (`400 SESSION_NOT_ACTIVE`). `student` chỉ tự check-in khi `effectiveCheckinOpen === true` (trong khung `Asia/Ho_Chi_Minh`, chưa quá hạn/sớm/khóa) và chưa có bản ghi điểm danh trước đó (`409 ALREADY_MARKED`). `admin` check-in ngoài khung mở cổng bắt buộc `overrideReason` (`400 OVERRIDE_REASON_REQUIRED`). Transaction upsert `UNIQUE(schedule_id, student_id)` + `record_audit_log_strict`. |
+
+---
+
+## 3. Nhóm Endpoint DỰ KIẾN / CHƯA TRIỂN KHAI
+
+> Các endpoint dưới đây là **đặc tả dự kiến** theo SRS & Lộ trình (KHÔNG coi là API đang hoạt động):
+
+- **Public Portal (chưa nối backend thật, trang chủ hiện dùng dữ liệu tĩnh):**
+  - `GET /courses?featured=1`
+  - `GET /schedules?type=exam`
+  - `GET /announcements?featured=1`
+  - `POST /consultations` (`consultation_requests`)
+- **AUTH04 (Sprint 1):** Quản lý hàng đợi `student_link_requests` (`GET /staff/student-link-requests`, `POST /staff/student-link-requests/:id/approve`, `POST /staff/student-link-requests/:id/reject`, quy trình đặt mật khẩu mới sau xác minh).
+- **AUTH05 (Sprint 1):** Hồ sơ cá nhân & đổi mật khẩu (`GET/PATCH /auth/profile`, `POST /auth/change-password`).
+- **Xếp lịch nâng cao & Điều phối (Sprint 2–7, `LH01`–`LH14`):** CRUD `academic_terms`, `intakes`, `campuses`, `rooms`, `time_slots`, `holidays`, `teacher_availability`, `teacher_qualifications`, `session_assignments`, `teacher_leave_requests`, `substitution_requests`, `teacher_timesheets`, `session_logs`, `schedule_versions`, `schedule_generation_jobs`.
+
+---
 
 ## 4. Quy tắc thay đổi API Contract
 
-- Không tự ý đổi tên trường, cấu trúc response hoặc HTTP status code khi chưa thông báo và cập nhật tài liệu này trước.
-- Khi có endpoint mới cho từng feature, bổ sung bảng endpoint tương ứng vào mục mới bên dưới hoặc tách file `docs/api/<feature>.md`.
+- Mọi thay đổi tên trường, mã lỗi hoặc cấu trúc phản hồi bắt buộc cập nhật đồng thời trong tài liệu này và kiểm thử lại qua `backend-php/tests/run-qa-tests.ps1`.
