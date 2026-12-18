@@ -14,10 +14,15 @@ function handle_admin_routes(PDO $pdo, string $method, string $path): bool
         cleanup_inactive_pending_registrations($pdo);
 
         $users = $pdo->query(
-            'SELECT id, email, full_name AS fullName, role, is_active AS isActive,
-                    account_status AS accountStatus, verification_expires_at AS verificationExpiresAt,
-                    created_at AS createdAt
-             FROM users ORDER BY id ASC'
+            'SELECT u.id, u.email, u.full_name AS fullName, u.role, u.is_active AS isActive,
+                    u.account_status AS accountStatus, u.verification_expires_at AS verificationExpiresAt,
+                    u.session_version AS sessionVersion, u.created_at AS createdAt,
+                    t.id AS teacherId, t.teacher_code AS teacherCode,
+                    s.id AS studentId, s.student_code AS studentCode
+             FROM users u
+             LEFT JOIN teachers t ON t.user_id = u.id
+             LEFT JOIN students s ON s.user_id = u.id
+             ORDER BY u.id ASC'
         )->fetchAll();
 
         $classes = $pdo->query(
@@ -31,23 +36,26 @@ function handle_admin_routes(PDO $pdo, string $method, string $path): bool
         )->fetchAll();
 
         $teachers = $pdo->query(
-            'SELECT id, teacher_code AS teacherCode, full_name AS fullName, email, phone, specialization, is_active AS isActive
+            'SELECT id, user_id AS userId, teacher_code AS teacherCode, full_name AS fullName, email, phone, specialization, is_active AS isActive
              FROM teachers ORDER BY id ASC'
         )->fetchAll();
 
         $students = $pdo->query(
-            'SELECT id, student_code AS studentCode, full_name AS fullName, email, phone, status
+            'SELECT id, user_id AS userId, student_code AS studentCode, full_name AS fullName, email, phone, status
              FROM students ORDER BY id ASC'
         )->fetchAll();
 
-        $schedules = $pdo->query(
-            'SELECT s.id, s.schedule_code AS scheduleCode, s.class_id AS classId, c.class_code AS classCode,
-                    s.title, s.event_date AS eventDate, s.time_slot AS timeSlot, s.location, s.checkin_open AS checkinOpen
+        $schStmt = $pdo->query(
+            "SELECT s.id, s.schedule_code AS scheduleCode, s.class_id AS classId, c.class_code AS classCode,
+                    s.title, s.event_date AS eventDate, s.time_slot AS timeSlot,
+                    s.start_at AS startAt, s.end_at AS endAt, s.location,
+                    s.session_status AS sessionStatus, s.checkin_open AS checkinOpen, s.is_locked AS isLocked
              FROM schedules s
              LEFT JOIN classes c ON c.id = s.class_id
-             WHERE s.schedule_type = "class_session"
-             ORDER BY s.event_date ASC, s.id ASC'
-        )->fetchAll();
+             WHERE s.schedule_type = 'class_session'
+             ORDER BY COALESCE(s.start_at, CONCAT(s.event_date, ' 00:00:00')) ASC, s.id ASC"
+        );
+        $schedules = array_map(static fn($row) => enrich_schedule_row($row), $schStmt->fetchAll());
 
         $refunds = $pdo->query(
             'SELECT r.id, r.invoice_id AS invoiceId, ti.invoice_code AS invoiceCode,
@@ -97,6 +105,12 @@ function handle_admin_routes(PDO $pdo, string $method, string $path): bool
         $targetId = (int) $m[1];
         $body = read_json_body();
         $newRole = (string) ($body['role'] ?? '');
+        $teacherProfileId = isset($body['teacherProfileId']) && $body['teacherProfileId'] !== null
+            ? (int) $body['teacherProfileId']
+            : null;
+        $studentProfileId = isset($body['studentProfileId']) && $body['studentProfileId'] !== null
+            ? (int) $body['studentProfileId']
+            : null;
         $isActive = null;
         if (array_key_exists('isActive', $body) && $body['isActive'] !== null) {
             $parsedActive = filter_var($body['isActive'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
@@ -119,56 +133,188 @@ function handle_admin_routes(PDO $pdo, string $method, string $path): bool
             send_error('VALIDATION_ERROR', 'Vai trò không hợp lệ (chỉ chấp nhận staff, teacher, student).', 400);
         }
 
-        $targetStmt = $pdo->prepare('SELECT id, email, role, is_active, account_status FROM users WHERE id = ? LIMIT 1');
-        $targetStmt->execute([$targetId]);
-        $targetRow = $targetStmt->fetch();
-
-        if (!$targetRow) {
-            send_error('NOT_FOUND', 'Không tìm thấy tài khoản cần phân quyền.', 404);
-        }
-
-        // Khoa cung tai khoan Admin duy nhat
-        if ($targetRow['role'] === 'admin') {
+        if ($targetId === (int) $user['id']) {
             send_error(
-                'ADMIN_ACCOUNT_LOCKED',
-                'Không thể thay đổi vai trò hoặc khóa tài khoản Admin duy nhất của hệ thống.',
+                'SELF_ROLE_CHANGE_FORBIDDEN',
+                'Không thể tự thay đổi phân quyền hoặc trạng thái tài khoản đang đăng nhập.',
                 403
             );
         }
 
-        // Khong cho phep kich hoat hoac doi quyen tai khoan dang cho Giao vu xac minh lien ket ho so
-        if (($targetRow['account_status'] ?? 'active') === 'pending_verification') {
-            send_error(
-                'PENDING_VERIFICATION_LOCKED',
-                'Tài khoản đang chờ xác minh liên kết hồ sơ học viên. Không thể kích hoạt hoặc phân quyền qua chức năng quản lý tài khoản thông thường.',
-                403
+        $pdo->beginTransaction();
+        try {
+            $targetStmt = $pdo->prepare(
+                'SELECT id, email, full_name, role, is_active, account_status, session_version
+                 FROM users WHERE id = ? LIMIT 1 FOR UPDATE'
             );
+            $targetStmt->execute([$targetId]);
+            $targetRow = $targetStmt->fetch();
+
+            if (!$targetRow) {
+                $pdo->rollBack();
+                send_error('NOT_FOUND', 'Không tìm thấy tài khoản cần phân quyền.', 404);
+            }
+
+            // Khoa cung tai khoan Admin duy nhat
+            if ($targetRow['role'] === 'admin') {
+                $pdo->rollBack();
+                send_error(
+                    'ADMIN_ACCOUNT_LOCKED',
+                    'Không thể thay đổi vai trò hoặc khóa tài khoản Admin duy nhất của hệ thống.',
+                    403
+                );
+            }
+
+            // Khong cho phep kich hoat hoac doi quyen tai khoan dang cho Giao vu xac minh lien ket ho so
+            if (($targetRow['account_status'] ?? 'active') === 'pending_verification') {
+                $pdo->rollBack();
+                send_error(
+                    'PENDING_VERIFICATION_LOCKED',
+                    'Tài khoản đang chờ xác minh liên kết hồ sơ học viên. Không thể kích hoạt hoặc phân quyền qua chức năng quản lý tài khoản thông thường.',
+                    403
+                );
+            }
+
+            $nextIsActive = $isActive !== null ? $isActive : (int) $targetRow['is_active'];
+            $nextAccountStatus = $nextIsActive === 1 ? 'active' : 'disabled';
+
+            $linkedTeacherId = null;
+            $linkedStudentId = null;
+            $newlyLinkedNote = '';
+
+            // Xac minh ho so hien co (khong xoa ho so cu de bao toan lich su hoc tap / giang day)
+            $curTeacherStmt = $pdo->prepare('SELECT id, teacher_code FROM teachers WHERE user_id = ? LIMIT 1 FOR UPDATE');
+            $curTeacherStmt->execute([$targetId]);
+            $curTeacher = $curTeacherStmt->fetch();
+            if ($curTeacher) {
+                $linkedTeacherId = (int) $curTeacher['id'];
+            }
+
+            $curStudentStmt = $pdo->prepare('SELECT id, student_code FROM students WHERE user_id = ? LIMIT 1 FOR UPDATE');
+            $curStudentStmt->execute([$targetId]);
+            $curStudent = $curStudentStmt->fetch();
+            if ($curStudent) {
+                $linkedStudentId = (int) $curStudent['id'];
+            }
+
+            if ($newRole === 'teacher' && $linkedTeacherId === null) {
+                if ($teacherProfileId === null || $teacherProfileId <= 0) {
+                    $pdo->rollBack();
+                    send_error(
+                        'TEACHER_PROFILE_REQUIRED',
+                        'Tài khoản chưa liên kết hồ sơ giảng viên. Vui lòng chọn một hồ sơ giảng viên chưa gắn tài khoản trước khi chuyển sang vai trò Giáo viên.',
+                        409
+                    );
+                }
+
+                $candStmt = $pdo->prepare(
+                    'SELECT id, user_id, teacher_code FROM teachers WHERE id = ? LIMIT 1 FOR UPDATE'
+                );
+                $candStmt->execute([$teacherProfileId]);
+                $cand = $candStmt->fetch();
+                if (!$cand) {
+                    $pdo->rollBack();
+                    send_error('PROFILE_NOT_FOUND', 'Không tìm thấy hồ sơ giảng viên được chọn.', 404);
+                }
+                if ($cand['user_id'] !== null && (int) $cand['user_id'] !== $targetId) {
+                    $pdo->rollBack();
+                    send_error('PROFILE_ALREADY_LINKED', 'Hồ sơ giảng viên này đã được liên kết với tài khoản khác.', 409);
+                }
+
+                $linkUpd = $pdo->prepare('UPDATE teachers SET user_id = ? WHERE id = ?');
+                $linkUpd->execute([$targetId, $teacherProfileId]);
+                $linkedTeacherId = (int) $cand['id'];
+                $newlyLinkedNote = sprintf(' (liên kết hồ sơ GV %s)', $cand['teacher_code']);
+            }
+
+            if ($newRole === 'student' && $linkedStudentId === null) {
+                if ($studentProfileId === null || $studentProfileId <= 0) {
+                    $pdo->rollBack();
+                    send_error(
+                        'STUDENT_PROFILE_REQUIRED',
+                        'Tài khoản chưa liên kết hồ sơ học viên. Vui lòng chọn một hồ sơ học viên chưa gắn tài khoản trước khi chuyển sang vai trò Học viên.',
+                        409
+                    );
+                }
+
+                $candStmt = $pdo->prepare(
+                    'SELECT id, user_id, student_code FROM students WHERE id = ? LIMIT 1 FOR UPDATE'
+                );
+                $candStmt->execute([$studentProfileId]);
+                $cand = $candStmt->fetch();
+                if (!$cand) {
+                    $pdo->rollBack();
+                    send_error('PROFILE_NOT_FOUND', 'Không tìm thấy hồ sơ học viên được chọn.', 404);
+                }
+                if ($cand['user_id'] !== null && (int) $cand['user_id'] !== $targetId) {
+                    $pdo->rollBack();
+                    send_error('PROFILE_ALREADY_LINKED', 'Hồ sơ học viên này đã được liên kết với tài khoản khác.', 409);
+                }
+
+                $linkUpd = $pdo->prepare('UPDATE students SET user_id = ? WHERE id = ?');
+                $linkUpd->execute([$targetId, $studentProfileId]);
+                $linkedStudentId = (int) $cand['id'];
+                $newlyLinkedNote = sprintf(' (liên kết hồ sơ HV %s)', $cand['student_code']);
+            }
+
+            $changed = ($newRole !== $targetRow['role']) || ($nextIsActive !== (int) $targetRow['is_active']);
+            $versionBump = $changed ? 1 : 0;
+
+            $stmt = $pdo->prepare(
+                'UPDATE users
+                 SET role = ?, is_active = ?, account_status = ?, session_version = session_version + ?
+                 WHERE id = ?'
+            );
+            $stmt->execute([$newRole, $nextIsActive, $nextAccountStatus, $versionBump, $targetId]);
+            $nextSessionVersion = (int) ($targetRow['session_version'] ?? 1) + $versionBump;
+
+            $auditDetail = sprintf(
+                'Đổi vai trò %s từ %s sang %s%s',
+                $targetRow['email'],
+                $targetRow['role'],
+                $newRole,
+                $newlyLinkedNote
+            );
+            if ($isActive !== null) {
+                $auditDetail .= $isActive === 1 ? ' (kích hoạt)' : ' (tạm khóa)';
+            }
+
+            record_audit_log_strict(
+                $pdo,
+                $user,
+                'UPDATE_USER_ROLE',
+                'users',
+                $targetId,
+                $auditDetail
+            );
+
+            $pdo->commit();
+
+            send_success([
+                'id' => $targetId,
+                'role' => $newRole,
+                'isActive' => (bool) $nextIsActive,
+                'accountStatus' => $nextAccountStatus,
+                'sessionVersion' => $nextSessionVersion,
+                'linkedTeacherId' => $linkedTeacherId,
+                'linkedStudentId' => $linkedStudentId,
+            ], 'Đã cập nhật phân quyền và đồng bộ hồ sơ tài khoản.');
+        } catch (PDOException $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            if ((int) ($e->errorInfo[1] ?? 0) === 1062) {
+                send_error('PROFILE_ALREADY_LINKED', 'Hồ sơ nghiệp vụ đã được liên kết cho tài khoản khác.', 409);
+            }
+            error_log('[IFBBPRO update_user_role_pdo] ' . $e->getMessage());
+            send_error('SERVER_ERROR', 'Không thể cập nhật phân quyền tài khoản.', 500);
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            error_log('[IFBBPRO update_user_role] ' . $e->getMessage());
+            send_error('SERVER_ERROR', 'Không thể cập nhật phân quyền tài khoản.', 500);
         }
-
-        if ($isActive !== null) {
-            $nextAccountStatus = $isActive === 1 ? 'active' : 'disabled';
-            $stmt = $pdo->prepare('UPDATE users SET role = ?, is_active = ?, account_status = ? WHERE id = ?');
-            $stmt->execute([$newRole, $isActive, $nextAccountStatus, $targetId]);
-        } else {
-            $stmt = $pdo->prepare('UPDATE users SET role = ? WHERE id = ?');
-            $stmt->execute([$newRole, $targetId]);
-        }
-
-        $auditDetail = sprintf('Đổi vai trò %s từ %s sang %s', $targetRow['email'], $targetRow['role'], $newRole);
-        if ($isActive !== null) {
-            $auditDetail .= $isActive === 1 ? ' (kích hoạt)' : ' (tạm khóa)';
-        }
-
-        record_audit_log(
-            $pdo,
-            $user,
-            'UPDATE_USER_ROLE',
-            'users',
-            $targetId,
-            $auditDetail
-        );
-
-        send_success(['id' => $targetId, 'role' => $newRole], 'Đã cập nhật phân quyền tài khoản.');
     }
 
     if ($method === 'POST' && preg_match('#^/admin/refunds/(\d+)/decision$#', $path, $m) === 1) {

@@ -63,9 +63,9 @@ Tài liệu hợp nhất các quy tắc nghiệp vụ bắt buộc tại tầng 
 
 ---
 
-## 8. Các quyết định nghiệp vụ cần chốt trước Phiên 2
+## 8. Trạng thái quyết định nghiệp vụ Sprint 0
 
-1. **`BUG-03` — Khung giờ cho phép Check-in:** Quy định cụ thể số phút được mở sớm trước giờ bắt đầu (ví dụ `15` phút) và trễ tối đa so với giờ kết thúc (ví dụ `0` phút hoặc hết ca), cũng như quyền ngoại lệ cho `admin`/`teacher`.
-2. **`BUG-04` — Mô hình buổi học:** Chốt chọn **Phương án A (mở rộng `schedules`)** hay tách bảng `class_sessions` mới.
-3. **`BUG-05` — Chính sách công nợ khi hoàn tiền:** Khi duyệt hoàn tiền (hoàn dư, bảo lưu, chuyển lớp, hủy lớp), số dư `amount_due` giữ nguyên để ghi nhận hoàn hay điều chỉnh giảm công nợ tương ứng, và xử lý đối soát ca dữ liệu cũ `Invoice ID 1` như thế nào.
-4. **Phạm vi bảng P0 tạo trước ở Sprint 0:** Chốt có tạo ngay các bảng nền `campuses`, `rooms`, `time_slots` (và `tuition_payments` cho `BUG-05`) ở Phiên 2 hay giữ gọn ở mức sửa `BUG-01..05, BUG-07` trước.
+1. **`BUG-03` — Khung giờ cho phép Check-in:** Đã triển khai cấu hình động tại `backend-php/config/config.example.php` (`attendance.*`, giá trị tạm thời đang áp dụng: học viên check-in sớm tối đa `15` phút, trễ `0` phút sau `end_at`; GV chấm/mở cổng sớm `30` phút; Admin ngoại lệ bắt buộc nhập `overrideReason` + `audit_logs`) — xem `ADR-008` và `KI-009` để nhóm chốt số phút chính thức nếu muốn điều chỉnh.
+2. **`BUG-04` — Mô hình buổi học:** Đã triển khai **Phương án A (mở rộng `schedules`)** với `start_at`, `end_at`, `session_status`, `is_locked`, `makeup_for_schedule_id` và `UNIQUE(schedule_id, student_id)` (`ADR-008`).
+3. **`BUG-05` — Chính sách công nợ khi hoàn tiền (Phiên 3):** Khi duyệt hoàn tiền (hoàn dư, bảo lưu, chuyển lớp, hủy lớp), cần chốt chính sách xử lý `amount_due` vs `tuition_payments` và phương án đối soát ca dữ liệu cũ `Invoice ID 1` trước khi code Bước 7.
+4. **Phạm vi bảng P0 tạo trước ở Sprint 0:** Phiên 2 tập trung hoàn tất sửa nền tảng `BUG-01..04, BUG-07` trên mô hình `schedules` mở rộng; các bảng danh mục P0 (`campuses`, `rooms`, `time_slots`) sẵn sàng mở rộng ở Sprint 2 hoặc Phiên 3 nếu chốt bổ sung.

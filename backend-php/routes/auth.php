@@ -121,7 +121,7 @@ function handle_auth_routes(PDO $pdo, string $method, string $path): bool
         cleanup_inactive_pending_registrations($pdo, $email);
 
         $stmt = $pdo->prepare(
-            'SELECT id, email, password_hash, full_name, role, is_active, account_status FROM users WHERE email = ? LIMIT 1'
+            'SELECT id, email, password_hash, full_name, role, is_active, account_status, session_version FROM users WHERE email = ? LIMIT 1'
         );
         $stmt->execute([$email]);
         $row = $stmt->fetch();
@@ -278,6 +278,7 @@ function handle_auth_routes(PDO $pdo, string $method, string $path): bool
                     'full_name' => $fullName,
                     'role' => 'student',
                     'is_active' => 1,
+                    'session_version' => 1,
                 ];
                 $hydratedUser = hydrate_user_context($pdo, $userRow);
 

@@ -51,10 +51,16 @@ try {
     throw "Isolated QA PHP server on port $Port did not become healthy."
   }
 
-  $testScript = Join-Path $PSScriptRoot 'auth03_backend_test.php'
-  & $phpExe $testScript
-  if ($LASTEXITCODE -ne 0) {
-    throw "QA backend test suite failed with exit code $LASTEXITCODE"
+  $testScripts = @(
+    (Join-Path $PSScriptRoot 'auth03_backend_test.php'),
+    (Join-Path $PSScriptRoot 'sprint0_phase2_qa_test.php')
+  )
+  foreach ($testScript in $testScripts) {
+    Write-Output "`n--- Running $(Split-Path -Leaf $testScript) ---"
+    & $phpExe $testScript
+    if ($LASTEXITCODE -ne 0) {
+      throw "QA backend test script $(Split-Path -Leaf $testScript) failed with exit code $LASTEXITCODE"
+    }
   }
 } finally {
   if ($serverProc -and -not $serverProc.HasExited) {

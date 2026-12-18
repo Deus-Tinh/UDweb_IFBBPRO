@@ -208,6 +208,7 @@ function issue_access_token(array $user): string
         'sub' => (int) $user['id'],
         'email' => (string) $user['email'],
         'role' => (string) $user['role'],
+        'ver' => (int) ($user['session_version'] ?? 1),
         'iat' => $now,
         'exp' => $now + (int) $auth['token_ttl_seconds'],
     ]));
@@ -335,12 +336,25 @@ function require_auth(PDO $pdo): array
         send_error('INVALID_TOKEN', 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.', 401);
     }
 
-    $stmt = $pdo->prepare('SELECT id, email, full_name, role, is_active, account_status FROM users WHERE id = ? LIMIT 1');
+    $stmt = $pdo->prepare(
+        'SELECT id, email, full_name, role, is_active, account_status, session_version FROM users WHERE id = ? LIMIT 1'
+    );
     $stmt->execute([(int) $payload['sub']]);
     $userRow = $stmt->fetch();
 
     if (!$userRow || !(bool) $userRow['is_active'] || ($userRow['account_status'] ?? 'active') !== 'active') {
         send_error('ACCOUNT_DISABLED', 'Tài khoản không tồn tại, chưa xác minh hoặc đã bị khóa.', 401);
+    }
+
+    $tokenRole = (string) ($payload['role'] ?? '');
+    $tokenVer = isset($payload['ver']) ? (int) $payload['ver'] : null;
+    $dbVer = (int) ($userRow['session_version'] ?? 1);
+    if ($tokenRole !== (string) $userRow['role'] || ($tokenVer !== null && $tokenVer !== $dbVer)) {
+        send_error(
+            'SESSION_INVALIDATED',
+            'Quyền hoặc trạng thái phiên đăng nhập đã thay đổi. Vui lòng đăng nhập lại.',
+            401
+        );
     }
 
     return hydrate_user_context($pdo, $userRow);
