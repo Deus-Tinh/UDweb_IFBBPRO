@@ -98,7 +98,7 @@ Tài liệu chuẩn hóa các endpoint REST API giữa Frontend (`src/shared/ser
 
 ## 3. Nhóm Endpoint DỰ KIẾN / CHƯA TRIỂN KHAI
 
-> Các endpoint dưới đây là **đặc tả dự kiến** theo SRS & Lộ trình (KHÔNG coi là API đang hoạt động):
+> Các endpoint dưới đây là **đặc tả dự kiến** theo SRS & Lộ trình (KHÔNG coi là API đang hoạt động). Xem bảng chi tiết Request/Response/Error mẫu từng module (Bước 02–07) tại [API-MODULES-SPEC.md](./API-MODULES-SPEC.md):
 
 - **Public Portal (chưa nối backend thật, trang chủ hiện dùng dữ liệu tĩnh):**
   - `GET /courses?featured=1`

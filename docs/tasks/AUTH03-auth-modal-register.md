@@ -5,7 +5,7 @@
 - **Assignee:** Nhóm phát triển IFBBPRO
 - **Branch:** `feat/AUTH03-auth-modal-register` → `develop`
 - **Worktree:** Không dùng
-- **Status:** In Review
+- **Status:** Done
 - **Last Updated:** `2026-12-17`
 
 ## 1. Objective
