@@ -1,3 +1,4 @@
+import { shouldClearAccessTokenOnHydrateError } from '@/features/auth/services/authService';
 import {
   buildAuthModalHref,
   clearManualLogoutRedirect,
@@ -13,6 +14,7 @@ import {
   validateLoginInput,
   validateRegisterInput,
 } from '@/features/auth/utils/authValidation';
+import { HttpClientError } from '@/shared/services';
 
 export function verifyAuthRedirectAndValidation(): void {
   const assert = (cond: boolean, message: string) => {
@@ -217,4 +219,30 @@ export function verifyAuthRedirectAndValidation(): void {
   assert(isManualLogoutPending(), 'Manual logout flag must be true after markManualLogoutRedirect');
   clearManualLogoutRedirect();
   assert(!isManualLogoutPending(), 'Manual logout flag must reset after clearManualLogoutRedirect');
+
+  // 8. Token hydration error policy: only clear JWT on 401/403, NEVER wipe on 500/503/408/network errors
+  assert(
+    shouldClearAccessTokenOnHydrateError(new HttpClientError('Expired', 401)),
+    'Must clear stored token on 401 Unauthorized',
+  );
+  assert(
+    shouldClearAccessTokenOnHydrateError(new HttpClientError('Disabled', 403)),
+    'Must clear stored token on 403 Forbidden',
+  );
+  assert(
+    !shouldClearAccessTokenOnHydrateError(new HttpClientError('DB down', 500)),
+    'Must preserve stored token on 500 server/DB error',
+  );
+  assert(
+    !shouldClearAccessTokenOnHydrateError(new HttpClientError('Service unavailable', 503)),
+    'Must preserve stored token on 503 error',
+  );
+  assert(
+    !shouldClearAccessTokenOnHydrateError(new HttpClientError('Timeout', 408)),
+    'Must preserve stored token on 408 timeout',
+  );
+  assert(
+    !shouldClearAccessTokenOnHydrateError(new HttpClientError('Network offline', 0)),
+    'Must preserve stored token on status 0 network error',
+  );
 }

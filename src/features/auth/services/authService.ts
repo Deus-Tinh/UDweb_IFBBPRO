@@ -35,6 +35,15 @@ export function clearStoredAccessToken(): void {
   }
 }
 
+/**
+ * Chỉ xóa JWT trong localStorage khi máy chủ từ chối xác thực (401/403).
+ * Giữ lại token khi gặp lỗi mạng/timeout/5xx tạm thời (ví dụ MySQL XAMPP đang khởi động lại)
+ * để tránh mất oan phiên đăng nhập hợp lệ.
+ */
+export function shouldClearAccessTokenOnHydrateError(error: unknown): boolean {
+  return error instanceof HttpClientError && (error.status === 401 || error.status === 403);
+}
+
 async function withAuthTimeout<T>(
   executor: (signal: AbortSignal) => Promise<T>,
   timeoutMs = AUTH_REQUEST_TIMEOUT_MS,

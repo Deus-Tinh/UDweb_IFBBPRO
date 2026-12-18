@@ -9,6 +9,7 @@ import {
   logoutRequest,
   registerRequest,
   setStoredAccessToken,
+  shouldClearAccessTokenOnHydrateError,
 } from '@/features/auth/services/authService';
 import type {
   AuthUser,
@@ -40,8 +41,10 @@ export function AuthProvider({ children }: AuthProviderProps) {
     try {
       const current = await fetchMeRequest();
       setUser(current);
-    } catch {
-      clearStoredAccessToken();
+    } catch (error) {
+      if (shouldClearAccessTokenOnHydrateError(error)) {
+        clearStoredAccessToken();
+      }
       setUser(null);
     } finally {
       setIsLoading(false);
@@ -61,9 +64,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
           setUser(current);
         }
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (!cancelled) {
-          clearStoredAccessToken();
+          if (shouldClearAccessTokenOnHydrateError(error)) {
+            clearStoredAccessToken();
+          }
           setUser(null);
         }
       })
