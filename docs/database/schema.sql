@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS `users` (
   `is_active` TINYINT(1) NOT NULL DEFAULT 1,
   `account_status` ENUM('active', 'pending_verification', 'disabled') NOT NULL DEFAULT 'active',
   `verification_expires_at` DATETIME NULL,
+  `session_version` INT UNSIGNED NOT NULL DEFAULT 1,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
@@ -61,7 +62,7 @@ CREATE TABLE IF NOT EXISTS `teachers` (
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_teachers_code` (`teacher_code`),
-  KEY `idx_teachers_user` (`user_id`),
+  UNIQUE KEY `uq_teachers_user` (`user_id`),
   CONSTRAINT `fk_teachers_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -116,16 +117,25 @@ CREATE TABLE IF NOT EXISTS `schedules` (
   `title` VARCHAR(180) NOT NULL,
   `event_date` DATE NOT NULL,
   `time_slot` VARCHAR(64) NOT NULL,
+  `start_at` DATETIME NULL,
+  `end_at` DATETIME NULL,
   `location` VARCHAR(160) NOT NULL,
   `registration_status` ENUM('open', 'closing_soon', 'closed') NOT NULL DEFAULT 'open',
+  `session_status` ENUM('scheduled', 'ongoing', 'completed', 'cancelled', 'rescheduled') NOT NULL DEFAULT 'scheduled',
   `checkin_open` TINYINT(1) NOT NULL DEFAULT 0,
+  `is_locked` TINYINT(1) NOT NULL DEFAULT 0,
+  `makeup_for_schedule_id` INT UNSIGNED NULL,
   `summary` TEXT NOT NULL,
   `thumbnail_url` VARCHAR(255) NOT NULL DEFAULT '/images/hero-campus.jpg',
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_schedules_code` (`schedule_code`),
   KEY `idx_schedules_type_date` (`schedule_type`, `event_date`),
   KEY `idx_schedules_class` (`class_id`),
-  CONSTRAINT `fk_schedules_class` FOREIGN KEY (`class_id`) REFERENCES `classes` (`id`) ON DELETE SET NULL
+  KEY `idx_schedules_class_start` (`class_id`, `start_at`),
+  KEY `idx_schedules_status` (`session_status`),
+  KEY `idx_schedules_makeup` (`makeup_for_schedule_id`),
+  CONSTRAINT `fk_schedules_class` FOREIGN KEY (`class_id`) REFERENCES `classes` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_schedules_makeup` FOREIGN KEY (`makeup_for_schedule_id`) REFERENCES `schedules` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 7. Ghi danh (feature: enrollments)
@@ -179,7 +189,7 @@ CREATE TABLE IF NOT EXISTS `refund_requests` (
 CREATE TABLE IF NOT EXISTS `attendance` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `class_id` INT UNSIGNED NOT NULL,
-  `schedule_id` INT UNSIGNED NULL,
+  `schedule_id` INT UNSIGNED NOT NULL,
   `student_id` INT UNSIGNED NOT NULL,
   `session_date` DATE NOT NULL,
   `status` ENUM('present', 'late', 'absent_excused', 'absent_unexcused') NOT NULL DEFAULT 'present',
@@ -187,10 +197,12 @@ CREATE TABLE IF NOT EXISTS `attendance` (
   `checked_in_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `note` VARCHAR(255) NULL,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uq_attendance_session` (`class_id`, `student_id`, `session_date`),
+  UNIQUE KEY `uq_attendance_schedule_student` (`schedule_id`, `student_id`),
+  KEY `idx_attendance_class_date` (`class_id`, `session_date`),
   KEY `idx_attendance_schedule` (`schedule_id`),
+  KEY `idx_attendance_student` (`student_id`),
   CONSTRAINT `fk_attendance_class` FOREIGN KEY (`class_id`) REFERENCES `classes` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `fk_attendance_schedule` FOREIGN KEY (`schedule_id`) REFERENCES `schedules` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_attendance_schedule` FOREIGN KEY (`schedule_id`) REFERENCES `schedules` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_attendance_student` FOREIGN KEY (`student_id`) REFERENCES `students` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

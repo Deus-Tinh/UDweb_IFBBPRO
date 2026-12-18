@@ -1,9 +1,12 @@
 <?php
 declare(strict_types=1);
 
+date_default_timezone_set('Asia/Ho_Chi_Minh');
+
 require_once __DIR__ . '/config/database.php';
 require_once __DIR__ . '/middleware/cors.php';
 require_once __DIR__ . '/middleware/auth.php';
+require_once __DIR__ . '/middleware/schedule_helpers.php';
 require_once __DIR__ . '/middleware/audit.php';
 require_once __DIR__ . '/middleware/rate_limit.php';
 require_once __DIR__ . '/routes/auth.php';

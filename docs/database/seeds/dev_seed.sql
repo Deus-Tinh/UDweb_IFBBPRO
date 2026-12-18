@@ -44,12 +44,12 @@ INSERT IGNORE INTO `enrollments` (`id`, `student_id`, `class_id`, `status`) VALU
   (2, 2, 2, 'confirmed');
 
 INSERT IGNORE INTO `schedules`
-  (`id`, `class_id`, `schedule_type`, `schedule_code`, `title`, `event_date`, `time_slot`, `location`, `registration_status`, `checkin_open`, `summary`, `thumbnail_url`)
+  (`id`, `class_id`, `schedule_type`, `schedule_code`, `title`, `event_date`, `time_slot`, `start_at`, `end_at`, `location`, `registration_status`, `session_status`, `checkin_open`, `summary`, `thumbnail_url`)
 VALUES
-  (1, 1, 'class_session', 'SCH-IEL-01', 'Buổi 05: Writing Task 2 — Cấu trúc lập luận', '2026-12-17', '18:30 - 20:30', 'P.204 - Cơ sở 1', 'open', 1, 'Buổi học đang mở điểm danh trực tuyến cho học viên lớp IEL65-26A.', '/images/course-academic.jpg'),
-  (2, 1, 'class_session', 'SCH-IEL-02', 'Buổi 06: Speaking Part 2 & Sửa phát âm 1-1', '2026-12-19', '18:30 - 20:30', 'P.204 - Cơ sở 1', 'open', 0, 'Luyện phản xạ Speaking theo bộ chủ đề quý 4.', '/images/hero-campus.jpg'),
-  (3, 2, 'class_session', 'SCH-TOE-01', 'Buổi 04: Listening Part 3 - 4 chiến thuật bắt từ khóa', '2026-12-17', '19:00 - 21:00', 'P.302 - Cơ sở 1', 'open', 1, 'Buổi học đang mở điểm danh trực tuyến cho học viên lớp TOE70-26B.', '/images/about-students.jpg'),
-  (4, 2, 'class_session', 'SCH-TOE-02', 'Buổi 05: Reading Part 5 - 6 ngữ pháp tốc độ', '2026-12-20', '19:00 - 21:00', 'P.302 - Cơ sở 1', 'open', 0, 'Tổng hợp bẫy ngữ pháp thường gặp trong đề TOEIC.', '/images/exam-center.jpg');
+  (1, 1, 'class_session', 'SCH-IEL-01', 'Buổi 05: Writing Task 2 — Cấu trúc lập luận', '2026-12-17', '18:30 - 20:30', '2026-12-17 18:30:00', '2026-12-17 20:30:00', 'P.204 - Cơ sở 1', 'open', 'scheduled', 1, 'Buổi học đang mở điểm danh trực tuyến cho học viên lớp IEL65-26A.', '/images/course-academic.jpg'),
+  (2, 1, 'class_session', 'SCH-IEL-02', 'Buổi 06: Speaking Part 2 & Sửa phát âm 1-1', '2026-12-19', '18:30 - 20:30', '2026-12-19 18:30:00', '2026-12-19 20:30:00', 'P.204 - Cơ sở 1', 'open', 'scheduled', 0, 'Luyện phản xạ Speaking theo bộ chủ đề quý 4.', '/images/hero-campus.jpg'),
+  (3, 2, 'class_session', 'SCH-TOE-01', 'Buổi 04: Listening Part 3 - 4 chiến thuật bắt từ khóa', '2026-12-17', '19:00 - 21:00', '2026-12-17 19:00:00', '2026-12-17 21:00:00', 'P.302 - Cơ sở 1', 'open', 'scheduled', 1, 'Buổi học đang mở điểm danh trực tuyến cho học viên lớp TOE70-26B.', '/images/about-students.jpg'),
+  (4, 2, 'class_session', 'SCH-TOE-02', 'Buổi 05: Reading Part 5 - 6 ngữ pháp tốc độ', '2026-12-20', '19:00 - 21:00', '2026-12-20 19:00:00', '2026-12-20 21:00:00', 'P.302 - Cơ sở 1', 'open', 'scheduled', 0, 'Tổng hợp bẫy ngữ pháp thường gặp trong đề TOEIC.', '/images/exam-center.jpg');
 
 INSERT IGNORE INTO `tuition_invoices` (`id`, `enrollment_id`, `invoice_code`, `amount_due`, `amount_paid`, `payment_status`, `due_date`, `paid_at`) VALUES
   (1, 1, 'PT-2026-001', 4060000, 4060000, 'paid', '2026-12-05', '2026-12-01 09:30:00'),

@@ -12,6 +12,12 @@ export { useAuth } from './hooks/useAuth';
 export { usePermission } from './hooks/usePermission';
 
 export {
+  formatCheckinClosedReason,
+  formatSessionStatusLabel,
+  pickDefaultAttendanceSchedule,
+} from './utils/scheduleSelection';
+
+export {
   collectTuitionPayment,
   createRefundRequest,
   createStaffClass,
@@ -30,6 +36,7 @@ export {
   toggleScheduleCheckin,
   updateUserRole,
 } from './services/workspaceService';
+export type { UpdateUserRoleOptions } from './services/workspaceService';
 
 export {
   buildAuthModalHref,
@@ -80,6 +87,7 @@ export type {
   RegisterPayload,
   RegisterResponseData,
   ScheduleOverviewRow,
+  SessionStatus,
   StaffOverviewData,
   StudentDashboardData,
   StudentGradeRow,

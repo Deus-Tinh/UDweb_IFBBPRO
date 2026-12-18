@@ -16,14 +16,29 @@ export async function fetchAdminOverview(): Promise<AdminOverviewData> {
   return res.data;
 }
 
+export interface UpdateUserRoleOptions {
+  isActive?: boolean;
+  teacherProfileId?: number;
+  studentProfileId?: number;
+}
+
 export async function updateUserRole(
   userId: number,
   role: Exclude<UserRole, 'admin'>,
-  isActive?: boolean,
+  isActiveOrOptions?: boolean | UpdateUserRoleOptions,
 ): Promise<void> {
+  const options: UpdateUserRoleOptions =
+    typeof isActiveOrOptions === 'boolean'
+      ? { isActive: isActiveOrOptions }
+      : (isActiveOrOptions ?? {});
   await httpRequest<ApiResponse<{ id: number; role: UserRole }>>(`/admin/users/${userId}/role`, {
     method: 'PATCH',
-    body: { role, isActive },
+    body: {
+      role,
+      isActive: options.isActive,
+      teacherProfileId: options.teacherProfileId,
+      studentProfileId: options.studentProfileId,
+    },
   });
 }
 
@@ -158,10 +173,11 @@ export async function markStudentAttendance(
   classId: number,
   payload: {
     studentId: number;
-    scheduleId?: number;
-    sessionDate: string;
+    scheduleId: number;
+    sessionDate?: string;
     status: AttendanceRecordRow['status'];
     note?: string;
+    overrideReason?: string;
   },
 ): Promise<string> {
   const res = await httpRequest<ApiResponse<{ status: string }>>(
@@ -203,12 +219,20 @@ export async function fetchStudentDashboard(studentId?: number): Promise<Student
 export async function submitStudentCheckIn(
   scheduleId: number,
   studentId?: number,
+  overrideReason?: string,
 ): Promise<string> {
+  const body: { scheduleId: number; studentId?: number; overrideReason?: string } = { scheduleId };
+  if (studentId !== undefined) {
+    body.studentId = studentId;
+  }
+  if (overrideReason !== undefined && overrideReason.trim() !== '') {
+    body.overrideReason = overrideReason.trim();
+  }
   const res = await httpRequest<ApiResponse<{ scheduleId: number; status: string }>>(
     '/student/attendance/check-in',
     {
       method: 'POST',
-      body: studentId !== undefined ? { scheduleId, studentId } : { scheduleId },
+      body,
     },
   );
   return res.message ?? 'Điểm danh thành công.';

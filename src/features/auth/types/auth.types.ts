@@ -2,6 +2,8 @@ export type UserRole = 'admin' | 'staff' | 'teacher' | 'student';
 
 export type AccountStatus = 'active' | 'pending_verification' | 'disabled';
 
+export type SessionStatus = 'scheduled' | 'ongoing' | 'completed' | 'cancelled' | 'rescheduled';
+
 export type PermissionKey =
   | 'system:manage_roles'
   | 'audit:view'
@@ -82,6 +84,11 @@ export interface AdminUserRow {
   isActive: number | boolean;
   accountStatus?: AccountStatus;
   verificationExpiresAt?: string | null;
+  sessionVersion?: number;
+  teacherId?: number | null;
+  teacherCode?: string | null;
+  studentId?: number | null;
+  studentCode?: string | null;
   createdAt: string;
 }
 
@@ -100,6 +107,7 @@ export interface ClassOverviewRow {
 
 export interface TeacherSummaryRow {
   id: number;
+  userId?: number | null;
   teacherCode: string;
   fullName: string;
   email?: string;
@@ -110,6 +118,7 @@ export interface TeacherSummaryRow {
 
 export interface StudentSummaryRow {
   id: number;
+  userId?: number | null;
   studentCode: string;
   fullName: string;
   phone: string;
@@ -125,8 +134,16 @@ export interface ScheduleOverviewRow {
   title: string;
   eventDate: string;
   timeSlot: string;
+  startAt?: string | null;
+  endAt?: string | null;
   location: string;
+  sessionStatus?: SessionStatus;
   checkinOpen: number | boolean;
+  isLocked?: number | boolean;
+  effectiveCheckinOpen?: boolean;
+  canTeacherMarkAttendance?: boolean;
+  canTeacherOpenCheckin?: boolean;
+  checkinClosedReason?: string | null;
   summary?: string;
 }
 
@@ -220,6 +237,8 @@ export interface AttendanceRecordRow {
   classId?: number;
   classCode?: string;
   scheduleId?: number | null;
+  scheduleTitle?: string | null;
+  timeSlot?: string | null;
   studentId?: number;
   studentCode?: string;
   fullName?: string;

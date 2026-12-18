@@ -34,14 +34,17 @@ function handle_staff_routes(PDO $pdo, string $method, string $path): bool
              ORDER BY c.id DESC'
         )->fetchAll();
 
-        $schedules = $pdo->query(
-            'SELECT s.id, s.schedule_code AS scheduleCode, s.class_id AS classId, c.class_code AS classCode,
-                    s.title, s.event_date AS eventDate, s.time_slot AS timeSlot, s.location, s.checkin_open AS checkinOpen
+        $schStmt = $pdo->query(
+            "SELECT s.id, s.schedule_code AS scheduleCode, s.class_id AS classId, c.class_code AS classCode,
+                    s.title, s.event_date AS eventDate, s.time_slot AS timeSlot,
+                    s.start_at AS startAt, s.end_at AS endAt, s.location,
+                    s.session_status AS sessionStatus, s.checkin_open AS checkinOpen, s.is_locked AS isLocked
              FROM schedules s
              JOIN classes c ON c.id = s.class_id
-             WHERE s.schedule_type = "class_session"
-             ORDER BY s.event_date ASC, s.id ASC'
-        )->fetchAll();
+             WHERE s.schedule_type = 'class_session'
+             ORDER BY COALESCE(s.start_at, CONCAT(s.event_date, ' 00:00:00')) ASC, s.id ASC"
+        );
+        $schedules = array_map(static fn($row) => enrich_schedule_row($row), $schStmt->fetchAll());
 
         $invoices = $pdo->query(
             'SELECT ti.id, ti.invoice_code AS invoiceCode, ti.enrollment_id AS enrollmentId,
@@ -146,12 +149,21 @@ function handle_staff_routes(PDO $pdo, string $method, string $path): bool
             send_error('VALIDATION_ERROR', 'Ngày học phải theo định dạng YYYY-MM-DD.', 400);
         }
 
+        $bounds = parse_time_slot_bounds($eventDate, $timeSlot);
+        if ($bounds === null) {
+            send_error(
+                'VALIDATION_ERROR',
+                'Ca học phải đúng định dạng HH:MM - HH:MM (giờ kết thúc sau giờ bắt đầu).',
+                400
+            );
+        }
+
         $code = 'SCH-' . strtoupper(substr(bin2hex(random_bytes(3)), 0, 5));
         $stmt = $pdo->prepare(
-            'INSERT INTO schedules (class_id, schedule_type, schedule_code, title, event_date, time_slot, location, registration_status, checkin_open, summary)
-             VALUES (?, "class_session", ?, ?, ?, ?, ?, "open", 0, "Buổi học do phòng Giáo vụ xếp lịch.")'
+            'INSERT INTO schedules (class_id, schedule_type, schedule_code, title, event_date, time_slot, start_at, end_at, location, registration_status, session_status, checkin_open, is_locked, summary)
+             VALUES (?, "class_session", ?, ?, ?, ?, ?, ?, ?, "open", "scheduled", 0, 0, "Buổi học do phòng Giáo vụ xếp lịch.")'
         );
-        $stmt->execute([$classId, $code, $title, $eventDate, $timeSlot, $location]);
+        $stmt->execute([$classId, $code, $title, $eventDate, $bounds['normalizedSlot'], $bounds['startAt'], $bounds['endAt'], $location]);
         $newId = (int) $pdo->lastInsertId();
 
         record_audit_log($pdo, $user, 'CREATE_SCHEDULE', 'schedules', $newId, sprintf('Xếp lịch lớp #%d: %s (%s)', $classId, $title, $eventDate));
