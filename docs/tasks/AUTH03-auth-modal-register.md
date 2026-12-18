@@ -79,4 +79,4 @@ Hoàn thiện Chặng 1 của luồng tài khoản người dùng trên cổng t
 
 ## 10. Handover
 
-- Nếu database XAMPP đã được tạo từ bản `AUTH01`, chạy file `docs/database/migrations/20261217_auth03_register_security.sql` (hoặc import lại `docs/database/schema.sql`) và chạy `.\backend-php\sync-to-xampp.ps1` để cập nhật API trước khi kiểm thử trên trình duyệt.
+- Nếu database XAMPP đã được tạo từ bản `AUTH01`, nạp file migration chuẩn UTF-8 bằng `mysql.exe --default-character-set=utf8mb4 -u root -e "SOURCE docs/database/migrations/20261217_auth03_register_security.sql"` (hoặc Import trực tiếp trong phpMyAdmin, tránh dùng pipe `Get-Content | mysql.exe` trên Windows PowerShell 5.1 dễ làm hỏng dấu tiếng Việt) và chạy `.\backend-php\sync-to-xampp.ps1` để cập nhật API trước khi kiểm thử trên trình duyệt.

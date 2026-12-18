@@ -143,19 +143,20 @@
 }
 
 .portal-header__inner {
+  max-width: none;
   height: 72px;
+  padding: 0 1.5rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.65rem;
+  gap: 1rem;
 }
 
 .portal-brand {
   display: inline-flex;
   align-items: center;
-  gap: 0.6rem;
+  gap: 0.65rem;
   flex: 0 1 auto;
-  max-width: 335px;
   min-width: 0;
 }
 
@@ -2324,6 +2325,10 @@
 
 /* ---------------- Responsive Breakpoints ---------------- */
 @media (max-width: 1180px) {
+  .portal-header__inner {
+    padding: 0 1.25rem;
+  }
+
   .portal-nav,
   .portal-header__actions,
   .portal-topbar__info {
@@ -2332,7 +2337,6 @@
 
   .portal-brand {
     flex: 1 1 auto;
-    max-width: none;
     min-width: 0;
     justify-content: center;
   }

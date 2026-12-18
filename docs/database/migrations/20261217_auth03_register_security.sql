@@ -3,117 +3,123 @@
 -- Task: AUTH03 — Auth Modal (Login & Register), Pending Verification Lifecycle,
 --       Student Profile Link Protection & Auth Rate Limiting
 -- Safe & Idempotent: Preserves 100% of existing data; safe to run multiple times
--- Compatible with MariaDB 10.4+ (XAMPP) and MySQL 8.0+
+-- Uses dynamic PREPARE/EXECUTE (avoids mysql.proc stored procedures on MariaDB 10.4)
+-- Compatible with MariaDB 10.4+ (XAMPP), MySQL 8.0+, and phpMyAdmin Import
 -- ============================================================================
+
+SET NAMES utf8mb4;
 
 USE `ifbbpro_center`;
 
--- 0. Kiem tra du lieu hien tai truoc khi them UNIQUE cho students.user_id
--- Neu co bat ky user_id (khac NULL) nao dang gan cho >1 ho so hoc vien thi dung lai an toan.
-DROP PROCEDURE IF EXISTS `sp_auth03_migrate`;
-DELIMITER $$
-CREATE PROCEDURE `sp_auth03_migrate`()
-BEGIN
-  DECLARE v_dup_count INT DEFAULT 0;
+-- 1. Bo sung users.account_status phan biet active / pending_verification / disabled
+SET @has_account_status := (
+  SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'account_status'
+);
+SET @sql := IF(
+  @has_account_status = 0,
+  "ALTER TABLE `users` ADD COLUMN `account_status` ENUM('active', 'pending_verification', 'disabled') NOT NULL DEFAULT 'active' AFTER `is_active`",
+  'SELECT 1'
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
-  SELECT COUNT(*) INTO v_dup_count
-  FROM (
-    SELECT `user_id`
-    FROM `students`
-    WHERE `user_id` IS NOT NULL
-    GROUP BY `user_id`
-    HAVING COUNT(*) > 1
-  ) AS dup_check;
+SET @sql := IF(
+  @has_account_status = 0,
+  "UPDATE `users` SET `account_status` = CASE WHEN `is_active` = 1 THEN 'active' ELSE 'disabled' END",
+  'SELECT 1'
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
-  IF v_dup_count > 0 THEN
-    SIGNAL SQLSTATE '45000'
-      SET MESSAGE_TEXT = 'AUTH03 migration aborted: duplicate non-null students.user_id detected. Resolve duplicates before adding UNIQUE constraint.';
-  END IF;
+-- 2. Bo sung users.verification_expires_at va index idx_users_status_expiry
+SET @sql := IF(
+  (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+   WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'verification_expires_at') = 0,
+  'ALTER TABLE `users` ADD COLUMN `verification_expires_at` DATETIME NULL AFTER `account_status`',
+  'SELECT 1'
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
-  -- 1. Bo sung users.account_status phan biet active / pending_verification / disabled
-  IF NOT EXISTS (
-    SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
-    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'account_status'
-  ) THEN
-    ALTER TABLE `users`
-      ADD COLUMN `account_status` ENUM('active', 'pending_verification', 'disabled') NOT NULL DEFAULT 'active'
-      AFTER `is_active`;
+SET @sql := IF(
+  (SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS
+   WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND INDEX_NAME = 'idx_users_status_expiry') = 0,
+  'ALTER TABLE `users` ADD KEY `idx_users_status_expiry` (`account_status`, `verification_expires_at`)',
+  'SELECT 1'
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
-    UPDATE `users`
-    SET `account_status` = CASE WHEN `is_active` = 1 THEN 'active' ELSE 'disabled' END;
-  END IF;
+-- 3. Nang cap students.user_id len UNIQUE (tu dong chan voi loi 1062 neu du lieu co trung user_id khac NULL)
+SET @sql := IF(
+  (SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS
+   WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'students' AND INDEX_NAME = 'uq_students_user') = 0,
+  'ALTER TABLE `students` ADD UNIQUE KEY `uq_students_user` (`user_id`)',
+  'SELECT 1'
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
-  -- 2. Bo sung users.verification_expires_at cho tai khoan cho xac minh
-  IF NOT EXISTS (
-    SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
-    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'verification_expires_at'
-  ) THEN
-    ALTER TABLE `users`
-      ADD COLUMN `verification_expires_at` DATETIME NULL
-      AFTER `account_status`;
-  END IF;
+SET @sql := IF(
+  (SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS
+   WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'students' AND INDEX_NAME = 'idx_students_user') > 0,
+  'ALTER TABLE `students` DROP KEY `idx_students_user`',
+  'SELECT 1'
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
-  IF NOT EXISTS (
-    SELECT 1 FROM INFORMATION_SCHEMA.STATISTICS
-    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND INDEX_NAME = 'idx_users_status_expiry'
-  ) THEN
-    ALTER TABLE `users`
-      ADD KEY `idx_users_status_expiry` (`account_status`, `verification_expires_at`);
-  END IF;
+-- 4. Bo sung index tra cuu students.email phuc vu khoa dong FOR UPDATE khi dang ky
+SET @sql := IF(
+  (SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS
+   WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'students' AND INDEX_NAME = 'idx_students_email') = 0,
+  'ALTER TABLE `students` ADD KEY `idx_students_email` (`email`)',
+  'SELECT 1'
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
-  -- 3. Nang cap students.user_id len UNIQUE (1 tai khoan <-> toi da 1 ho so hoc vien; cho phep nhieu NULL)
-  IF NOT EXISTS (
-    SELECT 1 FROM INFORMATION_SCHEMA.STATISTICS
-    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'students' AND INDEX_NAME = 'uq_students_user'
-  ) THEN
-    ALTER TABLE `students`
-      ADD UNIQUE KEY `uq_students_user` (`user_id`);
-  END IF;
+-- 5. Cho phep audit_logs.actor_user_id mang NULL + ON DELETE SET NULL
+SET @audit_not_null := (
+  SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'audit_logs'
+    AND COLUMN_NAME = 'actor_user_id'
+    AND IS_NULLABLE = 'NO'
+);
 
-  IF EXISTS (
-    SELECT 1 FROM INFORMATION_SCHEMA.STATISTICS
-    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'students' AND INDEX_NAME = 'idx_students_user'
-  ) THEN
-    ALTER TABLE `students`
-      DROP KEY `idx_students_user`;
-  END IF;
+SET @has_fk_audit := (
+  SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS
+  WHERE TABLE_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'audit_logs'
+    AND CONSTRAINT_NAME = 'fk_audit_actor'
+);
 
-  -- 4. Bo sung index tra cuu students.email phuc vu khoa dong FOR UPDATE khi dang ky
-  IF NOT EXISTS (
-    SELECT 1 FROM INFORMATION_SCHEMA.STATISTICS
-    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'students' AND INDEX_NAME = 'idx_students_email'
-  ) THEN
-    ALTER TABLE `students`
-      ADD KEY `idx_students_email` (`email`);
-  END IF;
+SET @sql := IF(
+  @audit_not_null > 0 AND @has_fk_audit > 0,
+  'ALTER TABLE `audit_logs` DROP FOREIGN KEY `fk_audit_actor`',
+  'SELECT 1'
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
-  -- 5. Cho phep audit_logs.actor_user_id mang NULL + ON DELETE SET NULL
-  -- de giu nguyen lich su audit khi don dep tai khoan pending_verification het han/bi tu choi
-  IF EXISTS (
-    SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
-    WHERE TABLE_SCHEMA = DATABASE()
-      AND TABLE_NAME = 'audit_logs'
-      AND COLUMN_NAME = 'actor_user_id'
-      AND IS_NULLABLE = 'NO'
-  ) THEN
-    IF EXISTS (
-      SELECT 1 FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS
-      WHERE TABLE_SCHEMA = DATABASE()
-        AND TABLE_NAME = 'audit_logs'
-        AND CONSTRAINT_NAME = 'fk_audit_actor'
-    ) THEN
-      ALTER TABLE `audit_logs` DROP FOREIGN KEY `fk_audit_actor`;
-    END IF;
-
-    ALTER TABLE `audit_logs`
-      MODIFY COLUMN `actor_user_id` INT UNSIGNED NULL,
-      ADD CONSTRAINT `fk_audit_actor` FOREIGN KEY (`actor_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL;
-  END IF;
-END$$
-DELIMITER ;
-
-CALL `sp_auth03_migrate`();
-DROP PROCEDURE IF EXISTS `sp_auth03_migrate`;
+SET @sql := IF(
+  @audit_not_null > 0,
+  'ALTER TABLE `audit_logs` MODIFY COLUMN `actor_user_id` INT UNSIGNED NULL, ADD CONSTRAINT `fk_audit_actor` FOREIGN KEY (`actor_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL',
+  'SELECT 1'
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
 -- 6. Bang hang doi xac minh thu cong lien ket ho so hoc vien (Truong hop B & C)
 CREATE TABLE IF NOT EXISTS `student_link_requests` (
