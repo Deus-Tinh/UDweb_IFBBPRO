@@ -12,13 +12,12 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 from pymysql.connections import Connection
 
-from app.config import load_app_config
+from app.config import can_auto_activate_registration, load_app_config
 from app.core.audit import record_audit_log_strict
 from app.core.auth import (
     cleanup_inactive_pending_registrations,
     hash_user_password,
     hydrate_user_context,
-    is_local_dev_host,
     is_valid_email,
     issue_access_token,
     normalize_vn_phone,
@@ -247,18 +246,10 @@ def auth_register(
     consume_rate_limit_or_fail(conn, "register_email", email, 5, 900, 900)
 
     auth_config = load_app_config().get("auth", {})
-    email_verification_enabled = bool(auth_config.get("email_verification_enabled", False))
-    allow_localhost_auto_activate = bool(
-        auth_config.get("allow_unverified_localhost_signup", True)
-    )
-    host_header = request.headers.get("host")
-
-    if (
-        not is_local_dev_host(host_header) or not allow_localhost_auto_activate
-    ) and not email_verification_enabled:
+    if not can_auto_activate_registration():
         raise ApiError(
             "EMAIL_VERIFICATION_REQUIRED",
-            "Hệ thống yêu cầu kích hoạt dịch vụ xác minh quyền sở hữu email trước khi mở đăng ký trực tuyến trên môi trường này.",
+            "Hệ thống chưa mở đăng ký trực tuyến trên môi trường Production khi dịch vụ xác minh email (OTP/Link) chưa được kích hoạt.",
             503,
         )
 
@@ -350,7 +341,7 @@ def auth_register(
             hydrated_user = hydrate_user_context(conn, user_row)
             commit_tx(conn)
 
-            token = issue_access_token(user_row, host_header=host_header)
+            token = issue_access_token(user_row)
             return success_response(
                 {
                     "status": "ACTIVE",

@@ -8,6 +8,13 @@ import {
   createStaffSchedule,
   createStaffStudent,
   fetchStaffOverview,
+  formatInvoiceStatusLabel,
+  formatRefundPayoutLabel,
+  getDisbursedRefundAmount,
+  getNetPaidAmount,
+  getPendingPayoutAmount,
+  getRefundableBalance,
+  getRemainingBalance,
   usePermission,
 } from '@/features/auth';
 import type { RefundCategory, StaffOverviewData, TuitionInvoiceRow } from '@/features/auth';
@@ -18,42 +25,6 @@ type StaffTab = 'students' | 'classes' | 'schedules' | 'tuition';
 
 function formatMoney(value: number): string {
   return `${new Intl.NumberFormat('vi-VN').format(value)} đ`;
-}
-
-function getRemainingBalance(inv: TuitionInvoiceRow): number {
-  if (
-    inv.paymentStatus === 'paid' ||
-    inv.paymentStatus === 'partially_refunded' ||
-    inv.paymentStatus === 'refunded'
-  ) {
-    return 0;
-  }
-  return inv.remainingBalance ?? Math.max(0, Number(inv.amountDue) - Number(inv.amountPaid));
-}
-
-function getRefundableBalance(inv: TuitionInvoiceRow): number {
-  if (inv.paymentStatus === 'refunded') {
-    return 0;
-  }
-  if (inv.refundableBalance !== undefined) {
-    return Math.max(0, Number(inv.refundableBalance));
-  }
-  return Math.max(0, Number(inv.amountPaid) - Number(inv.amountRefunded ?? 0));
-}
-
-function formatPaymentStatusLabel(status: TuitionInvoiceRow['paymentStatus']): string {
-  switch (status) {
-    case 'unpaid':
-      return 'Chưa đóng';
-    case 'partial':
-      return 'Đóng một phần';
-    case 'paid':
-      return 'Đã thu đủ';
-    case 'partially_refunded':
-      return 'Hoàn một phần';
-    case 'refunded':
-      return 'Đã hoàn đủ';
-  }
 }
 
 function buildCollectDrafts(invoices: TuitionInvoiceRow[]): Record<number, string> {
@@ -623,7 +594,7 @@ export function StaffWorkspacePage() {
                         <th>Học viên / Lớp</th>
                         <th>Phải thu</th>
                         <th>Đã thu</th>
-                        <th>Đã hoàn</th>
+                        <th>Đã chi hoàn</th>
                         <th>Thực thu</th>
                         <th>Còn nợ</th>
                         <th>Trạng thái</th>
@@ -633,9 +604,9 @@ export function StaffWorkspacePage() {
                     <tbody>
                       {data.invoices.map((inv) => {
                         const remaining = getRemainingBalance(inv);
-                        const refundedAmount = Number(inv.amountRefunded ?? 0);
-                        const netPaidAmount =
-                          inv.netPaid ?? Math.max(0, Number(inv.amountPaid) - refundedAmount);
+                        const disbursedAmount = getDisbursedRefundAmount(inv);
+                        const pendingPayoutAmount = getPendingPayoutAmount(inv);
+                        const netPaidAmount = getNetPaidAmount(inv);
                         const isOpen =
                           inv.paymentStatus !== 'paid' &&
                           inv.paymentStatus !== 'partially_refunded' &&
@@ -653,7 +624,14 @@ export function StaffWorkspacePage() {
                             </td>
                             <td>{formatMoney(Number(inv.amountDue))}</td>
                             <td>{formatMoney(Number(inv.amountPaid))}</td>
-                            <td>{formatMoney(refundedAmount)}</td>
+                            <td>
+                              {formatMoney(disbursedAmount)}
+                              {pendingPayoutAmount > 0 && (
+                                <div className="rbac-muted">
+                                  Chờ chi: {formatMoney(pendingPayoutAmount)}
+                                </div>
+                              )}
+                            </td>
                             <td>
                               <strong>{formatMoney(netPaidAmount)}</strong>
                             </td>
@@ -662,7 +640,7 @@ export function StaffWorkspacePage() {
                                 {formatMoney(remaining)}
                               </strong>
                             </td>
-                            <td>{formatPaymentStatusLabel(inv.paymentStatus)}</td>
+                            <td>{formatInvoiceStatusLabel(inv, 'staff')}</td>
                             <td>
                               {isOpen ? (
                                 <div className="rbac-collect-group">
@@ -853,13 +831,7 @@ export function StaffWorkspacePage() {
                                 {rf.status}
                               </span>
                             </td>
-                            <td>
-                              {rf.disbursedAt
-                                ? 'Đã chi'
-                                : rf.status === 'approved'
-                                  ? 'Chờ chi'
-                                  : '—'}
-                            </td>
+                            <td>{formatRefundPayoutLabel(rf)}</td>
                           </tr>
                         ))}
                       </tbody>

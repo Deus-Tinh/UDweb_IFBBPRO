@@ -3,6 +3,7 @@ from __future__ import annotations
 import sys
 from typing import Any
 
+import pymysql
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 from pymysql.connections import Connection
@@ -18,6 +19,7 @@ from app.core.schedule_helpers import (
     evaluate_schedule_checkin_state,
     format_checkin_closed_message,
 )
+from app.core.tuition_helpers import INVOICE_AGGREGATE_COLUMNS_SQL, enrich_invoice_row
 from app.db import (
     begin_tx,
     commit_tx,
@@ -154,34 +156,20 @@ def student_dashboard(
     raw_tuition = serialize_rows(
         query_all(
             conn,
-            """SELECT ti.id, ti.invoice_code AS invoiceCode, c.class_code AS classCode, co.title AS courseTitle,
-                      ti.amount_due AS amountDue, ti.amount_paid AS amountPaid,
-                      GREATEST(
-                          ti.amount_refunded,
-                          COALESCE((SELECT SUM(r.amount) FROM refund_requests r WHERE r.invoice_id = ti.id AND r.status = 'approved'), 0)
-                      ) AS amountRefunded,
-                      ti.payment_status AS paymentStatus, ti.due_date AS dueDate, ti.paid_at AS paidAt
-               FROM tuition_invoices ti
-               JOIN enrollments e ON e.id = ti.enrollment_id
-               JOIN classes c ON c.id = e.class_id
-               JOIN courses co ON co.id = c.course_id
-               WHERE e.student_id = %s
-               ORDER BY ti.id DESC""",
+            f"""SELECT ti.id, ti.invoice_code AS invoiceCode, c.class_code AS classCode, co.title AS courseTitle,
+                       ti.amount_due AS amountDue, ti.amount_paid AS amountPaid,
+                       {INVOICE_AGGREGATE_COLUMNS_SQL},
+                       ti.payment_status AS paymentStatus, ti.due_date AS dueDate, ti.paid_at AS paidAt
+                FROM tuition_invoices ti
+                JOIN enrollments e ON e.id = ti.enrollment_id
+                JOIN classes c ON c.id = e.class_id
+                JOIN courses co ON co.id = c.course_id
+                WHERE e.student_id = %s
+                ORDER BY ti.id DESC""",
             (student_id,),
         )
     )
-
-    tuition_invoices: list[dict[str, Any]] = []
-    for inv in raw_tuition:
-        due = int(inv["amountDue"])
-        paid = int(inv["amountPaid"])
-        refunded = int(inv["amountRefunded"])
-        status = str(inv["paymentStatus"])
-        is_closed = status in {"paid", "partially_refunded", "refunded"}
-        inv["amountRefunded"] = refunded
-        inv["netPaid"] = max(0, paid - refunded)
-        inv["remainingBalance"] = 0 if is_closed else max(0, due - paid)
-        tuition_invoices.append(inv)
+    tuition_invoices = [enrich_invoice_row(inv) for inv in raw_tuition]
 
     return success_response(
         {
@@ -226,89 +214,113 @@ def student_check_in(
             400,
         )
 
-    schedule = query_one(
-        conn,
-        """SELECT id, class_id, schedule_type, title, event_date, time_slot,
-                  start_at, end_at, session_status, is_locked, checkin_open
-           FROM schedules
-           WHERE id = %s AND schedule_type = 'class_session'
-           LIMIT 1""",
-        (schedule_id,),
-    )
-    if schedule is None or schedule["class_id"] is None:
-        raise ApiError("NOT_FOUND", "Không tìm thấy buổi học.", 404)
-
-    class_id = int(schedule["class_id"])
-    assert_student_enrolled_class(conn, target_student_id, class_id)
-
-    eval_state = evaluate_schedule_checkin_state(schedule)
-    if eval_state["sessionStatus"] in {"cancelled", "rescheduled"}:
-        raise ApiError(
-            "SESSION_NOT_ACTIVE",
-            format_checkin_closed_message(eval_state["checkinClosedReason"]),
-            400,
-        )
-
-    needs_override = not eval_state["effectiveCheckinOpen"]
-    if not is_admin:
-        if needs_override:
-            reason_code = eval_state["checkinClosedReason"] or "CHECKIN_CLOSED"
-            raise ApiError(
-                reason_code, format_checkin_closed_message(reason_code), 400
-            )
-
-        existing_att = query_one(
-            conn,
-            "SELECT id, status, marked_by_role FROM attendance WHERE schedule_id = %s AND student_id = %s LIMIT 1",
-            (schedule_id, target_student_id),
-        )
-        if existing_att is not None:
-            raise ApiError(
-                "ALREADY_MARKED",
-                "Buổi học này đã có bản ghi điểm danh trước đó, học viên không thể tự ghi đè.",
-                409,
-            )
-    elif needs_override and override_reason == "":
-        raise ApiError(
-            "OVERRIDE_REASON_REQUIRED",
-            "Admin check-in hộ ngoài khung giờ mở cổng bắt buộc nhập lý do.",
-            400,
-        )
-
-    marked_by_role = "admin" if is_admin else "student"
-    note = (
-        (
-            f"Admin check-in ngoại lệ: {override_reason}"
-            if needs_override
-            else "Admin điểm danh hộ học viên"
-        )
-        if is_admin
-        else "Học viên tự điểm danh trực tuyến"
-    )
-
-    raw_event_date = schedule["event_date"]
-    session_date = (
-        raw_event_date.strftime("%Y-%m-%d")
-        if hasattr(raw_event_date, "strftime")
-        else str(raw_event_date)
-    )
-
     begin_tx(conn)
     try:
-        execute_stmt(
+        # Lock schedule row at write time so checkin_open/session_status toggles cannot race
+        schedule = query_one(
             conn,
-            """INSERT INTO attendance
-               (class_id, schedule_id, student_id, session_date, status, marked_by_role, checked_in_at, note)
-               VALUES (%s, %s, %s, %s, 'present', %s, NOW(), %s)
-               ON DUPLICATE KEY UPDATE
-                 class_id = VALUES(class_id),
-                 session_date = VALUES(session_date),
-                 status = 'present',
-                 marked_by_role = VALUES(marked_by_role),
-                 checked_in_at = NOW(),
-                 note = VALUES(note)""",
-            (class_id, schedule_id, target_student_id, session_date, marked_by_role, note),
+            """SELECT id, class_id, schedule_type, title, event_date, time_slot,
+                      start_at, end_at, session_status, is_locked, checkin_open
+               FROM schedules
+               WHERE id = %s AND schedule_type = 'class_session'
+               LIMIT 1
+               FOR UPDATE""",
+            (schedule_id,),
         )
+        if schedule is None or schedule["class_id"] is None:
+            rollback_tx(conn)
+            raise ApiError("NOT_FOUND", "Không tìm thấy buổi học.", 404)
+
+        class_id = int(schedule["class_id"])
+        assert_student_enrolled_class(conn, target_student_id, class_id)
+
+        eval_state = evaluate_schedule_checkin_state(schedule)
+        if eval_state["sessionStatus"] in {"cancelled", "rescheduled"}:
+            rollback_tx(conn)
+            raise ApiError(
+                "SESSION_NOT_ACTIVE",
+                format_checkin_closed_message(eval_state["checkinClosedReason"]),
+                400,
+            )
+
+        needs_override = not eval_state["effectiveCheckinOpen"]
+        if not is_admin:
+            if needs_override:
+                rollback_tx(conn)
+                reason_code = eval_state["checkinClosedReason"] or "CHECKIN_CLOSED"
+                raise ApiError(
+                    reason_code, format_checkin_closed_message(reason_code), 400
+                )
+        elif needs_override and override_reason == "":
+            rollback_tx(conn)
+            raise ApiError(
+                "OVERRIDE_REASON_REQUIRED",
+                "Admin check-in hộ ngoài khung giờ mở cổng bắt buộc nhập lý do.",
+                400,
+            )
+
+        marked_by_role = "admin" if is_admin else "student"
+        note = (
+            (
+                f"Admin check-in ngoại lệ: {override_reason}"
+                if needs_override
+                else "Admin điểm danh hộ học viên"
+            )
+            if is_admin
+            else "Học viên tự điểm danh trực tuyến"
+        )
+
+        raw_event_date = schedule["event_date"]
+        session_date = (
+            raw_event_date.strftime("%Y-%m-%d")
+            if hasattr(raw_event_date, "strftime")
+            else str(raw_event_date)
+        )
+
+        if not is_admin:
+            # Student self check-in can ONLY insert a new attendance row; NEVER overwrite existing rows
+            try:
+                execute_stmt(
+                    conn,
+                    """INSERT INTO attendance
+                       (class_id, schedule_id, student_id, session_date, status, marked_by_role, checked_in_at, note)
+                       VALUES (%s, %s, %s, %s, 'present', 'student', NOW(), %s)""",
+                    (class_id, schedule_id, target_student_id, session_date, note),
+                )
+            except pymysql.err.IntegrityError as exc:
+                err_code = int(exc.args[0]) if exc.args else 0
+                is_dup_attendance = err_code == 1062 and (
+                    "uq_attendance_schedule_student" in str(exc)
+                    or query_one(
+                        conn,
+                        "SELECT id FROM attendance WHERE schedule_id = %s AND student_id = %s LIMIT 1",
+                        (schedule_id, target_student_id),
+                    )
+                    is not None
+                )
+                rollback_tx(conn)
+                if is_dup_attendance:
+                    raise ApiError(
+                        "ALREADY_MARKED",
+                        "Buổi học này đã có bản ghi điểm danh trước đó, học viên không thể tự ghi đè.",
+                        409,
+                    ) from exc
+                raise
+        else:
+            execute_stmt(
+                conn,
+                """INSERT INTO attendance
+                   (class_id, schedule_id, student_id, session_date, status, marked_by_role, checked_in_at, note)
+                   VALUES (%s, %s, %s, %s, 'present', %s, NOW(), %s)
+                   ON DUPLICATE KEY UPDATE
+                     class_id = VALUES(class_id),
+                     session_date = VALUES(session_date),
+                     status = 'present',
+                     marked_by_role = VALUES(marked_by_role),
+                     checked_in_at = NOW(),
+                     note = VALUES(note)""",
+                (class_id, schedule_id, target_student_id, session_date, marked_by_role, note),
+            )
 
         if is_admin and needs_override:
             action = "ADMIN_STUDENT_CHECKIN_OVERRIDE"
@@ -326,6 +338,10 @@ def student_check_in(
 
         commit_tx(conn)
     except ApiError:
+        if in_transaction(conn):
+            rollback_tx(conn)
+        raise
+    except pymysql.MySQLError:
         if in_transaction(conn):
             rollback_tx(conn)
         raise

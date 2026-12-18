@@ -120,43 +120,77 @@ Mở trình duyệt tại địa chỉ Vite in ra (mặc định `http://localho
 
 ### Chuẩn bị cơ sở dữ liệu & Backend Python FastAPI (`backend-py/`)
 
-1. Mở **XAMPP Control Panel** và bật **MySQL** (Apache chỉ cần nếu muốn dùng phpMyAdmin).
-2. **Cài đặt mới (Fresh Install) trên môi trường trống:**
-   - Nạp cấu trúc 17 bảng chuẩn UTF-8 từ `docs/database/schema.sql` (chỉ chứa DDL, không ghi đè dữ liệu):
-     ```powershell
-     D:\xampp\mysql\bin\mysql.exe --default-character-set=utf8mb4 -u root -e "SOURCE docs/database/schema.sql;"
-     ```
-   - Tạo môi trường ảo Python 3.11+ & cài dependencies trong `backend-py/`:
-     ```powershell
-     python -m venv --system-site-packages backend-py\.venv
-     backend-py\.venv\Scripts\python.exe -m pip install -r backend-py\requirements.txt
-     ```
-   - Khởi tạo tài khoản Admin duy nhất qua CLI (không lưu mật khẩu trong Git, không chạy lại khi đã có Admin):
-     ```powershell
-     $env:IFBBPRO_ADMIN_EMAIL = "admin@ifbbpro.edu.vn"
-     $env:IFBBPRO_ADMIN_PASSWORD = "<MatKhauManh_8KyTu+Hoa+KyTuDacBiet>"
-     backend-py\.venv\Scripts\python.exe backend-py\scripts\bootstrap_admin.py
-     ```
-   - _(Tùy chọn cho môi trường dev cục bộ)_ Nạp dữ liệu mẫu (`staff`, `teacher`, `student`, lớp, khóa học) từ `docs/database/seeds/dev_seed.sql` (**tuyệt đối không chạy trên Production**):
-     ```powershell
-     D:\xampp\mysql\bin\mysql.exe --default-character-set=utf8mb4 -u root -e "SOURCE docs/database/seeds/dev_seed.sql;"
-     ```
-3. **Nâng cấp database cũ (Upgrade):**
-   - Sao lưu database ra ngoài thư mục repo trước khi nâng cấp:
-     ```powershell
-     D:\xampp\mysql\bin\mysqldump.exe --default-character-set=utf8mb4 --single-transaction -u root ifbbpro_center --result-file=D:\xampp\tmp\ifbbpro_backup.sql
-     ```
-   - Chạy lần lượt các script chẩn đoán & migration trong `docs/database/migrations/` bằng `SOURCE` với `--default-character-set=utf8mb4` theo đúng thứ tự (`20261217_auth03_register_security.sql` → `20261218_sprint0_schedules_attendance_profiles.sql` → `20261218_sprint0_tuition_partial_refund.sql`; tránh pipe `Get-Content | mysql.exe` trên PowerShell 5.1 làm hỏng dấu tiếng Việt nếu chưa dùng UTF-8; **không** chạy lại `dev_seed.sql`).
-4. Khởi chạy Backend Python FastAPI tại `http://localhost:8000`:
+> Đã kiểm thử thực tế với **Python 3.11.4** (yêu cầu Python `>= 3.11`), MariaDB `10.4.32` (XAMPP), và FastAPI/Uvicorn.
+
+#### Đường cài mới chuẩn trên Windows
+
+1. Mở **XAMPP Control Panel** và bật **MySQL** (cổng mặc định `3306`; Apache chỉ cần nếu muốn dùng phpMyAdmin).
+2. Tạo môi trường ảo Python độc lập (không dùng `--system-site-packages`), cài dependencies đã chốt phiên bản và kiểm tra toàn vẹn:
    ```powershell
-   .\backend-py\start-dev.ps1
+   python -m venv backend-py\.venv
+   .\backend-py\.venv\Scripts\python.exe -m pip install -r backend-py\requirements.txt
+   .\backend-py\.venv\Scripts\python.exe -m pip check
    ```
-   _(Kiểm tra API qua `http://localhost:8000/health` hoặc Swagger UI tại `http://localhost:8000/docs`.)_
-5. **Chạy kiểm thử Backend cô lập trên database QA (`ifbbpro_center_qa`):**
+3. Tạo database sạch và nạp lược đồ 17 bảng UTF-8 từ `docs/database/schema.sql` (chọn DB đích qua `-D`, vì file SQL không chứa `USE` hay `CREATE DATABASE` cứng):
    ```powershell
-   .\backend-py\tests\run-qa-tests.ps1
+   D:\xampp\mysql\bin\mysql.exe --default-character-set=utf8mb4 -u root -e "CREATE DATABASE IF NOT EXISTS ifbbpro_center CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+   D:\xampp\mysql\bin\mysql.exe --default-character-set=utf8mb4 -u root -D ifbbpro_center -e "SOURCE docs/database/schema.sql;"
    ```
-6. Mở `http://localhost:5173/` và bấm **Đăng nhập** / **Đăng ký** trên Header để kiểm thử Modal và phân quyền 4 vai trò (`/admin`, `/staff`, `/teacher`, `/student`).
+4. Khởi tạo tài khoản Admin duy nhất qua CLI (không lưu mật khẩu trong Git, không chạy lại khi đã có Admin):
+   ```powershell
+   $env:IFBBPRO_ADMIN_EMAIL = "admin@ifbbpro.edu.vn"
+   $env:IFBBPRO_ADMIN_PASSWORD = "<MatKhauManh_8KyTu+Hoa+KyTuDacBiet>"
+   .\backend-py\.venv\Scripts\python.exe backend-py\scripts\bootstrap_admin.py
+   ```
+5. _(Chỉ dùng cho môi trường dev cục bộ)_ Nạp dữ liệu mẫu (`staff`, `teacher`, `student`, lớp, khóa học, sổ cái) từ `docs/database/seeds/dev_seed.sql` (**tuyệt đối không chạy trên Production**):
+   ```powershell
+   D:\xampp\mysql\bin\mysql.exe --default-character-set=utf8mb4 -u root -D ifbbpro_center -e "SOURCE docs/database/seeds/dev_seed.sql;"
+   ```
+6. Cấu hình biến môi trường đúng phạm vi (không đưa secret vào Git):
+   - **Chỉ dành cho Backend (`backend-py/`):** `IFBBPRO_APP_ENV` (bắt buộc khai báo: `development` | `test` | `production`; khởi động API trực tiếp mà thiếu biến này sẽ chặn fail-closed, còn `start-dev.ps1` tự đặt `development` khi chưa khai báo), `IFBBPRO_DB_HOST`, `IFBBPRO_DB_PORT`, `IFBBPRO_DB_NAME`, `IFBBPRO_DB_USER`, `IFBBPRO_DB_PASS`, `IFBBPRO_JWT_SECRET` (bắt buộc khóa ngẫu nhiên `>= 32` byte ở `production`), `IFBBPRO_CORS_ORIGINS`, `IFBBPRO_EMAIL_VERIFICATION_ENABLED`.
+   - **Chỉ dành cho Frontend (`Vite / .env`):** `VITE_API_BASE_URL` (mặc định `http://localhost:8000`).
+7. Khởi chạy Backend Python FastAPI (`http://localhost:8000`) và kiểm tra `/health`:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\backend-py\start-dev.ps1
+   ```
+   Xác nhận phản hồi từ `http://localhost:8000/health` trả `{"success":true,"data":{"status":"ok","database":"connected"}}` (Swagger UI tại `http://localhost:8000/docs`).
+8. Mở terminal thứ hai chạy Frontend React (`http://localhost:5173`):
+   ```powershell
+   npm run dev
+   ```
+   Mở `http://localhost:5173/` và bấm **Đăng nhập** / **Đăng ký** trên Header để kiểm thử 4 vai trò (`/admin`, `/staff`, `/teacher`, `/student`).
+
+#### Nâng cấp database cũ bằng migration
+
+> Chỉ áp dụng khi nâng cấp một database đã có dữ liệu từ trước; **không** chạy lại `dev_seed.sql`.
+
+1. Sao lưu database ra ngoài thư mục repo trước khi nâng cấp:
+   ```powershell
+   D:\xampp\mysql\bin\mysqldump.exe --default-character-set=utf8mb4 --single-transaction -u root ifbbpro_center --result-file=D:\xampp\tmp\ifbbpro_backup.sql
+   ```
+2. Chạy 2 script chẩn đoán chỉ đọc để kiểm tra dữ liệu lịch sử cần đối soát (`BUG-01`, `BUG-05`/`BUG-11`):
+   ```powershell
+   D:\xampp\mysql\bin\mysql.exe --default-character-set=utf8mb4 -u root -D ifbbpro_center -e "SOURCE docs/database/migrations/20261218_bug01_attendance_remediation_check.sql;"
+   D:\xampp\mysql\bin\mysql.exe --default-character-set=utf8mb4 -u root -D ifbbpro_center -e "SOURCE docs/database/migrations/20261218_bug05_tuition_reconciliation_check.sql;"
+   ```
+3. Chạy lần lượt 3 file migration bằng `SOURCE` qua `-D ifbbpro_center` (tránh pipe `Get-Content | mysql.exe` trên PowerShell 5.1 làm sai encoding UTF-8):
+   - `docs/database/migrations/20261217_auth03_register_security.sql`
+   - `docs/database/migrations/20261218_sprint0_schedules_attendance_profiles.sql`
+   - `docs/database/migrations/20261218_sprint0_tuition_partial_refund.sql`
+
+#### Chạy bộ kiểm thử QA cô lập
+
+Runner QA mặc định tự tạo DB tạm riêng cho từng lần chạy (`ifbbpro_qa_<8hex>_qa`, và `ifbbpro_legacy_<8hex>_qa` cho suite nâng cấp legacy) rồi tự dọn khi kết thúc — không ghi lên `ifbbpro_center` và không tự xóa DB dùng chung:
+
+```powershell
+# Khuyến nghị: mỗi lần chạy tự dựng DB tạm riêng và tự dọn sau khi pass/fail
+powershell -ExecutionPolicy Bypass -File .\backend-py\tests\run-qa-tests.ps1
+
+# Tùy chọn nâng cao: dùng DB QA đặt tên cố định để kiểm tra chạy lặp không reset
+powershell -ExecutionPolicy Bypass -File .\backend-py\tests\run-qa-tests.ps1 -QaDbName my_feature_qa
+powershell -ExecutionPolicy Bypass -File .\backend-py\tests\run-qa-tests.ps1 -QaDbName my_feature_qa -SkipProvisionFresh
+# Chi xóa/dựng lại DB đã tồn tại khi truyền cờ tường minh -AllowResetExisting (hoặc -KeepDb để giữ DB tạm lại xem log)
+```
 
 ## Các lệnh kiểm tra
 
