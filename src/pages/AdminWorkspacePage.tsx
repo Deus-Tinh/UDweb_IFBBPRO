@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   ASSIGNABLE_ROLES,
   decideRefundRequest,
+  disburseRefundRequest,
   fetchAdminOverview,
   ROLE_SHORT_LABELS,
   updateUserRole,
@@ -95,6 +96,22 @@ export function AdminWorkspacePage() {
       await loadOverview();
     } catch (err) {
       setError(err instanceof HttpClientError ? err.message : 'Xử lý phê duyệt thất bại.');
+    } finally {
+      setDecidingRefundId(null);
+    }
+  };
+
+  const handleDisburseRefund = async (refundId: number) => {
+    if (decidingRefundId !== null) return;
+    setNotice(null);
+    setError(null);
+    setDecidingRefundId(refundId);
+    try {
+      const msg = await disburseRefundRequest(refundId);
+      setNotice(msg);
+      await loadOverview();
+    } catch (err) {
+      setError(err instanceof HttpClientError ? err.message : 'Xác nhận chi tiền thất bại.');
     } finally {
       setDecidingRefundId(null);
     }
@@ -383,8 +400,8 @@ export function AdminWorkspacePage() {
                       <th>Số tiền</th>
                       <th>Người lập (Giáo vụ)</th>
                       <th>Lý do</th>
-                      <th>Trạng thái</th>
-                      <th>Phê duyệt (chỉ Admin)</th>
+                      <th>Trạng thái duyệt</th>
+                      <th>Chi tiền &amp; Phê duyệt (chỉ Admin)</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -430,8 +447,28 @@ export function AdminWorkspacePage() {
                                 </button>
                               </div>
                             )
+                          ) : rf.status === 'approved' ? (
+                            rf.disbursedAt ? (
+                              <span className="rbac-muted">
+                                Đã chi ({rf.payoutReferenceCode ?? rf.approvedByName ?? 'Admin'})
+                              </span>
+                            ) : (
+                              <div className="rbac-row-actions">
+                                <span className="rbac-muted">Chờ chi tiền</span>
+                                <button
+                                  type="button"
+                                  className="rbac-btn rbac-btn--primary rbac-btn--sm"
+                                  disabled={decidingRefundId !== null}
+                                  onClick={() => void handleDisburseRefund(rf.id)}
+                                >
+                                  {decidingRefundId === rf.id
+                                    ? 'Đang xử lý...'
+                                    : 'Xác nhận đã chi tiền'}
+                                </button>
+                              </div>
+                            )
                           ) : (
-                            <span className="rbac-muted">{rf.approvedByName ?? 'Đã xử lý'}</span>
+                            <span className="rbac-muted">{rf.approvedByName ?? 'Đã từ chối'}</span>
                           )}
                         </td>
                       </tr>

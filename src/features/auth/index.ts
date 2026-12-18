@@ -25,6 +25,7 @@ export {
   createStaffStudent,
   createTeacherSchedule,
   decideRefundRequest,
+  disburseRefundRequest,
   fetchAdminOverview,
   fetchStaffOverview,
   fetchStudentDashboard,
@@ -82,6 +83,7 @@ export type {
   ClassOverviewRow,
   LoginPayload,
   PermissionKey,
+  RefundCategory,
   RefundRequestRow,
   RegisterOutcome,
   RegisterPayload,
@@ -98,5 +100,6 @@ export type {
   TeacherStudentRow,
   TeacherSummaryRow,
   TuitionInvoiceRow,
+  TuitionPaymentRow,
   UserRole,
 } from './types/auth.types';

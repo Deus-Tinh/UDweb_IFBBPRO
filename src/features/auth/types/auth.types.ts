@@ -4,6 +4,8 @@ export type AccountStatus = 'active' | 'pending_verification' | 'disabled';
 
 export type SessionStatus = 'scheduled' | 'ongoing' | 'completed' | 'cancelled' | 'rescheduled';
 
+export type RefundCategory = 'overpayment' | 'withdrawal' | 'course_transfer' | 'reserve' | 'other';
+
 export type PermissionKey =
   | 'system:manage_roles'
   | 'audit:view'
@@ -155,9 +157,13 @@ export interface RefundRequestRow {
   classCode?: string;
   amount: number;
   reason: string;
+  refundCategory?: RefundCategory;
   status: 'pending' | 'approved' | 'rejected';
   createdAt: string;
   decidedAt?: string | null;
+  disbursedAt?: string | null;
+  disbursementStatus?: 'recorded' | 'pending_payout' | 'disbursed' | null;
+  payoutReferenceCode?: string | null;
   requestedByUserId?: number;
   requestedByName?: string;
   approvedByName?: string | null;
@@ -173,9 +179,28 @@ export interface TuitionInvoiceRow {
   courseTitle?: string;
   amountDue: number;
   amountPaid: number;
-  paymentStatus: 'unpaid' | 'partial' | 'paid' | 'refunded';
+  amountRefunded?: number;
+  netPaid?: number;
+  remainingBalance?: number;
+  refundableBalance?: number;
+  paymentStatus: 'unpaid' | 'partial' | 'paid' | 'partially_refunded' | 'refunded';
   dueDate: string;
   paidAt: string | null;
+}
+
+export interface TuitionPaymentRow {
+  id: number;
+  invoiceId: number;
+  invoiceCode: string;
+  refundRequestId: number | null;
+  entryType: 'payment' | 'refund';
+  amount: number;
+  paymentMethod: 'cash' | 'bank_transfer' | 'card' | 'other';
+  disbursementStatus: 'recorded' | 'pending_payout' | 'disbursed';
+  referenceCode: string | null;
+  note: string | null;
+  transactedAt: string;
+  actorName: string | null;
 }
 
 export interface AuditLogRow {
@@ -217,6 +242,7 @@ export interface StaffOverviewData {
   schedules: ScheduleOverviewRow[];
   invoices: TuitionInvoiceRow[];
   refundRequests: RefundRequestRow[];
+  tuitionPayments?: TuitionPaymentRow[];
 }
 
 export interface TeacherStudentRow {

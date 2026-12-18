@@ -51,12 +51,18 @@ VALUES
   (3, 2, 'class_session', 'SCH-TOE-01', 'Buổi 04: Listening Part 3 - 4 chiến thuật bắt từ khóa', '2026-12-17', '19:00 - 21:00', '2026-12-17 19:00:00', '2026-12-17 21:00:00', 'P.302 - Cơ sở 1', 'open', 'scheduled', 1, 'Buổi học đang mở điểm danh trực tuyến cho học viên lớp TOE70-26B.', '/images/about-students.jpg'),
   (4, 2, 'class_session', 'SCH-TOE-02', 'Buổi 05: Reading Part 5 - 6 ngữ pháp tốc độ', '2026-12-20', '19:00 - 21:00', '2026-12-20 19:00:00', '2026-12-20 21:00:00', 'P.302 - Cơ sở 1', 'open', 'scheduled', 0, 'Tổng hợp bẫy ngữ pháp thường gặp trong đề TOEIC.', '/images/exam-center.jpg');
 
-INSERT IGNORE INTO `tuition_invoices` (`id`, `enrollment_id`, `invoice_code`, `amount_due`, `amount_paid`, `payment_status`, `due_date`, `paid_at`) VALUES
-  (1, 1, 'PT-2026-001', 4060000, 4060000, 'paid', '2026-12-05', '2026-12-01 09:30:00'),
-  (2, 2, 'PT-2026-002', 2925000, 1500000, 'partial', '2026-12-25', '2026-12-05 14:15:00');
+INSERT IGNORE INTO `tuition_invoices` (`id`, `enrollment_id`, `invoice_code`, `amount_due`, `amount_paid`, `amount_refunded`, `payment_status`, `due_date`, `paid_at`) VALUES
+  (1, 1, 'PT-2026-001', 4060000, 4060000, 0, 'paid', '2026-12-05', '2026-12-01 09:30:00'),
+  (2, 2, 'PT-2026-002', 2925000, 1500000, 0, 'partial', '2026-12-25', '2026-12-05 14:15:00');
 
-INSERT IGNORE INTO `refund_requests` (`id`, `invoice_id`, `requested_by_user_id`, `approved_by_user_id`, `amount`, `reason`, `status`) VALUES
-  (1, 1, 2, NULL, 1000000, 'Học viên bảo lưu học phần do trùng lịch thi học kỳ, đề nghị hoàn phần dư.', 'pending');
+INSERT IGNORE INTO `tuition_payments`
+  (`id`, `invoice_id`, `refund_request_id`, `entry_type`, `amount`, `payment_method`, `disbursement_status`, `actor_user_id`, `reference_code`, `note`, `transacted_at`)
+VALUES
+  (1, 1, NULL, 'payment', 4060000, 'bank_transfer', 'recorded', 2, 'PAY-SEED-001', 'Thu đủ học phí lớp IEL65-26A (seed)', '2026-12-01 09:30:00'),
+  (2, 2, NULL, 'payment', 1500000, 'bank_transfer', 'recorded', 2, 'PAY-SEED-002', 'Thu đợt 1 lớp TOE70-26B (seed)', '2026-12-05 14:15:00');
+
+INSERT IGNORE INTO `refund_requests` (`id`, `invoice_id`, `requested_by_user_id`, `approved_by_user_id`, `amount`, `reason`, `refund_category`, `status`) VALUES
+  (1, 1, 2, NULL, 1000000, 'Học viên bảo lưu học phần do trùng lịch thi học kỳ, đề nghị hoàn phần dư.', 'reserve', 'pending');
 
 -- Seed diem danh khop dung event_date cua schedule_id tuong ung (BUG-01 fresh seed fix)
 INSERT IGNORE INTO `attendance` (`id`, `class_id`, `schedule_id`, `student_id`, `session_date`, `status`, `marked_by_role`, `note`) VALUES

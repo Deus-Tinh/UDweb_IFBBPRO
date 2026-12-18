@@ -158,7 +158,8 @@ CREATE TABLE IF NOT EXISTS `tuition_invoices` (
   `invoice_code` VARCHAR(32) NOT NULL,
   `amount_due` INT UNSIGNED NOT NULL,
   `amount_paid` INT UNSIGNED NOT NULL DEFAULT 0,
-  `payment_status` ENUM('unpaid', 'partial', 'paid', 'refunded') NOT NULL DEFAULT 'unpaid',
+  `amount_refunded` INT UNSIGNED NOT NULL DEFAULT 0,
+  `payment_status` ENUM('unpaid', 'partial', 'paid', 'partially_refunded', 'refunded') NOT NULL DEFAULT 'unpaid',
   `due_date` DATE NOT NULL,
   `paid_at` DATETIME NULL,
   PRIMARY KEY (`id`),
@@ -175,12 +176,14 @@ CREATE TABLE IF NOT EXISTS `refund_requests` (
   `approved_by_user_id` INT UNSIGNED NULL,
   `amount` INT UNSIGNED NOT NULL,
   `reason` VARCHAR(255) NOT NULL,
+  `refund_category` ENUM('overpayment', 'withdrawal', 'course_transfer', 'reserve', 'other') NOT NULL DEFAULT 'other',
   `status` ENUM('pending', 'approved', 'rejected') NOT NULL DEFAULT 'pending',
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `decided_at` DATETIME NULL,
+  `disbursed_at` DATETIME NULL,
   PRIMARY KEY (`id`),
   KEY `idx_refund_status` (`status`),
-  CONSTRAINT `fk_refund_invoice` FOREIGN KEY (`invoice_id`) REFERENCES `tuition_invoices` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_refund_invoice` FOREIGN KEY (`invoice_id`) REFERENCES `tuition_invoices` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_refund_requester` FOREIGN KEY (`requested_by_user_id`) REFERENCES `users` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_refund_approver` FOREIGN KEY (`approved_by_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -303,4 +306,28 @@ CREATE TABLE IF NOT EXISTS `auth_rate_limits` (
   PRIMARY KEY (`bucket_key`),
   KEY `idx_rate_limit_blocked` (`blocked_until`),
   KEY `idx_rate_limit_window` (`window_started_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 17. So cai giao dich thu / hoan hoc phi bat bien (BUG-05)
+CREATE TABLE IF NOT EXISTS `tuition_payments` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `invoice_id` INT UNSIGNED NOT NULL,
+  `refund_request_id` INT UNSIGNED NULL,
+  `entry_type` ENUM('payment', 'refund') NOT NULL,
+  `amount` INT UNSIGNED NOT NULL,
+  `payment_method` ENUM('cash', 'bank_transfer', 'card', 'other') NOT NULL DEFAULT 'bank_transfer',
+  `disbursement_status` ENUM('recorded', 'pending_payout', 'disbursed') NOT NULL DEFAULT 'recorded',
+  `actor_user_id` INT UNSIGNED NULL,
+  `reference_code` VARCHAR(64) NULL,
+  `note` VARCHAR(255) NULL,
+  `transacted_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_tuition_payments_refund_request` (`refund_request_id`),
+  KEY `idx_tuition_payments_invoice_time` (`invoice_id`, `transacted_at`),
+  KEY `idx_tuition_payments_type_status` (`entry_type`, `disbursement_status`),
+  KEY `idx_tuition_payments_actor` (`actor_user_id`),
+  CONSTRAINT `fk_tuition_payments_invoice` FOREIGN KEY (`invoice_id`) REFERENCES `tuition_invoices` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_tuition_payments_refund` FOREIGN KEY (`refund_request_id`) REFERENCES `refund_requests` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_tuition_payments_actor` FOREIGN KEY (`actor_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -97,17 +97,32 @@ function handle_student_routes(PDO $pdo, string $method, string $path): bool
         $gradesStmt->execute([$studentId]);
 
         $tuitionStmt = $pdo->prepare(
-            'SELECT ti.id, ti.invoice_code AS invoiceCode, c.class_code AS classCode, co.title AS courseTitle,
-                    ti.amount_due AS amountDue, ti.amount_paid AS amountPaid, ti.payment_status AS paymentStatus,
-                    ti.due_date AS dueDate, ti.paid_at AS paidAt
+            "SELECT ti.id, ti.invoice_code AS invoiceCode, c.class_code AS classCode, co.title AS courseTitle,
+                    ti.amount_due AS amountDue, ti.amount_paid AS amountPaid,
+                    GREATEST(
+                        ti.amount_refunded,
+                        COALESCE((SELECT SUM(r.amount) FROM refund_requests r WHERE r.invoice_id = ti.id AND r.status = 'approved'), 0)
+                    ) AS amountRefunded,
+                    ti.payment_status AS paymentStatus, ti.due_date AS dueDate, ti.paid_at AS paidAt
              FROM tuition_invoices ti
              JOIN enrollments e ON e.id = ti.enrollment_id
              JOIN classes c ON c.id = e.class_id
              JOIN courses co ON co.id = c.course_id
              WHERE e.student_id = ?
-             ORDER BY ti.id DESC'
+             ORDER BY ti.id DESC"
         );
         $tuitionStmt->execute([$studentId]);
+        $tuitionInvoices = array_map(static function (array $inv): array {
+            $due = (int) $inv['amountDue'];
+            $paid = (int) $inv['amountPaid'];
+            $refunded = (int) $inv['amountRefunded'];
+            $status = (string) $inv['paymentStatus'];
+            $isClosed = in_array($status, ['paid', 'partially_refunded', 'refunded'], true);
+            $inv['amountRefunded'] = $refunded;
+            $inv['netPaid'] = max(0, $paid - $refunded);
+            $inv['remainingBalance'] = $isClosed ? 0 : max(0, $due - $paid);
+            return $inv;
+        }, $tuitionStmt->fetchAll());
 
         send_success([
             'activeStudentId' => $studentId,
@@ -116,7 +131,7 @@ function handle_student_routes(PDO $pdo, string $method, string $path): bool
             'schedules' => $schedules,
             'attendance' => $attendanceStmt->fetchAll(),
             'grades' => $gradesStmt->fetchAll(),
-            'tuitionInvoices' => $tuitionStmt->fetchAll(),
+            'tuitionInvoices' => $tuitionInvoices,
         ]);
     }
 

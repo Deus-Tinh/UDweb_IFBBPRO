@@ -58,11 +58,18 @@ function handle_admin_routes(PDO $pdo, string $method, string $path): bool
         $schedules = array_map(static fn($row) => enrich_schedule_row($row), $schStmt->fetchAll());
 
         $refunds = $pdo->query(
-            'SELECT r.id, r.invoice_id AS invoiceId, ti.invoice_code AS invoiceCode,
+            "SELECT r.id, r.invoice_id AS invoiceId, ti.invoice_code AS invoiceCode,
                     st.full_name AS studentName, c.class_code AS classCode,
-                    r.amount, r.reason, r.status, r.created_at AS createdAt, r.decided_at AS decidedAt,
+                    r.amount, r.reason, r.refund_category AS refundCategory, r.status,
+                    r.created_at AS createdAt, r.decided_at AS decidedAt, r.disbursed_at AS disbursedAt,
                     r.requested_by_user_id AS requestedByUserId,
-                    req.full_name AS requestedByName, app.full_name AS approvedByName
+                    req.full_name AS requestedByName, app.full_name AS approvedByName,
+                    tp.disbursement_status AS disbursementStatus, tp.reference_code AS payoutReferenceCode,
+                    ti.amount_paid AS invoiceAmountPaid,
+                    GREATEST(
+                        ti.amount_refunded,
+                        COALESCE((SELECT SUM(r2.amount) FROM refund_requests r2 WHERE r2.invoice_id = ti.id AND r2.status = 'approved'), 0)
+                    ) AS invoiceAmountRefunded
              FROM refund_requests r
              JOIN tuition_invoices ti ON ti.id = r.invoice_id
              JOIN enrollments e ON e.id = ti.enrollment_id
@@ -70,7 +77,8 @@ function handle_admin_routes(PDO $pdo, string $method, string $path): bool
              JOIN classes c ON c.id = e.class_id
              JOIN users req ON req.id = r.requested_by_user_id
              LEFT JOIN users app ON app.id = r.approved_by_user_id
-             ORDER BY r.id DESC'
+             LEFT JOIN tuition_payments tp ON tp.refund_request_id = r.id
+             ORDER BY r.id DESC"
         )->fetchAll();
 
         $auditLogs = $pdo->query(
@@ -326,10 +334,32 @@ function handle_admin_routes(PDO $pdo, string $method, string $path): bool
             send_error('VALIDATION_ERROR', 'Quyết định chỉ chấp nhận approved hoặc rejected.', 400);
         }
 
+        // Pre-read invoice_id de khoa theo thu tu don dieu tuition_invoices -> refund_requests (tranh deadlock)
+        $lookupStmt = $pdo->prepare('SELECT id, invoice_id FROM refund_requests WHERE id = ? LIMIT 1');
+        $lookupStmt->execute([$refundId]);
+        $lookupRow = $lookupStmt->fetch();
+        if (!$lookupRow) {
+            send_error('NOT_FOUND', 'Không tìm thấy yêu cầu hoàn tiền.', 404);
+        }
+        $invoiceId = (int) $lookupRow['invoice_id'];
+
         $pdo->beginTransaction();
         try {
+            $invStmt = $pdo->prepare(
+                'SELECT id, invoice_code, amount_due, amount_paid, amount_refunded, payment_status
+                 FROM tuition_invoices WHERE id = ? FOR UPDATE'
+            );
+            $invStmt->execute([$invoiceId]);
+            $invRow = $invStmt->fetch();
+
+            if (!$invRow) {
+                $pdo->rollBack();
+                send_error('NOT_FOUND', 'Không tìm thấy phiếu thu liên kết với yêu cầu hoàn tiền.', 404);
+            }
+
             $stmt = $pdo->prepare(
-                'SELECT id, invoice_id, amount, status, requested_by_user_id FROM refund_requests WHERE id = ? FOR UPDATE'
+                'SELECT id, invoice_id, amount, reason, refund_category, status, requested_by_user_id
+                 FROM refund_requests WHERE id = ? FOR UPDATE'
             );
             $stmt->execute([$refundId]);
             $refund = $stmt->fetch();
@@ -353,51 +383,109 @@ function handle_admin_routes(PDO $pdo, string $method, string $path): bool
                 send_error('ALREADY_DECIDED', 'Yêu cầu hoàn tiền này đã được xử lý trước đó.', 400);
             }
 
-            if ($decision === 'approved') {
-                $invStmt = $pdo->prepare('SELECT id, payment_status FROM tuition_invoices WHERE id = ? FOR UPDATE');
-                $invStmt->execute([(int) $refund['invoice_id']]);
-                $invRow = $invStmt->fetch();
-
-                if (!$invRow) {
-                    $pdo->rollBack();
-                    send_error('NOT_FOUND', 'Không tìm thấy phiếu thu liên kết với yêu cầu hoàn tiền.', 404);
-                }
-
-                if ($invRow['payment_status'] === 'refunded') {
-                    $pdo->rollBack();
-                    send_error('ALREADY_REFUNDED', 'Phiếu thu này đã được hoàn tiền trước đó.', 409);
-                }
-            }
-
-            $upd = $pdo->prepare(
-                'UPDATE refund_requests SET status = ?, approved_by_user_id = ?, decided_at = NOW() WHERE id = ?'
+            $approvedStmt = $pdo->prepare(
+                "SELECT COALESCE(SUM(amount), 0) FROM refund_requests WHERE invoice_id = ? AND status = 'approved' FOR UPDATE"
             );
-            $upd->execute([$decision, $user['id'], $refundId]);
+            $approvedStmt->execute([$invoiceId]);
+            $approvedSum = (int) $approvedStmt->fetchColumn();
+            $effectiveRefunded = max((int) $invRow['amount_refunded'], $approvedSum);
+            $refundableBalance = max(0, (int) $invRow['amount_paid'] - $effectiveRefunded);
+            $refundAmount = (int) $refund['amount'];
+
+            $nextInvoiceStatus = (string) $invRow['payment_status'];
+            $nextRefunded = $effectiveRefunded;
+            $disbursementStatus = null;
+            $payoutRefCode = null;
 
             if ($decision === 'approved') {
-                $invUpd = $pdo->prepare("UPDATE tuition_invoices SET payment_status = 'refunded' WHERE id = ?");
-                $invUpd->execute([(int) $refund['invoice_id']]);
+                if ($invRow['payment_status'] === 'refunded' || $refundableBalance <= 0) {
+                    $pdo->rollBack();
+                    send_error('ALREADY_REFUNDED', 'Phiếu thu này đã được hoàn đủ tiền trước đó.', 409);
+                }
+                if ($refundAmount > $refundableBalance) {
+                    $pdo->rollBack();
+                    send_error(
+                        'REFUND_EXCEEDS_PAID',
+                        sprintf(
+                            'Số tiền hoàn (%s đ) vượt quá số dư thực thu còn có thể hoàn (%s đ).',
+                            number_format($refundAmount, 0, ',', '.'),
+                            number_format($refundableBalance, 0, ',', '.')
+                        ),
+                        409
+                    );
+                }
+
+                $nextRefunded = $effectiveRefunded + $refundAmount;
+                $nextInvoiceStatus = $nextRefunded >= (int) $invRow['amount_paid'] ? 'refunded' : 'partially_refunded';
+
+                $upd = $pdo->prepare(
+                    'UPDATE refund_requests SET status = "approved", approved_by_user_id = ?, decided_at = NOW() WHERE id = ?'
+                );
+                $upd->execute([$user['id'], $refundId]);
+
+                // Giu nguyen amount_due va amount_paid (chung tu goc), chi cap nhat amount_refunded & payment_status
+                $invUpd = $pdo->prepare(
+                    'UPDATE tuition_invoices SET amount_refunded = ?, payment_status = ? WHERE id = ?'
+                );
+                $invUpd->execute([$nextRefunded, $nextInvoiceStatus, $invoiceId]);
+
+                $payoutRefCode = 'REF-' . strtoupper(bin2hex(random_bytes(4)));
+                $disbursementStatus = 'pending_payout';
+                $ledgerIns = $pdo->prepare(
+                    "INSERT INTO tuition_payments
+                     (invoice_id, refund_request_id, entry_type, amount, payment_method, disbursement_status, actor_user_id, reference_code, note, transacted_at)
+                     VALUES (?, ?, 'refund', ?, 'bank_transfer', 'pending_payout', ?, ?, ?, NOW())"
+                );
+                $ledgerIns->execute([
+                    $invoiceId,
+                    $refundId,
+                    $refundAmount,
+                    $user['id'],
+                    $payoutRefCode,
+                    'Duyệt hoàn tiền (' . ($refund['refund_category'] ?? 'other') . '): chờ chi tiền thực tế',
+                ]);
+            } else {
+                $upd = $pdo->prepare(
+                    'UPDATE refund_requests SET status = "rejected", approved_by_user_id = ?, decided_at = NOW() WHERE id = ?'
+                );
+                $upd->execute([$user['id'], $refundId]);
             }
 
-            $pdo->commit();
+            $netPaid = max(0, (int) $invRow['amount_paid'] - $nextRefunded);
 
-            record_audit_log(
+            record_audit_log_strict(
                 $pdo,
                 $user,
                 $decision === 'approved' ? 'APPROVE_REFUND' : 'REJECT_REFUND',
                 'refund_requests',
                 $refundId,
                 sprintf(
-                    '%s yêu cầu hoàn tiền #%d (số tiền %s đ)',
+                    '%s yêu cầu hoàn tiền #%d phiếu %s (%s đ) -> trạng thái hóa đơn: %s',
                     $decision === 'approved' ? 'Phê duyệt' : 'Từ chối',
                     $refundId,
-                    number_format((int) $refund['amount'], 0, ',', '.')
+                    $invRow['invoice_code'],
+                    number_format($refundAmount, 0, ',', '.'),
+                    $nextInvoiceStatus
                 )
             );
 
+            $pdo->commit();
+
             send_success(
-                ['id' => $refundId, 'status' => $decision],
-                $decision === 'approved' ? 'Admin đã phê duyệt hoàn tiền.' : 'Admin đã từ chối yêu cầu hoàn tiền.'
+                [
+                    'id' => $refundId,
+                    'status' => $decision,
+                    'invoiceStatus' => $nextInvoiceStatus,
+                    'amountRefunded' => $nextRefunded,
+                    'netPaid' => $netPaid,
+                    'disbursementStatus' => $disbursementStatus,
+                    'referenceCode' => $payoutRefCode,
+                ],
+                $decision === 'approved'
+                    ? ($nextInvoiceStatus === 'partially_refunded'
+                        ? 'Admin đã phê duyệt hoàn tiền một phần (đã ghi nhận chờ chi).'
+                        : 'Admin đã phê duyệt hoàn toàn bộ học phí (đã ghi nhận chờ chi).')
+                    : 'Admin đã từ chối yêu cầu hoàn tiền.'
             );
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) {
@@ -405,6 +493,115 @@ function handle_admin_routes(PDO $pdo, string $method, string $path): bool
             }
             error_log('[IFBBPRO refund_decision] ' . $e->getMessage());
             send_error('SERVER_ERROR', 'Không thể xử lý phê duyệt hoàn tiền.', 500);
+        }
+    }
+
+    if ($method === 'POST' && preg_match('#^/admin/refunds/(\d+)/disburse$#', $path, $m) === 1) {
+        $refundId = (int) $m[1];
+        $body = read_json_body();
+        $paymentMethod = trim((string) ($body['paymentMethod'] ?? 'bank_transfer'));
+        if (!in_array($paymentMethod, ['cash', 'bank_transfer', 'card', 'other'], true)) {
+            send_error('VALIDATION_ERROR', 'Phương thức chi hoàn không hợp lệ.', 400);
+        }
+        $referenceCode = trim((string) ($body['referenceCode'] ?? ''));
+        $note = trim((string) ($body['note'] ?? ''));
+
+        $lookupStmt = $pdo->prepare('SELECT id, invoice_id FROM refund_requests WHERE id = ? LIMIT 1');
+        $lookupStmt->execute([$refundId]);
+        $lookupRow = $lookupStmt->fetch();
+        if (!$lookupRow) {
+            send_error('NOT_FOUND', 'Không tìm thấy yêu cầu hoàn tiền.', 404);
+        }
+        $invoiceId = (int) $lookupRow['invoice_id'];
+
+        $pdo->beginTransaction();
+        try {
+            $invStmt = $pdo->prepare('SELECT id, invoice_code FROM tuition_invoices WHERE id = ? FOR UPDATE');
+            $invStmt->execute([$invoiceId]);
+            $invRow = $invStmt->fetch();
+
+            $rfStmt = $pdo->prepare(
+                'SELECT id, invoice_id, amount, status, disbursed_at FROM refund_requests WHERE id = ? FOR UPDATE'
+            );
+            $rfStmt->execute([$refundId]);
+            $refund = $rfStmt->fetch();
+
+            if (!$invRow || !$refund) {
+                $pdo->rollBack();
+                send_error('NOT_FOUND', 'Không tìm thấy dữ liệu yêu cầu hoàn tiền.', 404);
+            }
+
+            if ($refund['status'] !== 'approved') {
+                $pdo->rollBack();
+                send_error('REFUND_NOT_APPROVED', 'Chỉ được xác nhận chi tiền cho yêu cầu đã được Admin phê duyệt.', 400);
+            }
+
+            $tpStmt = $pdo->prepare(
+                'SELECT id, disbursement_status, reference_code FROM tuition_payments WHERE refund_request_id = ? LIMIT 1 FOR UPDATE'
+            );
+            $tpStmt->execute([$refundId]);
+            $ledgerRow = $tpStmt->fetch();
+
+            if ($refund['disbursed_at'] !== null || ($ledgerRow && $ledgerRow['disbursement_status'] === 'disbursed')) {
+                $pdo->rollBack();
+                send_error('ALREADY_DISBURSED', 'Khoản hoàn tiền này đã được xác nhận chi tiền trước đó.', 409);
+            }
+
+            $finalRefCode = $referenceCode !== ''
+                ? $referenceCode
+                : (($ledgerRow['reference_code'] ?? '') !== '' ? (string) $ledgerRow['reference_code'] : 'PAYOUT-' . strtoupper(bin2hex(random_bytes(4))));
+            $finalNote = $note !== '' ? $note : 'Đã chi tiền hoàn trả học phí thực tế';
+
+            $updRf = $pdo->prepare('UPDATE refund_requests SET disbursed_at = NOW() WHERE id = ?');
+            $updRf->execute([$refundId]);
+
+            if ($ledgerRow) {
+                $updLedger = $pdo->prepare(
+                    "UPDATE tuition_payments
+                     SET disbursement_status = 'disbursed', payment_method = ?, reference_code = ?, note = ?, actor_user_id = ?, transacted_at = NOW()
+                     WHERE id = ?"
+                );
+                $updLedger->execute([$paymentMethod, $finalRefCode, $finalNote, $user['id'], (int) $ledgerRow['id']]);
+            } else {
+                $insLedger = $pdo->prepare(
+                    "INSERT INTO tuition_payments
+                     (invoice_id, refund_request_id, entry_type, amount, payment_method, disbursement_status, actor_user_id, reference_code, note, transacted_at)
+                     VALUES (?, ?, 'refund', ?, ?, 'disbursed', ?, ?, ?, NOW())"
+                );
+                $insLedger->execute([$invoiceId, $refundId, (int) $refund['amount'], $paymentMethod, $user['id'], $finalRefCode, $finalNote]);
+            }
+
+            record_audit_log_strict(
+                $pdo,
+                $user,
+                'DISBURSE_REFUND',
+                'refund_requests',
+                $refundId,
+                sprintf(
+                    'Xác nhận đã chi hoàn %s đ cho yêu cầu #%d (phiếu %s, mã GD: %s)',
+                    number_format((int) $refund['amount'], 0, ',', '.'),
+                    $refundId,
+                    $invRow['invoice_code'],
+                    $finalRefCode
+                )
+            );
+
+            $pdo->commit();
+
+            send_success(
+                [
+                    'id' => $refundId,
+                    'disbursementStatus' => 'disbursed',
+                    'referenceCode' => $finalRefCode,
+                ],
+                'Đã xác nhận chi tiền hoàn học phí thành công.'
+            );
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            error_log('[IFBBPRO refund_disburse] ' . $e->getMessage());
+            send_error('SERVER_ERROR', 'Không thể xác nhận chi tiền hoàn học phí.', 500);
         }
     }
 

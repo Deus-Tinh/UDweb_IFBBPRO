@@ -425,23 +425,43 @@ export function StudentWorkspacePage() {
                       <th>Lớp</th>
                       <th>Tổng phải đóng</th>
                       <th>Đã đóng</th>
+                      <th>Đã hoàn</th>
+                      <th>Thực thu</th>
                       <th>Hạn đóng</th>
                       <th>Trạng thái</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {data.tuitionInvoices.map((inv) => (
-                      <tr key={inv.id}>
-                        <td>
-                          <code>{inv.invoiceCode}</code>
-                        </td>
-                        <td>{inv.classCode}</td>
-                        <td>{formatMoney(Number(inv.amountDue))}</td>
-                        <td>{formatMoney(Number(inv.amountPaid))}</td>
-                        <td>{inv.dueDate}</td>
-                        <td>{inv.paymentStatus}</td>
-                      </tr>
-                    ))}
+                    {data.tuitionInvoices.map((inv) => {
+                      const refunded = Number(inv.amountRefunded ?? 0);
+                      const netPaid = inv.netPaid ?? Math.max(0, Number(inv.amountPaid) - refunded);
+                      const statusText =
+                        inv.paymentStatus === 'partially_refunded'
+                          ? 'Hoàn một phần'
+                          : inv.paymentStatus === 'refunded'
+                            ? 'Đã hoàn đủ'
+                            : inv.paymentStatus === 'paid'
+                              ? 'Đã đóng đủ'
+                              : inv.paymentStatus === 'partial'
+                                ? 'Đóng một phần'
+                                : 'Chưa đóng';
+                      return (
+                        <tr key={inv.id}>
+                          <td>
+                            <code>{inv.invoiceCode}</code>
+                          </td>
+                          <td>{inv.classCode}</td>
+                          <td>{formatMoney(Number(inv.amountDue))}</td>
+                          <td>{formatMoney(Number(inv.amountPaid))}</td>
+                          <td>{formatMoney(refunded)}</td>
+                          <td>
+                            <strong>{formatMoney(netPaid)}</strong>
+                          </td>
+                          <td>{inv.dueDate}</td>
+                          <td>{statusText}</td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

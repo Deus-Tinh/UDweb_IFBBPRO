@@ -1,6 +1,7 @@
 import type {
   AdminOverviewData,
   AttendanceRecordRow,
+  RefundCategory,
   StaffOverviewData,
   StudentDashboardData,
   TeacherClassDetailData,
@@ -54,6 +55,24 @@ export async function decideRefundRequest(
     },
   );
   return res.message ?? 'Đã cập nhật quyết định.';
+}
+
+export async function disburseRefundRequest(
+  refundId: number,
+  payload?: {
+    paymentMethod?: 'cash' | 'bank_transfer' | 'card' | 'other';
+    referenceCode?: string;
+    note?: string;
+  },
+): Promise<string> {
+  const res = await httpRequest<ApiResponse<{ id: number; disbursementStatus: string }>>(
+    `/admin/refunds/${refundId}/disburse`,
+    {
+      method: 'POST',
+      body: payload ?? {},
+    },
+  );
+  return res.message ?? 'Đã xác nhận chi tiền hoàn học phí.';
 }
 
 // ---------------- Staff APIs (role = staff | admin) ----------------
@@ -120,6 +139,7 @@ export async function createRefundRequest(payload: {
   invoiceId: number;
   amount: number;
   reason: string;
+  refundCategory?: RefundCategory;
 }): Promise<string> {
   const res = await httpRequest<ApiResponse<{ id: number }>>('/staff/refunds', {
     method: 'POST',

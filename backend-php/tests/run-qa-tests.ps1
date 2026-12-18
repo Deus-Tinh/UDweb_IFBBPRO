@@ -53,7 +53,8 @@ try {
 
   $testScripts = @(
     (Join-Path $PSScriptRoot 'auth03_backend_test.php'),
-    (Join-Path $PSScriptRoot 'sprint0_phase2_qa_test.php')
+    (Join-Path $PSScriptRoot 'sprint0_phase2_qa_test.php'),
+    (Join-Path $PSScriptRoot 'sprint0_phase3_tuition_qa_test.php')
   )
   foreach ($testScript in $testScripts) {
     Write-Output "`n--- Running $(Split-Path -Leaf $testScript) ---"

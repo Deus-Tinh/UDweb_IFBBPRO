@@ -10,7 +10,7 @@ import {
   fetchStaffOverview,
   usePermission,
 } from '@/features/auth';
-import type { StaffOverviewData, TuitionInvoiceRow } from '@/features/auth';
+import type { RefundCategory, StaffOverviewData, TuitionInvoiceRow } from '@/features/auth';
 import { ROUTES } from '@/shared/constants';
 import { HttpClientError } from '@/shared/services';
 
@@ -21,10 +21,39 @@ function formatMoney(value: number): string {
 }
 
 function getRemainingBalance(inv: TuitionInvoiceRow): number {
-  if (inv.paymentStatus === 'paid' || inv.paymentStatus === 'refunded') {
+  if (
+    inv.paymentStatus === 'paid' ||
+    inv.paymentStatus === 'partially_refunded' ||
+    inv.paymentStatus === 'refunded'
+  ) {
     return 0;
   }
-  return Math.max(0, Number(inv.amountDue) - Number(inv.amountPaid));
+  return inv.remainingBalance ?? Math.max(0, Number(inv.amountDue) - Number(inv.amountPaid));
+}
+
+function getRefundableBalance(inv: TuitionInvoiceRow): number {
+  if (inv.paymentStatus === 'refunded') {
+    return 0;
+  }
+  if (inv.refundableBalance !== undefined) {
+    return Math.max(0, Number(inv.refundableBalance));
+  }
+  return Math.max(0, Number(inv.amountPaid) - Number(inv.amountRefunded ?? 0));
+}
+
+function formatPaymentStatusLabel(status: TuitionInvoiceRow['paymentStatus']): string {
+  switch (status) {
+    case 'unpaid':
+      return 'Chưa đóng';
+    case 'partial':
+      return 'Đóng một phần';
+    case 'paid':
+      return 'Đã thu đủ';
+    case 'partially_refunded':
+      return 'Hoàn một phần';
+    case 'refunded':
+      return 'Đã hoàn đủ';
+  }
 }
 
 function buildCollectDrafts(invoices: TuitionInvoiceRow[]): Record<number, string> {
@@ -67,7 +96,12 @@ export function StaffWorkspacePage() {
     timeSlot: '18:30 - 20:30',
     location: 'P.204 - Cơ sở 1',
   });
-  const [refundForm, setRefundForm] = useState({ invoiceId: 1, amount: 200000, reason: '' });
+  const [refundForm, setRefundForm] = useState<{
+    invoiceId: number;
+    amount: number;
+    reason: string;
+    refundCategory: RefundCategory;
+  }>({ invoiceId: 1, amount: 200000, reason: '', refundCategory: 'reserve' });
 
   const applyOverview = useCallback((overview: StaffOverviewData) => {
     setData(overview);
@@ -87,9 +121,7 @@ export function StaffWorkspacePage() {
         ? prev.classId
         : (overview.classes[0]?.id ?? prev.classId),
     }));
-    const refundableInvoices = overview.invoices.filter(
-      (inv) => inv.paymentStatus !== 'refunded' && Number(inv.amountPaid) > 0,
-    );
+    const refundableInvoices = overview.invoices.filter((inv) => getRefundableBalance(inv) > 0);
     setRefundForm((prev) => ({
       ...prev,
       invoiceId: refundableInvoices.some((inv) => inv.id === prev.invoiceId)
@@ -224,7 +256,9 @@ export function StaffWorkspacePage() {
   };
 
   const selectedRefundInvoice = data?.invoices.find((inv) => inv.id === refundForm.invoiceId);
-  const maxRefundableAmount = selectedRefundInvoice ? Number(selectedRefundInvoice.amountPaid) : 0;
+  const maxRefundableAmount = selectedRefundInvoice
+    ? getRefundableBalance(selectedRefundInvoice)
+    : 0;
 
   return (
     <section className="rbac-page">
@@ -589,6 +623,8 @@ export function StaffWorkspacePage() {
                         <th>Học viên / Lớp</th>
                         <th>Phải thu</th>
                         <th>Đã thu</th>
+                        <th>Đã hoàn</th>
+                        <th>Thực thu</th>
                         <th>Còn nợ</th>
                         <th>Trạng thái</th>
                         <th>Thu học phí</th>
@@ -597,8 +633,12 @@ export function StaffWorkspacePage() {
                     <tbody>
                       {data.invoices.map((inv) => {
                         const remaining = getRemainingBalance(inv);
+                        const refundedAmount = Number(inv.amountRefunded ?? 0);
+                        const netPaidAmount =
+                          inv.netPaid ?? Math.max(0, Number(inv.amountPaid) - refundedAmount);
                         const isOpen =
                           inv.paymentStatus !== 'paid' &&
+                          inv.paymentStatus !== 'partially_refunded' &&
                           inv.paymentStatus !== 'refunded' &&
                           remaining > 0;
                         const isProcessingThis = collectingInvoiceId === inv.id;
@@ -613,12 +653,16 @@ export function StaffWorkspacePage() {
                             </td>
                             <td>{formatMoney(Number(inv.amountDue))}</td>
                             <td>{formatMoney(Number(inv.amountPaid))}</td>
+                            <td>{formatMoney(refundedAmount)}</td>
+                            <td>
+                              <strong>{formatMoney(netPaidAmount)}</strong>
+                            </td>
                             <td>
                               <strong className={remaining > 0 ? 'rbac-balance-due' : ''}>
                                 {formatMoney(remaining)}
                               </strong>
                             </td>
-                            <td>{inv.paymentStatus}</td>
+                            <td>{formatPaymentStatusLabel(inv.paymentStatus)}</td>
                             <td>
                               {isOpen ? (
                                 <div className="rbac-collect-group">
@@ -659,7 +703,11 @@ export function StaffWorkspacePage() {
                                 </div>
                               ) : (
                                 <span className="rbac-muted">
-                                  {inv.paymentStatus === 'refunded' ? 'Đã hoàn tiền' : 'Hoàn tất'}
+                                  {inv.paymentStatus === 'refunded'
+                                    ? 'Đã hoàn đủ'
+                                    : inv.paymentStatus === 'partially_refunded'
+                                      ? 'Đã hoàn 1 phần'
+                                      : 'Hoàn tất'}
                                 </span>
                               )}
                             </td>
@@ -688,25 +736,42 @@ export function StaffWorkspacePage() {
                           onChange={(e) => {
                             const nextId = Number(e.target.value);
                             const targetInv = data.invoices.find((inv) => inv.id === nextId);
-                            const paid = targetInv ? Number(targetInv.amountPaid) : 0;
+                            const refundable = targetInv ? getRefundableBalance(targetInv) : 0;
                             setRefundForm((prev) => ({
                               ...prev,
                               invoiceId: nextId,
-                              amount: paid > 0 ? Math.min(prev.amount, paid) : prev.amount,
+                              amount:
+                                refundable > 0 ? Math.min(prev.amount, refundable) : prev.amount,
                             }));
                           }}
                         >
                           {data.invoices
-                            .filter(
-                              (inv) =>
-                                inv.paymentStatus !== 'refunded' && Number(inv.amountPaid) > 0,
-                            )
+                            .filter((inv) => getRefundableBalance(inv) > 0)
                             .map((inv) => (
                               <option key={inv.id} value={inv.id}>
-                                {inv.invoiceCode} — {inv.studentName} (Đã đóng:{' '}
-                                {formatMoney(Number(inv.amountPaid))})
+                                {inv.invoiceCode} — {inv.studentName} (Khả hoàn:{' '}
+                                {formatMoney(getRefundableBalance(inv))})
                               </option>
                             ))}
+                        </select>
+                      </div>
+                      <div className="rbac-field">
+                        <label htmlFor="rf-category">Phân loại lý do hoàn</label>
+                        <select
+                          id="rf-category"
+                          value={refundForm.refundCategory}
+                          onChange={(e) =>
+                            setRefundForm((prev) => ({
+                              ...prev,
+                              refundCategory: e.target.value as RefundCategory,
+                            }))
+                          }
+                        >
+                          <option value="reserve">Bảo lưu học phần</option>
+                          <option value="course_transfer">Chuyển lớp / Chuyển khóa</option>
+                          <option value="overpayment">Hoàn tiền đóng dư</option>
+                          <option value="withdrawal">Hủy lớp / Nghỉ học</option>
+                          <option value="other">Lý do khác</option>
                         </select>
                       </div>
                       <div className="rbac-field">
@@ -773,6 +838,7 @@ export function StaffWorkspacePage() {
                           <th>Phiếu</th>
                           <th>Số tiền</th>
                           <th>Trạng thái</th>
+                          <th>Chi tiền</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -787,6 +853,13 @@ export function StaffWorkspacePage() {
                                 {rf.status}
                               </span>
                             </td>
+                            <td>
+                              {rf.disbursedAt
+                                ? 'Đã chi'
+                                : rf.status === 'approved'
+                                  ? 'Chờ chi'
+                                  : '—'}
+                            </td>
                           </tr>
                         ))}
                       </tbody>
@@ -794,6 +867,50 @@ export function StaffWorkspacePage() {
                   </div>
                 </div>
               </div>
+
+              {data.tuitionPayments && data.tuitionPayments.length > 0 && (
+                <div className="rbac-card">
+                  <h2>Lịch sử giao dịch thu &amp; hoàn học phí</h2>
+                  <div className="rbac-table-wrap">
+                    <table className="rbac-table">
+                      <thead>
+                        <tr>
+                          <th>Thời điểm</th>
+                          <th>Phiếu thu</th>
+                          <th>Loại GD</th>
+                          <th>Số tiền</th>
+                          <th>Trạng thái</th>
+                          <th>Mã tham chiếu</th>
+                          <th>Người thực hiện</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {data.tuitionPayments.map((tp) => (
+                          <tr key={tp.id}>
+                            <td>{tp.transactedAt}</td>
+                            <td>
+                              <code>{tp.invoiceCode}</code>
+                            </td>
+                            <td>{tp.entryType === 'payment' ? 'Thu học phí' : 'Hoàn học phí'}</td>
+                            <td>{formatMoney(Number(tp.amount))}</td>
+                            <td>
+                              {tp.disbursementStatus === 'recorded'
+                                ? 'Đã ghi nhận'
+                                : tp.disbursementStatus === 'pending_payout'
+                                  ? 'Chờ chi'
+                                  : 'Đã chi'}
+                            </td>
+                            <td>
+                              <code>{tp.referenceCode ?? '—'}</code>
+                            </td>
+                            <td>{tp.actorName ?? 'Hệ thống'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </>
