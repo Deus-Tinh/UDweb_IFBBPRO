@@ -58,7 +58,7 @@ export async function httpRequest<T>(endpoint: string, options: RequestOptions =
     });
   } catch {
     throw new HttpClientError(
-      `Không kết nối được tới API (${normalizedBase}). Hãy kiểm tra Apache & MySQL trên XAMPP đã bật chưa.`,
+      `Không kết nối được tới API (${normalizedBase}). Hãy kiểm tra Backend Python FastAPI (backend-py/start-dev.ps1) & MySQL trên XAMPP đã bật chưa.`,
       0,
     );
   }

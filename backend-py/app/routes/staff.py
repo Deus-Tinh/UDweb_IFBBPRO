@@ -1,0 +1,566 @@
+from __future__ import annotations
+
+import secrets
+import sys
+from datetime import datetime
+from typing import Any
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import JSONResponse
+from pymysql.connections import Connection
+
+from app.core.audit import record_audit_log, record_audit_log_strict
+from app.core.auth import is_valid_ymd_date, require_auth, require_roles
+from app.core.schedule_helpers import (
+    enrich_schedule_row,
+    get_app_timezone,
+    parse_time_slot_bounds,
+)
+from app.db import (
+    begin_tx,
+    commit_tx,
+    execute_stmt,
+    get_db,
+    in_transaction,
+    query_all,
+    query_one,
+    query_scalar,
+    rollback_tx,
+    serialize_rows,
+)
+from app.responses import (
+    ApiError,
+    format_vnd,
+    get_json_body,
+    parse_strict_int,
+    success_response,
+)
+
+router = APIRouter(prefix="/staff", tags=["staff"])
+
+
+def _require_staff_or_admin(
+    request: Request, conn: Connection = Depends(get_db)
+) -> dict[str, Any]:
+    user = require_auth(conn, request)
+    require_roles(user, ("staff", "admin"))
+    return user
+
+
+def _today_ymd() -> str:
+    return datetime.now(get_app_timezone()).strftime("%Y-%m-%d")
+
+
+@router.get("/overview")
+def staff_overview(
+    request: Request,
+    conn: Connection = Depends(get_db),
+) -> JSONResponse:
+    _require_staff_or_admin(request, conn)
+
+    courses = serialize_rows(
+        query_all(
+            conn,
+            "SELECT id, course_code AS courseCode, title, promo_fee AS promoFee FROM courses ORDER BY id ASC",
+        )
+    )
+    teachers = serialize_rows(
+        query_all(
+            conn,
+            "SELECT id, teacher_code AS teacherCode, full_name AS fullName, specialization FROM teachers WHERE is_active = 1 ORDER BY id ASC",
+        )
+    )
+    students = serialize_rows(
+        query_all(
+            conn,
+            "SELECT id, student_code AS studentCode, full_name AS fullName, phone, email, status FROM students ORDER BY id DESC",
+        )
+    )
+    classes = serialize_rows(
+        query_all(
+            conn,
+            """SELECT c.id, c.class_code AS classCode, c.course_id AS courseId, co.title AS courseTitle,
+                      c.teacher_id AS teacherId, t.full_name AS teacherName,
+                      c.campus, c.room, c.start_date AS startDate, c.max_students AS maxStudents, c.status,
+                      (SELECT COUNT(*) FROM enrollments e WHERE e.class_id = c.id AND e.status IN ('confirmed', 'pending')) AS studentCount
+               FROM classes c
+               JOIN courses co ON co.id = c.course_id
+               LEFT JOIN teachers t ON t.id = c.teacher_id
+               ORDER BY c.id DESC""",
+        )
+    )
+
+    raw_schedules = query_all(
+        conn,
+        """SELECT s.id, s.schedule_code AS scheduleCode, s.class_id AS classId, c.class_code AS classCode,
+                  s.title, s.event_date AS eventDate, s.time_slot AS timeSlot,
+                  s.start_at AS startAt, s.end_at AS endAt, s.location,
+                  s.session_status AS sessionStatus, s.checkin_open AS checkinOpen, s.is_locked AS isLocked
+           FROM schedules s
+           JOIN classes c ON c.id = s.class_id
+           WHERE s.schedule_type = 'class_session'
+           ORDER BY COALESCE(s.start_at, CONCAT(s.event_date, ' 00:00:00')) ASC, s.id ASC""",
+    )
+    schedules = [enrich_schedule_row(r) for r in raw_schedules]
+
+    raw_invoices = serialize_rows(
+        query_all(
+            conn,
+            """SELECT ti.id, ti.invoice_code AS invoiceCode, ti.enrollment_id AS enrollmentId,
+                      st.student_code AS studentCode, st.full_name AS studentName, c.class_code AS classCode,
+                      ti.amount_due AS amountDue, ti.amount_paid AS amountPaid,
+                      GREATEST(
+                          ti.amount_refunded,
+                          COALESCE((SELECT SUM(r2.amount) FROM refund_requests r2 WHERE r2.invoice_id = ti.id AND r2.status = 'approved'), 0)
+                      ) AS amountRefunded,
+                      ti.payment_status AS paymentStatus, ti.due_date AS dueDate, ti.paid_at AS paidAt
+               FROM tuition_invoices ti
+               JOIN enrollments e ON e.id = ti.enrollment_id
+               JOIN students st ON st.id = e.student_id
+               JOIN classes c ON c.id = e.class_id
+               ORDER BY ti.id DESC""",
+        )
+    )
+
+    invoices: list[dict[str, Any]] = []
+    for inv in raw_invoices:
+        due = int(inv["amountDue"])
+        paid = int(inv["amountPaid"])
+        refunded = int(inv["amountRefunded"])
+        status = str(inv["paymentStatus"])
+        net_paid = max(0, paid - refunded)
+        is_closed = status in {"paid", "partially_refunded", "refunded"}
+        inv["amountRefunded"] = refunded
+        inv["netPaid"] = net_paid
+        inv["remainingBalance"] = 0 if is_closed else max(0, due - paid)
+        inv["refundableBalance"] = 0 if status == "refunded" else net_paid
+        invoices.append(inv)
+
+    refunds = serialize_rows(
+        query_all(
+            conn,
+            """SELECT r.id, r.invoice_id AS invoiceId, ti.invoice_code AS invoiceCode,
+                      r.amount, r.reason, r.refund_category AS refundCategory, r.status,
+                      r.created_at AS createdAt, r.decided_at AS decidedAt, r.disbursed_at AS disbursedAt,
+                      tp.disbursement_status AS disbursementStatus, tp.reference_code AS payoutReferenceCode
+               FROM refund_requests r
+               JOIN tuition_invoices ti ON ti.id = r.invoice_id
+               LEFT JOIN tuition_payments tp ON tp.refund_request_id = r.id
+               ORDER BY r.id DESC""",
+        )
+    )
+
+    tuition_payments = serialize_rows(
+        query_all(
+            conn,
+            """SELECT tp.id, tp.invoice_id AS invoiceId, ti.invoice_code AS invoiceCode,
+                      tp.refund_request_id AS refundRequestId, tp.entry_type AS entryType,
+                      tp.amount, tp.payment_method AS paymentMethod, tp.disbursement_status AS disbursementStatus,
+                      tp.reference_code AS referenceCode, tp.note, tp.transacted_at AS transactedAt,
+                      u.full_name AS actorName
+               FROM tuition_payments tp
+               JOIN tuition_invoices ti ON ti.id = tp.invoice_id
+               LEFT JOIN users u ON u.id = tp.actor_user_id
+               ORDER BY tp.id DESC
+               LIMIT 50""",
+        )
+    )
+
+    return success_response(
+        {
+            "courses": courses,
+            "teachers": teachers,
+            "students": students,
+            "classes": classes,
+            "schedules": schedules,
+            "invoices": invoices,
+            "refundRequests": refunds,
+            "tuitionPayments": tuition_payments,
+        }
+    )
+
+
+@router.post("/students")
+def staff_create_student(
+    request: Request,
+    body: dict[str, Any] = Depends(get_json_body),
+    conn: Connection = Depends(get_db),
+) -> JSONResponse:
+    user = _require_staff_or_admin(request, conn)
+    full_name = str(body.get("fullName") or "").strip()
+    phone = str(body.get("phone") or "").strip()
+    email = str(body.get("email") or "").strip()
+
+    if full_name == "" or phone == "":
+        raise ApiError(
+            "VALIDATION_ERROR",
+            "Vui lòng nhập họ tên và số điện thoại học viên.",
+            400,
+        )
+
+    code = "HV-" + secrets.token_hex(3).upper()[:5]
+    new_id, _ = execute_stmt(
+        conn,
+        "INSERT INTO students (student_code, full_name, phone, email, status) VALUES (%s, %s, %s, %s, 'active')",
+        (code, full_name, phone, email if email != "" else None),
+    )
+
+    record_audit_log(
+        conn,
+        user,
+        "CREATE_STUDENT",
+        "students",
+        new_id,
+        f"Tạo hồ sơ học viên {full_name} ({code})",
+    )
+
+    return success_response(
+        {"id": new_id, "studentCode": code, "fullName": full_name},
+        "Đã tạo hồ sơ học viên mới.",
+        201,
+    )
+
+
+@router.post("/classes")
+def staff_create_class(
+    request: Request,
+    body: dict[str, Any] = Depends(get_json_body),
+    conn: Connection = Depends(get_db),
+) -> JSONResponse:
+    user = _require_staff_or_admin(request, conn)
+    course_id = parse_strict_int(body.get("courseId")) or 0
+    teacher_id = parse_strict_int(body.get("teacherId")) or 0
+    class_code = str(body.get("classCode") or "").strip().upper()
+    room = str(body.get("room") or "P.101").strip()
+    start_date = str(body.get("startDate") or _today_ymd()).strip()
+
+    if course_id <= 0 or class_code == "":
+        raise ApiError(
+            "VALIDATION_ERROR", "Vui lòng chọn khóa học và nhập mã lớp.", 400
+        )
+    if not is_valid_ymd_date(start_date):
+        raise ApiError(
+            "VALIDATION_ERROR", "Ngày khai giảng phải theo định dạng YYYY-MM-DD.", 400
+        )
+
+    new_id, _ = execute_stmt(
+        conn,
+        """INSERT INTO classes (course_id, teacher_id, class_code, campus, room, start_date, max_students, status)
+           VALUES (%s, %s, %s, 'Cơ sở 1 - 128 Nguyễn Văn Cừ', %s, %s, 18, 'open')""",
+        (course_id, teacher_id if teacher_id > 0 else None, class_code, room, start_date),
+    )
+
+    record_audit_log(
+        conn,
+        user,
+        "CREATE_CLASS",
+        "classes",
+        new_id,
+        f"Mở lớp {class_code} (phòng {room})",
+    )
+
+    return success_response(
+        {"id": new_id, "classCode": class_code},
+        "Đã mở lớp mới và phân công giảng viên.",
+        201,
+    )
+
+
+@router.post("/schedules")
+def staff_create_schedule(
+    request: Request,
+    body: dict[str, Any] = Depends(get_json_body),
+    conn: Connection = Depends(get_db),
+) -> JSONResponse:
+    user = _require_staff_or_admin(request, conn)
+    class_id = parse_strict_int(body.get("classId")) or 0
+    title = str(body.get("title") or "").strip()
+    event_date = str(body.get("eventDate") or _today_ymd()).strip()
+    time_slot = str(body.get("timeSlot") or "18:30 - 20:30").strip()
+    location = str(body.get("location") or "P.204 - Cơ sở 1").strip()
+
+    if class_id <= 0 or title == "":
+        raise ApiError(
+            "VALIDATION_ERROR", "Vui lòng chọn lớp và nhập tiêu đề buổi học.", 400
+        )
+    if not is_valid_ymd_date(event_date):
+        raise ApiError(
+            "VALIDATION_ERROR", "Ngày học phải theo định dạng YYYY-MM-DD.", 400
+        )
+
+    bounds = parse_time_slot_bounds(event_date, time_slot)
+    if bounds is None:
+        raise ApiError(
+            "VALIDATION_ERROR",
+            "Ca học phải đúng định dạng HH:MM - HH:MM (giờ kết thúc sau giờ bắt đầu).",
+            400,
+        )
+
+    code = "SCH-" + secrets.token_hex(3).upper()[:5]
+    new_id, _ = execute_stmt(
+        conn,
+        """INSERT INTO schedules
+           (class_id, schedule_type, schedule_code, title, event_date, time_slot, start_at, end_at,
+            location, registration_status, session_status, checkin_open, is_locked, summary)
+           VALUES (%s, 'class_session', %s, %s, %s, %s, %s, %s, %s, 'open', 'scheduled', 0, 0,
+                   'Buổi học do phòng Giáo vụ xếp lịch.')""",
+        (
+            class_id,
+            code,
+            title,
+            event_date,
+            bounds["normalizedSlot"],
+            bounds["startAt"],
+            bounds["endAt"],
+            location,
+        ),
+    )
+
+    record_audit_log(
+        conn,
+        user,
+        "CREATE_SCHEDULE",
+        "schedules",
+        new_id,
+        f"Xếp lịch lớp #{class_id}: {title} ({event_date})",
+    )
+
+    return success_response(
+        {"id": new_id, "scheduleCode": code}, "Đã xếp lịch học mới.", 201
+    )
+
+
+@router.post("/invoices/{invoice_id}/collect")
+def staff_collect_tuition(
+    invoice_id: int,
+    request: Request,
+    body: dict[str, Any] = Depends(get_json_body),
+    conn: Connection = Depends(get_db),
+) -> JSONResponse:
+    user = _require_staff_or_admin(request, conn)
+    parsed_amount = parse_strict_int(body.get("amount"))
+    if parsed_amount is None or parsed_amount <= 0:
+        raise ApiError(
+            "VALIDATION_ERROR", "Số tiền thu phải là số nguyên dương lớn hơn 0.", 400
+        )
+    add_amount = parsed_amount
+
+    payment_method = str(body.get("paymentMethod") or "bank_transfer").strip()
+    if payment_method not in {"cash", "bank_transfer", "card", "other"}:
+        raise ApiError("VALIDATION_ERROR", "Phương thức thanh toán không hợp lệ.", 400)
+    payment_note = str(body.get("note") or "").strip()
+
+    begin_tx(conn)
+    try:
+        inv = query_one(
+            conn,
+            "SELECT id, invoice_code, amount_due, amount_paid, amount_refunded, payment_status FROM tuition_invoices WHERE id = %s FOR UPDATE",
+            (invoice_id,),
+        )
+        if inv is None:
+            rollback_tx(conn)
+            raise ApiError("NOT_FOUND", "Không tìm thấy phiếu thu học phí.", 404)
+
+        if inv["payment_status"] in {"paid", "partially_refunded", "refunded"}:
+            rollback_tx(conn)
+            raise ApiError(
+                "INVOICE_CLOSED",
+                "Phiếu thu này đã hoàn tất hoặc đã phát sinh hoàn tiền, không thể thu thêm.",
+                400,
+            )
+
+        remaining = int(inv["amount_due"]) - int(inv["amount_paid"])
+        if remaining <= 0:
+            rollback_tx(conn)
+            raise ApiError(
+                "INVOICE_CLOSED", "Phiếu thu này không còn công nợ cần thu.", 400
+            )
+
+        if add_amount > remaining:
+            rollback_tx(conn)
+            raise ApiError(
+                "PAYMENT_EXCEEDS_BALANCE", "Số tiền thu vượt quá công nợ còn lại.", 400
+            )
+
+        new_paid = int(inv["amount_paid"]) + add_amount
+        new_remaining = int(inv["amount_due"]) - new_paid
+        new_status = "paid" if new_paid >= int(inv["amount_due"]) else "partial"
+
+        execute_stmt(
+            conn,
+            "UPDATE tuition_invoices SET amount_paid = %s, payment_status = %s, paid_at = NOW() WHERE id = %s",
+            (new_paid, new_status, invoice_id),
+        )
+
+        ref_code = "PAY-" + secrets.token_hex(4).upper()
+        payment_id, _ = execute_stmt(
+            conn,
+            """INSERT INTO tuition_payments
+               (invoice_id, refund_request_id, entry_type, amount, payment_method,
+                disbursement_status, actor_user_id, reference_code, note, transacted_at)
+               VALUES (%s, NULL, 'payment', %s, %s, 'recorded', %s, %s, %s, NOW())""",
+            (
+                invoice_id,
+                add_amount,
+                payment_method,
+                user["id"],
+                ref_code,
+                payment_note if payment_note != "" else "Thu học phí trực tiếp",
+            ),
+        )
+
+        record_audit_log_strict(
+            conn,
+            user,
+            "COLLECT_TUITION",
+            "tuition_invoices",
+            invoice_id,
+            f"Thu +{format_vnd(add_amount)} đ cho phiếu {inv['invoice_code']} ({ref_code}, còn nợ: {format_vnd(new_remaining)} đ, trạng thái: {new_status})",
+        )
+
+        commit_tx(conn)
+    except ApiError:
+        if in_transaction(conn):
+            rollback_tx(conn)
+        raise
+    except Exception as exc:
+        if in_transaction(conn):
+            rollback_tx(conn)
+        print(f"[IFBBPRO collect_tuition] {exc}", file=sys.stderr)
+        raise ApiError("SERVER_ERROR", "Không thể ghi nhận thu học phí.", 500) from exc
+
+    return success_response(
+        {
+            "id": invoice_id,
+            "paymentId": payment_id,
+            "referenceCode": ref_code,
+            "collectedAmount": add_amount,
+            "amountPaid": new_paid,
+            "remainingBalance": new_remaining,
+            "paymentStatus": new_status,
+        },
+        "Đã ghi nhận thu học phí.",
+    )
+
+
+@router.post("/refunds")
+def staff_create_refund(
+    request: Request,
+    body: dict[str, Any] = Depends(get_json_body),
+    conn: Connection = Depends(get_db),
+) -> JSONResponse:
+    user = _require_staff_or_admin(request, conn)
+    # Maker-Checker: only staff can create refund requests (admin gets 403)
+    require_roles(user, ("staff",))
+
+    invoice_id = parse_strict_int(body.get("invoiceId")) or 0
+    amount = parse_strict_int(body.get("amount")) or 0
+    reason = str(body.get("reason") or "").strip()
+    refund_category = str(body.get("refundCategory") or "other").strip()
+
+    if refund_category not in {
+        "overpayment",
+        "withdrawal",
+        "course_transfer",
+        "reserve",
+        "other",
+    }:
+        raise ApiError("VALIDATION_ERROR", "Phân loại hoàn tiền không hợp lệ.", 400)
+
+    if invoice_id <= 0 or amount <= 0 or reason == "":
+        raise ApiError(
+            "VALIDATION_ERROR",
+            "Vui lòng chọn phiếu thu, số tiền và lý do đề nghị hoàn tiền.",
+            400,
+        )
+
+    begin_tx(conn)
+    try:
+        # Monotonic lock order: tuition_invoices -> refund_requests
+        inv = query_one(
+            conn,
+            """SELECT id, invoice_code, amount_due, amount_paid, amount_refunded, payment_status
+               FROM tuition_invoices WHERE id = %s FOR UPDATE""",
+            (invoice_id,),
+        )
+        if inv is None:
+            rollback_tx(conn)
+            raise ApiError("NOT_FOUND", "Không tìm thấy phiếu thu học phí.", 404)
+
+        approved_sum = int(
+            query_scalar(
+                conn,
+                "SELECT COALESCE(SUM(amount), 0) FROM refund_requests WHERE invoice_id = %s AND status = 'approved' FOR UPDATE",
+                (invoice_id,),
+            )
+            or 0
+        )
+        effective_refunded = max(int(inv["amount_refunded"]), approved_sum)
+        refundable_balance = max(0, int(inv["amount_paid"]) - effective_refunded)
+
+        if inv["payment_status"] == "refunded" or refundable_balance <= 0:
+            rollback_tx(conn)
+            raise ApiError(
+                "ALREADY_REFUNDED",
+                "Phiếu thu này đã hoàn đủ số tiền đã thu trước đó.",
+                400,
+            )
+
+        if amount > refundable_balance:
+            rollback_tx(conn)
+            raise ApiError(
+                "INVALID_REFUND_AMOUNT",
+                f"Số tiền đề nghị hoàn ({format_vnd(amount)} đ) vượt quá số dư thực thu còn có thể hoàn ({format_vnd(refundable_balance)} đ).",
+                400,
+            )
+
+        dup = query_one(
+            conn,
+            "SELECT id FROM refund_requests WHERE invoice_id = %s AND status = 'pending' LIMIT 1 FOR UPDATE",
+            (invoice_id,),
+        )
+        if dup is not None:
+            rollback_tx(conn)
+            raise ApiError(
+                "REFUND_ALREADY_PENDING",
+                "Phiếu thu này đang có đề nghị hoàn tiền chờ Admin duyệt.",
+                409,
+            )
+
+        new_id, _ = execute_stmt(
+            conn,
+            """INSERT INTO refund_requests
+               (invoice_id, requested_by_user_id, amount, reason, refund_category, status)
+               VALUES (%s, %s, %s, %s, %s, 'pending')""",
+            (invoice_id, user["id"], amount, reason, refund_category),
+        )
+
+        record_audit_log_strict(
+            conn,
+            user,
+            "CREATE_REFUND_REQUEST",
+            "refund_requests",
+            new_id,
+            f"Lập đề nghị hoàn {format_vnd(amount)} đ cho phiếu {inv['invoice_code']} [{refund_category}] (khả hoàn còn lại: {format_vnd(refundable_balance)} đ)",
+        )
+
+        commit_tx(conn)
+    except ApiError:
+        if in_transaction(conn):
+            rollback_tx(conn)
+        raise
+    except Exception as exc:
+        if in_transaction(conn):
+            rollback_tx(conn)
+        print(f"[IFBBPRO create_refund] {exc}", file=sys.stderr)
+        raise ApiError("SERVER_ERROR", "Không thể lập đề nghị hoàn tiền.", 500) from exc
+
+    return success_response(
+        {
+            "id": new_id,
+            "status": "pending",
+            "refundableBalance": refundable_balance,
+        },
+        "Đã lập đề nghị hoàn tiền và gửi Admin phê duyệt.",
+        201,
+    )

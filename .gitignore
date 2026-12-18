@@ -13,11 +13,15 @@ dist
 dist-ssr
 *.local
 
-# Environment files
+# Environment & Python backend artifacts
 .env
 .env.local
 .env.*.local
-backend-php/config/config.php
+__pycache__/
+*.py[cod]
+backend-py/.venv/
+backend-py/app/local_config.py
+.pytest_cache/
 
 # Editor & OS files
 .vscode/*
