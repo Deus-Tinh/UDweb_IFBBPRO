@@ -73,6 +73,19 @@ export {
   WORKSPACE_ROUTE_ROLES,
 } from './utils/permissions';
 
+export {
+  canAdminConfirmDisbursement,
+  formatInvoiceStatusLabel,
+  formatRefundPayoutLabel,
+  getDisbursedRefundAmount,
+  getLegacyUnreconciledRefundAmount,
+  getNetPaidAmount,
+  getPendingPayoutAmount,
+  getRefundableBalance,
+  getRemainingBalance,
+  resolveRefundPayoutStatus,
+} from './utils/tuitionAccounting';
+
 export type {
   AccountStatus,
   AdminOverviewData,
@@ -84,6 +97,7 @@ export type {
   LoginPayload,
   PermissionKey,
   RefundCategory,
+  RefundPayoutStatus,
   RefundRequestRow,
   RegisterOutcome,
   RegisterPayload,

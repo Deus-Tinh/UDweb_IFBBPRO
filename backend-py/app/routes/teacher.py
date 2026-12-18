@@ -304,61 +304,78 @@ def teacher_toggle_checkin(
     user = _require_teacher_view(request, conn)
     require_roles(user, ("admin", "teacher"))
 
-    sch = query_one(
-        conn,
-        """SELECT id, class_id, schedule_type, title, event_date, time_slot, start_at, end_at,
-                  session_status, is_locked, checkin_open
-           FROM schedules WHERE id = %s LIMIT 1""",
-        (schedule_id,),
-    )
-    if (
-        sch is None
-        or sch["class_id"] is None
-        or sch["schedule_type"] != "class_session"
-    ):
-        raise ApiError("NOT_FOUND", "Không tìm thấy buổi học.", 404)
+    begin_tx(conn)
+    try:
+        sch = query_one(
+            conn,
+            """SELECT id, class_id, schedule_type, title, event_date, time_slot, start_at, end_at,
+                      session_status, is_locked, checkin_open
+               FROM schedules WHERE id = %s LIMIT 1 FOR UPDATE""",
+            (schedule_id,),
+        )
+        if (
+            sch is None
+            or sch["class_id"] is None
+            or sch["schedule_type"] != "class_session"
+        ):
+            rollback_tx(conn)
+            raise ApiError("NOT_FOUND", "Không tìm thấy buổi học.", 404)
 
-    assert_can_write_teacher_class(conn, user, int(sch["class_id"]))
+        assert_can_write_teacher_class(conn, user, int(sch["class_id"]))
 
-    next_open = 0 if bool(sch["checkin_open"]) else 1
-    if next_open == 1:
-        eval_state = evaluate_schedule_checkin_state(sch)
-        if eval_state["sessionStatus"] in {"cancelled", "rescheduled", "completed"}:
-            raise ApiError(
-                "SESSION_NOT_ACTIVE",
-                format_checkin_closed_message(eval_state["checkinClosedReason"]),
-                400,
-            )
-        if eval_state["isLocked"]:
-            raise ApiError(
-                "SESSION_LOCKED",
-                "Buổi học đã bị khóa, không thể mở cổng tự điểm danh.",
-                403,
-            )
-        if not eval_state["canTeacherOpenCheckin"]:
-            raise ApiError(
-                "CHECKIN_OUTSIDE_WINDOW",
-                "Chỉ được mở cổng tự điểm danh trong khung giờ diễn ra buổi học (không mở cho buổi quá hạn hoặc quá xa trong tương lai).",
-                400,
-            )
+        next_open = 0 if bool(sch["checkin_open"]) else 1
+        if next_open == 1:
+            eval_state = evaluate_schedule_checkin_state(sch)
+            if eval_state["sessionStatus"] in {"cancelled", "rescheduled", "completed"}:
+                rollback_tx(conn)
+                raise ApiError(
+                    "SESSION_NOT_ACTIVE",
+                    format_checkin_closed_message(eval_state["checkinClosedReason"]),
+                    400,
+                )
+            if eval_state["isLocked"]:
+                rollback_tx(conn)
+                raise ApiError(
+                    "SESSION_LOCKED",
+                    "Buổi học đã bị khóa, không thể mở cổng tự điểm danh.",
+                    403,
+                )
+            if not eval_state["canTeacherOpenCheckin"]:
+                rollback_tx(conn)
+                raise ApiError(
+                    "CHECKIN_OUTSIDE_WINDOW",
+                    "Chỉ được mở cổng tự điểm danh trong khung giờ diễn ra buổi học (không mở cho buổi quá hạn hoặc quá xa trong tương lai).",
+                    400,
+                )
 
-    execute_stmt(
-        conn,
-        "UPDATE schedules SET checkin_open = %s WHERE id = %s",
-        (next_open, schedule_id),
-    )
+        execute_stmt(
+            conn,
+            "UPDATE schedules SET checkin_open = %s WHERE id = %s",
+            (next_open, schedule_id),
+        )
 
-    sch["checkin_open"] = next_open
-    updated_eval = evaluate_schedule_checkin_state(sch)
+        sch["checkin_open"] = next_open
+        updated_eval = evaluate_schedule_checkin_state(sch)
 
-    record_audit_log(
-        conn,
-        user,
-        "TOGGLE_CHECKIN",
-        "schedules",
-        schedule_id,
-        f"{'Mở' if next_open == 1 else 'Đóng'} cổng điểm danh buổi \"{sch['title']}\"",
-    )
+        record_audit_log_strict(
+            conn,
+            user,
+            "TOGGLE_CHECKIN",
+            "schedules",
+            schedule_id,
+            f"{'Mở' if next_open == 1 else 'Đóng'} cổng điểm danh buổi \"{sch['title']}\"",
+        )
+
+        commit_tx(conn)
+    except ApiError:
+        if in_transaction(conn):
+            rollback_tx(conn)
+        raise
+    except Exception as exc:
+        if in_transaction(conn):
+            rollback_tx(conn)
+        print(f"[IFBBPRO toggle_checkin] {exc}", file=sys.stderr)
+        raise ApiError("SERVER_ERROR", "Không thể cập nhật cổng điểm danh.", 500) from exc
 
     return success_response(
         {
@@ -408,79 +425,87 @@ def teacher_mark_attendance(
             "VALIDATION_ERROR", "Ngày điểm danh phải theo định dạng YYYY-MM-DD.", 400
         )
 
-    sch = query_one(
-        conn,
-        """SELECT id, class_id, title, event_date, time_slot, start_at, end_at,
-                  session_status, is_locked, checkin_open
-           FROM schedules
-           WHERE id = %s AND class_id = %s AND schedule_type = 'class_session'
-           LIMIT 1""",
-        (schedule_id, class_id),
-    )
-    if sch is None:
-        raise ApiError(
-            "SESSION_NOT_IN_CLASS", "Buổi học không thuộc lớp đang thao tác.", 403
-        )
-
-    raw_event_date = sch["event_date"]
-    actual_date = (
-        raw_event_date.strftime("%Y-%m-%d")
-        if hasattr(raw_event_date, "strftime")
-        else str(raw_event_date)
-    )
-    if requested_date != "" and requested_date != actual_date:
-        raise ApiError(
-            "SESSION_DATE_MISMATCH",
-            f"Ngày điểm danh ({requested_date}) không khớp với ngày thực tế của buổi học ({actual_date}).",
-            400,
-        )
-
-    eval_state = evaluate_schedule_checkin_state(sch)
-    if eval_state["sessionStatus"] in {"cancelled", "rescheduled"}:
-        raise ApiError(
-            "SESSION_NOT_ACTIVE",
-            format_checkin_closed_message(eval_state["checkinClosedReason"]),
-            400,
-        )
-
-    needs_override = eval_state["isLocked"] or not eval_state["canTeacherMarkAttendance"]
-    if needs_override:
-        if user["role"] != "admin":
-            if eval_state["isLocked"]:
-                raise ApiError(
-                    "SESSION_LOCKED",
-                    "Buổi học đã bị khóa, giáo viên không thể chỉnh sửa điểm danh.",
-                    403,
-                )
-            raise ApiError(
-                "ATTENDANCE_TOO_EARLY",
-                "Chưa đến thời gian cho phép điểm danh cho buổi học này.",
-                400,
-            )
-        if override_reason == "":
-            raise ApiError(
-                "OVERRIDE_REASON_REQUIRED",
-                "Admin thao tác điểm danh ngoại lệ (buổi đã khóa hoặc chưa tới giờ) bắt buộc nhập lý do.",
-                400,
-            )
-
-    enr = query_one(
-        conn,
-        "SELECT id FROM enrollments WHERE class_id = %s AND student_id = %s AND status IN ('confirmed', 'pending') LIMIT 1",
-        (class_id, student_id),
-    )
-    if enr is None:
-        raise ApiError("FORBIDDEN", "Học viên này không thuộc lớp đang thao tác.", 403)
-
-    actor_role = "admin" if user["role"] == "admin" else "teacher"
-    final_note = (
-        note
-        if note != ""
-        else (f"Ngoại lệ Admin: {override_reason}" if needs_override else None)
-    )
-
     begin_tx(conn)
     try:
+        # Monotonic lock order: schedules -> enrollments -> attendance -> audit_logs
+        sch = query_one(
+            conn,
+            """SELECT id, class_id, title, event_date, time_slot, start_at, end_at,
+                      session_status, is_locked, checkin_open
+               FROM schedules
+               WHERE id = %s AND class_id = %s AND schedule_type = 'class_session'
+               LIMIT 1
+               FOR UPDATE""",
+            (schedule_id, class_id),
+        )
+        if sch is None:
+            rollback_tx(conn)
+            raise ApiError(
+                "SESSION_NOT_IN_CLASS", "Buổi học không thuộc lớp đang thao tác.", 403
+            )
+
+        raw_event_date = sch["event_date"]
+        actual_date = (
+            raw_event_date.strftime("%Y-%m-%d")
+            if hasattr(raw_event_date, "strftime")
+            else str(raw_event_date)
+        )
+        if requested_date != "" and requested_date != actual_date:
+            rollback_tx(conn)
+            raise ApiError(
+                "SESSION_DATE_MISMATCH",
+                f"Ngày điểm danh ({requested_date}) không khớp với ngày thực tế của buổi học ({actual_date}).",
+                400,
+            )
+
+        eval_state = evaluate_schedule_checkin_state(sch)
+        if eval_state["sessionStatus"] in {"cancelled", "rescheduled"}:
+            rollback_tx(conn)
+            raise ApiError(
+                "SESSION_NOT_ACTIVE",
+                format_checkin_closed_message(eval_state["checkinClosedReason"]),
+                400,
+            )
+
+        needs_override = eval_state["isLocked"] or not eval_state["canTeacherMarkAttendance"]
+        if needs_override:
+            if user["role"] != "admin":
+                rollback_tx(conn)
+                if eval_state["isLocked"]:
+                    raise ApiError(
+                        "SESSION_LOCKED",
+                        "Buổi học đã bị khóa, giáo viên không thể chỉnh sửa điểm danh.",
+                        403,
+                    )
+                raise ApiError(
+                    "ATTENDANCE_TOO_EARLY",
+                    "Chưa đến thời gian cho phép điểm danh cho buổi học này.",
+                    400,
+                )
+            if override_reason == "":
+                rollback_tx(conn)
+                raise ApiError(
+                    "OVERRIDE_REASON_REQUIRED",
+                    "Admin thao tác điểm danh ngoại lệ (buổi đã khóa hoặc chưa tới giờ) bắt buộc nhập lý do.",
+                    400,
+                )
+
+        enr = query_one(
+            conn,
+            "SELECT id FROM enrollments WHERE class_id = %s AND student_id = %s AND status IN ('confirmed', 'pending') LIMIT 1",
+            (class_id, student_id),
+        )
+        if enr is None:
+            rollback_tx(conn)
+            raise ApiError("FORBIDDEN", "Học viên này không thuộc lớp đang thao tác.", 403)
+
+        actor_role = "admin" if user["role"] == "admin" else "teacher"
+        final_note = (
+            note
+            if note != ""
+            else (f"Ngoại lệ Admin: {override_reason}" if needs_override else None)
+        )
+
         execute_stmt(
             conn,
             """INSERT INTO attendance

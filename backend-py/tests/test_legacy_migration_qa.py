@@ -1,0 +1,591 @@
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+from typing import Any
+
+import pymysql
+
+_TESTS_DIR = Path(__file__).resolve().parent
+_BACKEND_ROOT = _TESTS_DIR.parent
+_REPO_ROOT = _BACKEND_ROOT.parent
+
+if str(_BACKEND_ROOT) not in sys.path:
+    sys.path.insert(0, str(_BACKEND_ROOT))
+if str(_TESTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_TESTS_DIR))
+
+from app.core.tuition_helpers import (  # noqa: E402
+    INVOICE_AGGREGATE_COLUMNS_SQL,
+    compute_invoice_accounting,
+    enrich_refund_row,
+)
+from provision_qa_db import (  # noqa: E402
+    assert_safe_qa_db_name,
+    connect_server_without_db,
+    connect_target_db,
+    execute_sql_file_on_db,
+    split_sql_statements,
+    strip_sql_comments,
+)
+from qa_helpers import TestTracker  # noqa: E402
+
+# Exact Pre-Sprint-0 14-table legacy schema captured from commit b896801 (minus USE/CREATE DATABASE).
+_LEGACY_PRE_SPRINT0_DDL = """
+SET NAMES utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `users` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `email` VARCHAR(160) NOT NULL,
+  `password_hash` VARCHAR(255) NOT NULL,
+  `full_name` VARCHAR(120) NOT NULL,
+  `role` ENUM('admin', 'staff', 'teacher', 'student') NOT NULL DEFAULT 'student',
+  `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_users_email` (`email`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `students` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id` INT UNSIGNED NULL,
+  `student_code` VARCHAR(32) NOT NULL,
+  `full_name` VARCHAR(120) NOT NULL,
+  `phone` VARCHAR(24) NOT NULL,
+  `email` VARCHAR(160) NULL,
+  `date_of_birth` DATE NULL,
+  `status` ENUM('active', 'paused', 'completed', 'inactive') NOT NULL DEFAULT 'active',
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_students_code` (`student_code`),
+  KEY `idx_students_user` (`user_id`),
+  CONSTRAINT `fk_students_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `teachers` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id` INT UNSIGNED NULL,
+  `teacher_code` VARCHAR(32) NOT NULL,
+  `full_name` VARCHAR(120) NOT NULL,
+  `phone` VARCHAR(24) NOT NULL,
+  `email` VARCHAR(160) NOT NULL,
+  `specialization` VARCHAR(120) NOT NULL,
+  `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_teachers_code` (`teacher_code`),
+  KEY `idx_teachers_user` (`user_id`),
+  CONSTRAINT `fk_teachers_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `courses` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `course_code` VARCHAR(32) NOT NULL,
+  `language_group` VARCHAR(64) NOT NULL,
+  `title` VARCHAR(180) NOT NULL,
+  `summary` TEXT NOT NULL,
+  `level_label` VARCHAR(64) NOT NULL,
+  `duration_weeks` SMALLINT UNSIGNED NOT NULL DEFAULT 8,
+  `sessions_count` SMALLINT UNSIGNED NOT NULL DEFAULT 24,
+  `original_fee` INT UNSIGNED NOT NULL,
+  `promo_fee` INT UNSIGNED NOT NULL,
+  `discount_percent` TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  `enrollment_status` ENUM('open', 'upcoming', 'closed') NOT NULL DEFAULT 'open',
+  `thumbnail_url` VARCHAR(255) NOT NULL,
+  `is_featured` TINYINT(1) NOT NULL DEFAULT 0,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_courses_code` (`course_code`),
+  KEY `idx_courses_group_featured` (`language_group`, `is_featured`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `classes` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `course_id` INT UNSIGNED NOT NULL,
+  `teacher_id` INT UNSIGNED NULL,
+  `class_code` VARCHAR(32) NOT NULL,
+  `campus` VARCHAR(120) NOT NULL,
+  `room` VARCHAR(64) NOT NULL,
+  `start_date` DATE NOT NULL,
+  `end_date` DATE NULL,
+  `max_students` SMALLINT UNSIGNED NOT NULL DEFAULT 20,
+  `status` ENUM('open', 'ongoing', 'completed', 'cancelled') NOT NULL DEFAULT 'open',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_classes_code` (`class_code`),
+  KEY `idx_classes_course` (`course_id`),
+  KEY `idx_classes_teacher` (`teacher_id`),
+  CONSTRAINT `fk_classes_course` FOREIGN KEY (`course_id`) REFERENCES `courses` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_classes_teacher` FOREIGN KEY (`teacher_id`) REFERENCES `teachers` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `schedules` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `class_id` INT UNSIGNED NULL,
+  `schedule_type` ENUM('class_session', 'exam') NOT NULL DEFAULT 'class_session',
+  `schedule_code` VARCHAR(32) NOT NULL,
+  `title` VARCHAR(180) NOT NULL,
+  `event_date` DATE NOT NULL,
+  `time_slot` VARCHAR(64) NOT NULL,
+  `location` VARCHAR(160) NOT NULL,
+  `registration_status` ENUM('open', 'closing_soon', 'closed') NOT NULL DEFAULT 'open',
+  `checkin_open` TINYINT(1) NOT NULL DEFAULT 0,
+  `summary` TEXT NOT NULL,
+  `thumbnail_url` VARCHAR(255) NOT NULL DEFAULT '/images/hero-campus.jpg',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_schedules_code` (`schedule_code`),
+  KEY `idx_schedules_type_date` (`schedule_type`, `event_date`),
+  KEY `idx_schedules_class` (`class_id`),
+  CONSTRAINT `fk_schedules_class` FOREIGN KEY (`class_id`) REFERENCES `classes` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `enrollments` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `student_id` INT UNSIGNED NOT NULL,
+  `class_id` INT UNSIGNED NOT NULL,
+  `enrolled_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `status` ENUM('pending', 'confirmed', 'transferred', 'reserved', 'cancelled') NOT NULL DEFAULT 'confirmed',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_enrollments_student_class` (`student_id`, `class_id`),
+  CONSTRAINT `fk_enrollments_student` FOREIGN KEY (`student_id`) REFERENCES `students` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_enrollments_class` FOREIGN KEY (`class_id`) REFERENCES `classes` (`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `tuition_invoices` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `enrollment_id` INT UNSIGNED NOT NULL,
+  `invoice_code` VARCHAR(32) NOT NULL,
+  `amount_due` INT UNSIGNED NOT NULL,
+  `amount_paid` INT UNSIGNED NOT NULL DEFAULT 0,
+  `payment_status` ENUM('unpaid', 'partial', 'paid', 'refunded') NOT NULL DEFAULT 'unpaid',
+  `due_date` DATE NOT NULL,
+  `paid_at` DATETIME NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_tuition_invoice_code` (`invoice_code`),
+  KEY `idx_tuition_enrollment` (`enrollment_id`),
+  CONSTRAINT `fk_tuition_enrollment` FOREIGN KEY (`enrollment_id`) REFERENCES `enrollments` (`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `refund_requests` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `invoice_id` INT UNSIGNED NOT NULL,
+  `requested_by_user_id` INT UNSIGNED NOT NULL,
+  `approved_by_user_id` INT UNSIGNED NULL,
+  `amount` INT UNSIGNED NOT NULL,
+  `reason` VARCHAR(255) NOT NULL,
+  `status` ENUM('pending', 'approved', 'rejected') NOT NULL DEFAULT 'pending',
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `decided_at` DATETIME NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_refund_status` (`status`),
+  CONSTRAINT `fk_refund_invoice` FOREIGN KEY (`invoice_id`) REFERENCES `tuition_invoices` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_refund_requester` FOREIGN KEY (`requested_by_user_id`) REFERENCES `users` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_refund_approver` FOREIGN KEY (`approved_by_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `attendance` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `class_id` INT UNSIGNED NOT NULL,
+  `schedule_id` INT UNSIGNED NULL,
+  `student_id` INT UNSIGNED NOT NULL,
+  `session_date` DATE NOT NULL,
+  `status` ENUM('present', 'late', 'absent_excused', 'absent_unexcused') NOT NULL DEFAULT 'present',
+  `marked_by_role` ENUM('admin', 'staff', 'teacher', 'student') NOT NULL DEFAULT 'teacher',
+  `checked_in_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `note` VARCHAR(255) NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_attendance_session` (`class_id`, `student_id`, `session_date`),
+  KEY `idx_attendance_schedule` (`schedule_id`),
+  CONSTRAINT `fk_attendance_class` FOREIGN KEY (`class_id`) REFERENCES `classes` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_attendance_schedule` FOREIGN KEY (`schedule_id`) REFERENCES `schedules` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_attendance_student` FOREIGN KEY (`student_id`) REFERENCES `students` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `grades` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `enrollment_id` INT UNSIGNED NOT NULL,
+  `midterm_score` DECIMAL(5,2) NULL,
+  `final_score` DECIMAL(5,2) NULL,
+  `overall_score` DECIMAL(5,2) NULL,
+  `result_label` VARCHAR(32) NULL,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_grades_enrollment` (`enrollment_id`),
+  CONSTRAINT `fk_grades_enrollment` FOREIGN KEY (`enrollment_id`) REFERENCES `enrollments` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `announcements` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `category` ENUM('hoc_vu', 'khai_giang', 'ky_thi', 'uu_dai') NOT NULL DEFAULT 'hoc_vu',
+  `title` VARCHAR(200) NOT NULL,
+  `slug` VARCHAR(200) NOT NULL,
+  `excerpt` TEXT NOT NULL,
+  `content` LONGTEXT NOT NULL,
+  `thumbnail_url` VARCHAR(255) NOT NULL,
+  `published_at` DATE NOT NULL,
+  `is_featured` TINYINT(1) NOT NULL DEFAULT 1,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_announcements_slug` (`slug`),
+  KEY `idx_announcements_featured_date` (`is_featured`, `published_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `consultation_requests` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `full_name` VARCHAR(120) NOT NULL,
+  `phone` VARCHAR(24) NOT NULL,
+  `email` VARCHAR(160) NULL,
+  `target_program` VARCHAR(120) NOT NULL,
+  `note` TEXT NULL,
+  `status` ENUM('new', 'contacted', 'scheduled', 'closed') NOT NULL DEFAULT 'new',
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_consultation_status` (`status`, `created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `audit_logs` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `actor_user_id` INT UNSIGNED NOT NULL,
+  `actor_name` VARCHAR(120) NOT NULL,
+  `actor_role` ENUM('admin', 'staff', 'teacher', 'student') NOT NULL,
+  `action` VARCHAR(80) NOT NULL,
+  `target_table` VARCHAR(64) NOT NULL,
+  `target_id` INT UNSIGNED NULL,
+  `detail` VARCHAR(255) NOT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_audit_created` (`created_at`),
+  KEY `idx_audit_actor` (`actor_user_id`),
+  CONSTRAINT `fk_audit_actor` FOREIGN KEY (`actor_user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+"""
+
+_LEGACY_FIXTURE_SQL = """
+INSERT INTO `users` (`id`, `email`, `password_hash`, `full_name`, `role`, `is_active`) VALUES
+  (1, 'legacy-admin@qa.local', '$2b$10$dummyhash000000000000000000000000000000000000000000', 'Legacy Admin', 'admin', 1),
+  (2, 'legacy-staff@qa.local', '$2b$10$dummyhash000000000000000000000000000000000000000000', 'Legacy Staff', 'staff', 1),
+  (3, 'legacy-teacher@qa.local', '$2b$10$dummyhash000000000000000000000000000000000000000000', 'Legacy Teacher', 'teacher', 1),
+  (4, 'legacy-student@qa.local', '$2b$10$dummyhash000000000000000000000000000000000000000000', 'Legacy Student', 'student', 1),
+  (5, 'legacy-disabled@qa.local', '$2b$10$dummyhash000000000000000000000000000000000000000000', 'Legacy Disabled', 'student', 0);
+
+INSERT INTO `teachers` (`id`, `user_id`, `teacher_code`, `full_name`, `phone`, `email`, `specialization`, `is_active`) VALUES
+  (1, 3, 'GV-LEG-01', 'Legacy Teacher', '0901000003', 'legacy-teacher@qa.local', 'IELTS', 1);
+
+INSERT INTO `students` (`id`, `user_id`, `student_code`, `full_name`, `phone`, `email`, `status`) VALUES
+  (1, 4, 'HV-LEG-01', 'Legacy Student 1', '0902000004', 'legacy-student@qa.local', 'active'),
+  (2, NULL, 'HV-LEG-02', 'Legacy Student 2', '0902000005', 'legacy-student2@qa.local', 'active');
+
+INSERT INTO `courses` (`id`, `course_code`, `language_group`, `title`, `summary`, `level_label`, `original_fee`, `promo_fee`, `discount_percent`, `enrollment_status`, `thumbnail_url`) VALUES
+  (1, 'CR-LEG-01', 'IELTS', 'IELTS Legacy Fixture', 'Legacy course fixture', '5.5', 4500000, 3510000, 22, 'open', '/images/course-ielts.jpg');
+
+INSERT INTO `classes` (`id`, `course_id`, `teacher_id`, `class_code`, `campus`, `room`, `start_date`, `status`) VALUES
+  (1, 1, 1, 'CL-LEG-01', 'CS1', 'P101', '2026-12-01', 'ongoing');
+
+INSERT INTO `schedules` (`id`, `class_id`, `schedule_type`, `schedule_code`, `title`, `event_date`, `time_slot`, `location`, `registration_status`, `checkin_open`, `summary`) VALUES
+  (1, 1, 'class_session', 'LH-LEG-01', 'Buoi hop le', '2026-12-18', '18:30 - 20:30', 'CS1 - P101', 'open', 0, 'Buoi hop le'),
+  (2, 1, 'class_session', 'LH-LEG-02', 'Buoi co attendance lech ngay', '2026-12-19', '18:30 - 20:30', 'CS1 - P101', 'open', 0, 'Buoi co anomaly'),
+  (3, NULL, 'exam', 'EX-LEG-01', 'Ky thi thu', '2026-12-20', '09:00 - 11:00', 'CS1 - Hoi truong', 'open', 0, 'Exam fixture');
+
+INSERT INTO `enrollments` (`id`, `student_id`, `class_id`, `status`) VALUES
+  (1, 1, 1, 'confirmed'),
+  (2, 2, 1, 'confirmed');
+
+INSERT INTO `tuition_invoices` (`id`, `enrollment_id`, `invoice_code`, `amount_due`, `amount_paid`, `payment_status`, `due_date`, `paid_at`) VALUES
+  (1, 1, 'PT-LEG-001', 3510000, 3510000, 'refunded', '2026-12-15', '2026-12-15 09:00:00'),
+  (2, 2, 'PT-LEG-002', 3510000, 3510000, 'paid', '2026-12-18', '2026-12-18 09:00:00');
+
+INSERT INTO `refund_requests` (`id`, `invoice_id`, `requested_by_user_id`, `approved_by_user_id`, `amount`, `reason`, `status`, `decided_at`) VALUES
+  (1, 1, 2, 1, 1000000, 'Legacy fixture missing payout voucher', 'approved', '2026-12-16 10:00:00');
+
+INSERT INTO `attendance` (`id`, `class_id`, `schedule_id`, `student_id`, `session_date`, `status`, `marked_by_role`, `note`) VALUES
+  (1, 1, 2, 1, '2026-12-15', 'present', 'teacher', 'Anomaly: session_date 2026-12-15 != schedule 2 event_date 2026-12-19'),
+  (2, 1, 1, 1, '2026-12-18', 'late', 'teacher', 'Valid control row');
+
+INSERT INTO `audit_logs` (`id`, `actor_user_id`, `actor_name`, `actor_role`, `action`, `target_table`, `target_id`, `detail`) VALUES
+  (1, 1, 'Legacy Admin', 'admin', 'APPROVE_REFUND', 'refund_requests', 1, 'Legacy approve refund without disbursement voucher');
+"""
+
+
+def _execute_sql_statements(
+    conn: pymysql.connections.Connection, sql_text: str
+) -> None:
+    cleaned = strip_sql_comments(sql_text)
+    with conn.cursor() as cursor:
+        for stmt in split_sql_statements(cleaned):
+            cursor.execute(stmt)
+    conn.commit()
+
+
+def _run_diagnostic_sql_file(
+    conn: pymysql.connections.Connection, file_path: Path
+) -> list[list[dict[str, Any]]]:
+    raw_sql = file_path.read_text(encoding="utf-8")
+    cleaned = strip_sql_comments(raw_sql)
+    results: list[list[dict[str, Any]]] = []
+    with conn.cursor() as cursor:
+        for stmt in split_sql_statements(cleaned):
+            if stmt.upper().startswith("SELECT"):
+                cursor.execute(stmt)
+                results.append(list(cursor.fetchall()))
+            else:
+                cursor.execute(stmt)
+    return results
+
+
+def main() -> int:
+    t = TestTracker()
+    legacy_db = os.getenv("IFBBPRO_LEGACY_QA_DB", "ifbbpro_center_legacy_qa")
+    assert_safe_qa_db_name(legacy_db)
+
+    print(f"Running BUG-11 legacy migration QA suite on isolated DB '{legacy_db}'...")
+
+    migrations = [
+        _REPO_ROOT / "docs" / "database" / "migrations" / "20261217_auth03_register_security.sql",
+        _REPO_ROOT / "docs" / "database" / "migrations" / "20261218_sprint0_schedules_attendance_profiles.sql",
+        _REPO_ROOT / "docs" / "database" / "migrations" / "20261218_sprint0_tuition_partial_refund.sql",
+    ]
+    bug01_diag_file = _REPO_ROOT / "docs" / "database" / "migrations" / "20261218_bug01_attendance_remediation_check.sql"
+    bug05_diag_file = _REPO_ROOT / "docs" / "database" / "migrations" / "20261218_bug05_tuition_reconciliation_check.sql"
+
+    server_conn = connect_server_without_db()
+    target_conn: pymysql.connections.Connection | None = None
+    try:
+        with server_conn.cursor() as cursor:
+            cursor.execute(f"DROP DATABASE IF EXISTS `{legacy_db}`")
+            cursor.execute(
+                f"CREATE DATABASE `{legacy_db}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+            )
+        server_conn.commit()
+
+        target_conn = connect_target_db(legacy_db)
+        with target_conn.cursor() as cursor:
+            cursor.execute("SELECT DATABASE() AS db_name")
+            selected = str((cursor.fetchone() or {}).get("db_name") or "")
+        t.assert_true(
+            selected == legacy_db,
+            f"Legacy QA connection targets '{legacy_db}' (got '{selected}')",
+        )
+
+        # 1. Load pre-Sprint-0 14-table schema & legacy fixture
+        _execute_sql_statements(target_conn, _LEGACY_PRE_SPRINT0_DDL)
+        _execute_sql_statements(target_conn, _LEGACY_FIXTURE_SQL)
+
+        with target_conn.cursor() as cursor:
+            cursor.execute(
+                "SELECT COUNT(*) AS cnt FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = %s",
+                (legacy_db,),
+            )
+            pre_tables = int((cursor.fetchone() or {}).get("cnt") or 0)
+        t.assert_true(
+            pre_tables == 14,
+            f"Pre-migration fixture has exact 14 legacy tables (got {pre_tables})",
+        )
+
+        # 2. First pass of all 3 upgrade migrations
+        for mig in migrations:
+            execute_sql_file_on_db(target_conn, legacy_db, mig)
+
+        with target_conn.cursor() as cursor:
+            cursor.execute(
+                "SELECT COUNT(*) AS cnt FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = %s",
+                (legacy_db,),
+            )
+            post_tables_1 = int((cursor.fetchone() or {}).get("cnt") or 0)
+        t.assert_true(
+            post_tables_1 == 17,
+            f"First migration run upgrades schema to 17 tables (got {post_tables_1})",
+        )
+
+        # Verify schema + preservation after pass 1
+        with target_conn.cursor() as cursor:
+            cursor.execute("SELECT id, account_status, session_version FROM users ORDER BY id ASC")
+            user_rows = {int(r["id"]): r for r in cursor.fetchall()}
+            t.assert_true(
+                user_rows[1]["account_status"] == "active"
+                and int(user_rows[1]["session_version"]) == 1
+                and user_rows[5]["account_status"] == "disabled",
+                "AUTH03/BUG-07 backfill maps active vs disabled account_status and initializes session_version=1",
+            )
+
+            cursor.execute("SELECT id, start_at, end_at, session_status FROM schedules ORDER BY id ASC")
+            sch_rows = {int(r["id"]): r for r in cursor.fetchall()}
+            t.assert_true(
+                str(sch_rows[1]["start_at"]) == "2026-12-18 18:30:00"
+                and str(sch_rows[1]["end_at"]) == "2026-12-18 20:30:00"
+                and sch_rows[1]["session_status"] == "scheduled",
+                "Sprint 0 backfill computes schedules.start_at/end_at accurately",
+            )
+
+            cursor.execute("SELECT id, session_date, status FROM attendance ORDER BY id ASC")
+            att_rows = {int(r["id"]): r for r in cursor.fetchall()}
+            t.assert_true(
+                str(att_rows[1]["session_date"]) == "2026-12-15"
+                and str(att_rows[2]["session_date"]) == "2026-12-18"
+                and att_rows[2]["status"] == "late",
+                "Migration preserves historical attendance dates without silent overwrite",
+            )
+
+            cursor.execute(
+                "SELECT id, amount_paid, amount_refunded, payment_status FROM tuition_invoices ORDER BY id ASC"
+            )
+            inv_rows = {int(r["id"]): r for r in cursor.fetchall()}
+            t.assert_true(
+                int(inv_rows[1]["amount_refunded"]) == 1000000
+                and inv_rows[1]["payment_status"] == "refunded"
+                and int(inv_rows[2]["amount_refunded"]) == 0
+                and inv_rows[2]["payment_status"] == "paid",
+                "Tuition migration backfills approved amount_refunded while preserving existing payment_status and clean invoices",
+            )
+
+            cursor.execute("SELECT COUNT(*) AS cnt FROM tuition_payments")
+            ledger_cnt_1 = int((cursor.fetchone() or {}).get("cnt") or 0)
+            t.assert_true(
+                ledger_cnt_1 == 0,
+                f"Migration never fabricates missing tuition_payments ledger entries (cnt={ledger_cnt_1})",
+            )
+
+            cursor.execute(
+                """
+                SELECT CONSTRAINT_NAME, DELETE_RULE
+                FROM INFORMATION_SCHEMA.REFERENTIAL_CONSTRAINTS
+                WHERE CONSTRAINT_SCHEMA = %s
+                  AND TABLE_NAME = 'refund_requests'
+                  AND CONSTRAINT_NAME = 'fk_refund_invoice'
+                """,
+                (legacy_db,),
+            )
+            fk_row = cursor.fetchone() or {}
+            t.assert_true(
+                fk_row.get("DELETE_RULE") == "RESTRICT",
+                "fk_refund_invoice is upgraded to ON DELETE RESTRICT",
+            )
+
+        # 3. Second pass of all 3 migrations (idempotency check)
+        for mig in migrations:
+            execute_sql_file_on_db(target_conn, legacy_db, mig)
+
+        with target_conn.cursor() as cursor:
+            cursor.execute("SELECT COUNT(*) AS cnt FROM tuition_payments")
+            ledger_cnt_2 = int((cursor.fetchone() or {}).get("cnt") or 0)
+            cursor.execute("SELECT COUNT(*) AS cnt FROM audit_logs")
+            audit_cnt_2 = int((cursor.fetchone() or {}).get("cnt") or 0)
+            cursor.execute(
+                "SELECT id, amount_paid, amount_refunded, payment_status FROM tuition_invoices ORDER BY id ASC"
+            )
+            inv_rows_2 = {int(r["id"]): r for r in cursor.fetchall()}
+        t.assert_true(
+            ledger_cnt_2 == 0
+            and audit_cnt_2 == 1
+            and inv_rows_2 == inv_rows,
+            "Re-running all 3 migrations is 100% idempotent with zero ledger/audit duplication or status mutation",
+        )
+
+        # 4. Diagnostic SQL script checks (BUG-01 & BUG-05/BUG-11)
+        bug01_results = _run_diagnostic_sql_file(target_conn, bug01_diag_file)
+        t.assert_true(
+            len(bug01_results) == 5
+            and len(bug01_results[0]) == 0
+            and len(bug01_results[1]) == 0
+            and len(bug01_results[2]) == 1
+            and int(bug01_results[2][0]["attendance_id"]) == 1
+            and str(bug01_results[2][0]["att_session_date"]) == "2026-12-15"
+            and str(bug01_results[2][0]["sch_event_date"]) == "2026-12-19"
+            and len(bug01_results[3]) == 0
+            and len(bug01_results[4]) == 0,
+            "20261218_bug01_attendance_remediation_check.sql pinpoints exact date-mismatch row without false positives",
+        )
+
+        bug05_results = _run_diagnostic_sql_file(target_conn, bug05_diag_file)
+        t.assert_true(
+            len(bug05_results) == 6
+            and len(bug05_results[0]) == 1
+            and bug05_results[0][0]["invoice_code"] == "PT-LEG-001"
+            and int(bug05_results[0][0]["unrefunded_paid_gap"]) == 2510000
+            and len(bug05_results[1]) == 1
+            and int(bug05_results[1][0]["refund_request_id"]) == 1
+            and len(bug05_results[2]) == 1
+            and bug05_results[2][0]["invoice_code"] == "PT-LEG-001"
+            and int(bug05_results[2][0]["disbursed_ledger_sum"]) == 0
+            and len(bug05_results[3]) == 2
+            and len(bug05_results[4]) == 0
+            and len(bug05_results[5]) == 0,
+            "20261218_bug05_tuition_reconciliation_check.sql flags PT-LEG-001 unreconciled refund & missing disbursement ledger accurately",
+        )
+
+        # 5. Runtime tuition helper reconciliation check on upgraded legacy fixture
+        with target_conn.cursor() as cursor:
+            cursor.execute(
+                f"""
+                SELECT
+                  ti.id,
+                  ti.enrollment_id,
+                  ti.invoice_code,
+                  ti.amount_due,
+                  ti.amount_paid,
+                  ti.amount_refunded,
+                  ti.payment_status,
+                  {INVOICE_AGGREGATE_COLUMNS_SQL}
+                FROM tuition_invoices ti
+                ORDER BY ti.id ASC
+                """
+            )
+            agg_rows = cursor.fetchall()
+            cursor.execute(
+                """
+                SELECT
+                  rr.id, rr.invoice_id, rr.amount, rr.status, rr.disbursed_at,
+                  tp.id AS payment_ledger_id,
+                  tp.disbursement_status AS ledger_disbursement_status,
+                  tp.reference_code AS payout_reference_code,
+                  tp.transacted_at AS payout_transacted_at
+                FROM refund_requests rr
+                LEFT JOIN tuition_payments tp
+                  ON tp.refund_request_id = rr.id AND tp.entry_type = 'refund'
+                WHERE rr.id = 1
+                """
+            )
+            leg_refund = dict(cursor.fetchone() or {})
+
+        enriched_refund = enrich_refund_row(leg_refund)
+        acct_1 = compute_invoice_accounting(agg_rows[0])
+        acct_2 = compute_invoice_accounting(agg_rows[1])
+        acct_partial_legacy = compute_invoice_accounting(
+            {
+                "amount_due": 3510000,
+                "amount_paid": 3510000,
+                "amount_refunded": 1000000,
+                "payment_status": "partially_refunded",
+                "approvedRefundAmount": 1000000,
+                "disbursedRefundAmount": 0,
+                "pendingPayoutAmount": 0,
+                "unledgeredApprovedAmount": 1000000,
+            }
+        )
+        t.assert_true(
+            enriched_refund["payoutStatus"] == "legacy_unreconciled"
+            and acct_1["legacyUnreconciledRefundAmount"] == 1000000
+            and acct_1["hasLegacyUnreconciledRefund"] is True
+            and acct_1["disbursedRefundAmount"] == 0
+            and acct_1["pendingPayoutAmount"] == 0
+            and acct_1["netPaid"] == 3510000
+            and acct_1["refundableBalance"] == 0
+            and acct_partial_legacy["netPaid"] == 3510000
+            and acct_partial_legacy["refundableBalance"] == 2510000
+            and acct_2["netPaid"] == 3510000
+            and acct_2["refundableBalance"] == 3510000,
+            "Runtime accounting treats missing legacy voucher as legacy_unreconciled, preserves Thực thu until verified, and blocks over-approval",
+        )
+    finally:
+        if target_conn is not None:
+            target_conn.close()
+        with server_conn.cursor() as cursor:
+            cursor.execute(f"DROP DATABASE IF EXISTS `{legacy_db}`")
+        server_conn.commit()
+        server_conn.close()
+
+    print(f"Summary: passed={t.passed}, failed={t.failed}")
+    return 0 if t.failed == 0 else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

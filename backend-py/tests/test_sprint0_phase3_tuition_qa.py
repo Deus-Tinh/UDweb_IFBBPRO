@@ -12,8 +12,15 @@ if str(_TESTS_DIR) not in sys.path:
     sys.path.insert(0, str(_TESTS_DIR))
 
 from app.core.auth import issue_access_token
-from app.db import create_connection, execute_stmt, query_one, query_scalar
+from app.db import create_connection, execute_stmt, query_all, query_one, query_scalar
 from qa_helpers import TestTracker, enforce_isolated_qa_env, http_json, parallel_post
+
+
+def _find_by_id(rows: list[dict], target_id: int) -> dict | None:
+    for r in rows:
+        if int(r.get("id") or 0) == target_id:
+            return r
+    return None
 
 
 def main() -> int:
@@ -71,7 +78,15 @@ def main() -> int:
         admin_token = issue_access_token(admin_row)
         staff_token = issue_access_token(staff_row)
 
-        # Synthetic student + enrollment + unpaid invoice (3,000,000 VND)
+        # BUG-08: Capture snapshot of all pre-existing invoices before test (no hardcoded ID=1 assumption)
+        pre_existing_invoices = query_all(
+            conn,
+            "SELECT id, amount_due, amount_paid, amount_refunded, payment_status FROM tuition_invoices ORDER BY id ASC",
+        )
+
+        # =====================================================================
+        # Part A: BUG-10 5,000,000 VND Voucher-Backed Lifecycle
+        # =====================================================================
         stu_code = "HV-P3-" + run_tag[-4:].upper()
         stu_id, _ = execute_stmt(
             conn,
@@ -90,32 +105,32 @@ def main() -> int:
         inv_code = "PT-P3-" + run_tag[-5:].upper()
         inv_id, _ = execute_stmt(
             conn,
-            "INSERT INTO tuition_invoices (enrollment_id, invoice_code, amount_due, amount_paid, amount_refunded, payment_status, due_date) VALUES (%s, %s, 3000000, 0, 0, 'unpaid', '2026-12-30')",
+            "INSERT INTO tuition_invoices (enrollment_id, invoice_code, amount_due, amount_paid, amount_refunded, payment_status, due_date) VALUES (%s, %s, 5000000, 0, 0, 'unpaid', '2026-12-30')",
             (enr_id, inv_code),
         )
         created_invoice_ids.append(inv_id)
 
-        # 1. Partial collection (1,000,000) -> partial
+        # 1. Partial collection (2,000,000) -> partial
         col1 = http_json(
             api_base,
             "POST",
             f"/staff/invoices/{inv_id}/collect",
-            {"amount": 1000000, "paymentMethod": "cash", "note": f"{run_tag} dot 1"},
+            {"amount": 2000000, "paymentMethod": "cash", "note": f"{run_tag} dot 1"},
             token=staff_token,
         )
         t.assert_true(
             col1["status"] == 200
             and col1["body"].get("data", {}).get("paymentStatus") == "partial"
-            and int(col1["body"].get("data", {}).get("remainingBalance", -1)) == 2000000,
-            "Collect 1,000,000 on 3,000,000 invoice transitions status to partial with 2,000,000 remaining",
+            and int(col1["body"].get("data", {}).get("remainingBalance", -1)) == 3000000,
+            "Collect 2,000,000 on 5,000,000 invoice transitions status to partial with 3,000,000 remaining",
         )
 
-        # 2. Over-collection blocked (2,000,001)
+        # 2. Over-collection blocked (3,000,001)
         col_over = http_json(
             api_base,
             "POST",
             f"/staff/invoices/{inv_id}/collect",
-            {"amount": 2000001},
+            {"amount": 3000001},
             token=staff_token,
         )
         t.assert_true(
@@ -124,11 +139,11 @@ def main() -> int:
             "Over-collection blocked with 400 PAYMENT_EXCEEDS_BALANCE",
         )
 
-        # 3. Concurrent collection on exact remaining balance (2,000,000 twice)
+        # 3. Concurrent collection on exact remaining balance (3,000,000 twice)
         collect_results = parallel_post(
             api_base,
             f"/staff/invoices/{inv_id}/collect",
-            {"amount": 2000000, "note": f"{run_tag} concurrent dot 2"},
+            {"amount": 3000000, "note": f"{run_tag} concurrent dot 2"},
             token=staff_token,
             workers=2,
         )
@@ -149,9 +164,9 @@ def main() -> int:
         )
         t.assert_true(
             collect_codes == [200, 400]
-            and paid_check == 3000000
+            and paid_check == 5000000
             and ledger_pay_count == 2,
-            f"Concurrent balance collections: exactly 1 succeeds (200) and 1 fails (400), total amount_paid=3,000,000 and 2 ledger payment rows (got codes={collect_codes})",
+            f"Concurrent balance collections: [200, 400], total amount_paid=5,000,000 and 2 ledger rows (got codes={collect_codes})",
         )
 
         # 4. Maker-Checker: Admin blocked from POST /staff/refunds
@@ -171,7 +186,7 @@ def main() -> int:
             "AUTH02/Maker-Checker: Admin blocked from POST /staff/refunds (403)",
         )
 
-        # 5. Partial refund #1: 1,000,000 -> partially_refunded
+        # 5. BUG-10 Step 1: Staff creates 1,000,000 refund request (pending) -> netPaid stays 5,000,000
         rf1_req = http_json(
             api_base,
             "POST",
@@ -189,10 +204,11 @@ def main() -> int:
             created_refund_ids.append(rf1_id)
         t.assert_true(
             rf1_req["status"] == 201 and rf1_id > 0,
-            "BUG-05: Staff creates partial refund request #1 (201)",
+            "BUG-05/10: Staff creates 1,000,000 refund request #1 on 5,000,000 invoice (201)",
         )
 
-        # Concurrent approval on same refund request -> [200, 400]
+        # 6. BUG-10 Step 2: Concurrent approval on refund #1 -> [200, 400], pending_payout created,
+        #    AND netPaid MUST STAY 5,000,000 until Admin confirms disburse!
         dec_results = parallel_post(
             api_base,
             f"/admin/refunds/{rf1_id}/decision",
@@ -209,38 +225,80 @@ def main() -> int:
             )
             or 0
         )
+        dec_200 = next((r for r in dec_results if r["status"] == 200), None)
+        dec_data = (dec_200 or {}).get("body", {}).get("data", {})
         t.assert_true(
-            dec_codes == [200, 400] and rf1_ledger_cnt == 1,
-            f"Concurrent approvals on same refund request: [200, 400] with 1 tuition_payments refund row (got codes={dec_codes})",
+            dec_codes == [200, 400]
+            and rf1_ledger_cnt == 1
+            and int(dec_data.get("netPaid", -1)) == 5000000
+            and int(dec_data.get("pendingPayoutAmount", -1)) == 1000000
+            and int(dec_data.get("disbursedRefundAmount", -1)) == 0
+            and int(dec_data.get("refundableBalance", -1)) == 4000000
+            and dec_data.get("payoutStatus") == "pending_payout",
+            f"BUG-10: Concurrent approvals yield [200, 400]; approved pending_payout keeps netPaid=5,000,000, pendingPayoutAmount=1,000,000, refundableBalance=4,000,000 (got {dec_data})",
         )
 
-        inv_after_rf1 = query_one(
+        inv_pending_db = query_one(
             conn,
             "SELECT amount_due, amount_paid, amount_refunded, payment_status FROM tuition_invoices WHERE id = %s",
             (inv_id,),
         )
         t.assert_true(
-            inv_after_rf1 is not None
-            and int(inv_after_rf1["amount_due"]) == 3000000
-            and int(inv_after_rf1["amount_paid"]) == 3000000
-            and int(inv_after_rf1["amount_refunded"]) == 1000000
-            and inv_after_rf1["payment_status"] == "partially_refunded",
-            "BUG-05: Partial refund #1 sets status=partially_refunded, amount_refunded=1,000,000, preserving original amount_due/amount_paid",
+            inv_pending_db is not None
+            and int(inv_pending_db["amount_refunded"]) == 0
+            and inv_pending_db["payment_status"] == "paid",
+            "BUG-10: Before payout confirmation, tuition_invoices keeps amount_refunded=0 and payment_status=paid",
         )
 
-        tp_status_before = str(
-            query_scalar(
-                conn,
-                "SELECT disbursement_status FROM tuition_payments WHERE refund_request_id = %s",
-                (rf1_id,),
-            )
-            or ""
+        # Verify consistency across /staff/overview, /student/dashboard, and /admin/overview before disburse
+        staff_ov_pending = http_json(api_base, "GET", "/staff/overview", token=staff_token)
+        staff_inv_pending = _find_by_id(
+            staff_ov_pending["body"].get("data", {}).get("invoices", []), inv_id
+        )
+        stu_dash_pending = http_json(
+            api_base, "GET", f"/student/dashboard?studentId={stu_id}", token=admin_token
+        )
+        stu_inv_pending = _find_by_id(
+            stu_dash_pending["body"].get("data", {}).get("tuitionInvoices", []), inv_id
+        )
+        adm_ov_pending = http_json(api_base, "GET", "/admin/overview", token=admin_token)
+        adm_rf_pending = _find_by_id(
+            adm_ov_pending["body"].get("data", {}).get("refundRequests", []), rf1_id
         )
         t.assert_true(
-            tp_status_before == "pending_payout",
-            "Approved refund creates ledger row in pending_payout",
+            staff_inv_pending is not None
+            and int(staff_inv_pending.get("netPaid", -1)) == 5000000
+            and int(staff_inv_pending.get("pendingPayoutAmount", -1)) == 1000000
+            and int(staff_inv_pending.get("disbursedRefundAmount", -1)) == 0
+            and int(staff_inv_pending.get("refundableBalance", -1)) == 4000000
+            and stu_inv_pending is not None
+            and int(stu_inv_pending.get("netPaid", -1)) == 5000000
+            and int(stu_inv_pending.get("pendingPayoutAmount", -1)) == 1000000
+            and adm_rf_pending is not None
+            and adm_rf_pending.get("payoutStatus") == "pending_payout"
+            and int(adm_rf_pending.get("invoiceNetPaid", -1)) == 5000000,
+            "BUG-10: Staff, Student, and Admin views all show Thực thu=5,000,000 & Chờ chi=1,000,000 before disburse",
         )
 
+        # 7. Over-remaining refund while first refund is still pending_payout (4,000,001 > 4,000,000) -> 400
+        rf_over = http_json(
+            api_base,
+            "POST",
+            "/staff/refunds",
+            {
+                "invoiceId": inv_id,
+                "amount": 4000001,
+                "reason": f"{run_tag} exceed remaining refundable while pending_payout",
+            },
+            token=staff_token,
+        )
+        t.assert_true(
+            rf_over["status"] == 400
+            and rf_over["body"].get("code") == "INVALID_REFUND_AMOUNT",
+            "BUG-10: Rejects refund request exceeding remaining refundableBalance (400 INVALID_REFUND_AMOUNT) even while first refund is pending_payout",
+        )
+
+        # 8. BUG-10 Step 3: Admin confirms disburse -> netPaid becomes 4,000,000, status becomes partially_refunded; duplicate blocked (409)
         disb1 = http_json(
             api_base,
             "POST",
@@ -255,6 +313,7 @@ def main() -> int:
             {},
             token=admin_token,
         )
+        disb1_data = disb1["body"].get("data", {})
         tp_status_after = str(
             query_scalar(
                 conn,
@@ -263,40 +322,48 @@ def main() -> int:
             )
             or ""
         )
+        inv_after_disb1 = query_one(
+            conn,
+            "SELECT amount_due, amount_paid, amount_refunded, payment_status FROM tuition_invoices WHERE id = %s",
+            (inv_id,),
+        )
         t.assert_true(
             disb1["status"] == 200
             and tp_status_after == "disbursed"
+            and disb1_data.get("invoiceStatus") == "partially_refunded"
+            and int(disb1_data.get("netPaid", -1)) == 4000000
+            and int(disb1_data.get("disbursedRefundAmount", -1)) == 1000000
+            and int(disb1_data.get("pendingPayoutAmount", -1)) == 0
+            and inv_after_disb1 is not None
+            and int(inv_after_disb1["amount_refunded"]) == 1000000
+            and inv_after_disb1["payment_status"] == "partially_refunded"
             and disb_dup["status"] == 409
             and disb_dup["body"].get("code") == "ALREADY_DISBURSED",
-            "Admin confirms payout -> disbursed and blocks duplicate disburse (409 ALREADY_DISBURSED)",
+            "BUG-10: After disburse, netPaid drops 5M -> 4M, invoice becomes partially_refunded, and duplicate disburse returns 409 ALREADY_DISBURSED",
         )
 
-        # 6. Second refund exceeding remaining -> 400 INVALID_REFUND_AMOUNT
-        rf_over = http_json(
-            api_base,
-            "POST",
-            "/staff/refunds",
-            {
-                "invoiceId": inv_id,
-                "amount": 2000001,
-                "reason": f"{run_tag} exceed remaining refundable",
-            },
-            token=staff_token,
+        # Verify Staff/Student overviews after disburse
+        staff_ov_disb1 = http_json(api_base, "GET", "/staff/overview", token=staff_token)
+        staff_inv_disb1 = _find_by_id(
+            staff_ov_disb1["body"].get("data", {}).get("invoices", []), inv_id
         )
         t.assert_true(
-            rf_over["status"] == 400
-            and rf_over["body"].get("code") == "INVALID_REFUND_AMOUNT",
-            "BUG-05: Rejects second refund exceeding remaining refundable balance (400 INVALID_REFUND_AMOUNT)",
+            staff_inv_disb1 is not None
+            and int(staff_inv_disb1.get("netPaid", -1)) == 4000000
+            and int(staff_inv_disb1.get("disbursedRefundAmount", -1)) == 1000000
+            and int(staff_inv_disb1.get("remainingBalance", -1)) == 0
+            and int(staff_inv_disb1.get("refundableBalance", -1)) == 4000000,
+            "BUG-10: Staff overview reflects netPaid=4,000,000, remainingBalance=0 (no debt reopened), refundableBalance=4,000,000",
         )
 
-        # Exact remaining refundable balance (2,000,000) -> refunded
+        # 9. Second refund exhausting exact remaining balance (4,000,000) -> approve (still netPaid=4M) -> disburse (netPaid=0, status=refunded)
         rf2_req = http_json(
             api_base,
             "POST",
             "/staff/refunds",
             {
                 "invoiceId": inv_id,
-                "amount": 2000000,
+                "amount": 4000000,
                 "reason": f"{run_tag} remaining full refund",
                 "refundCategory": "withdrawal",
             },
@@ -312,17 +379,17 @@ def main() -> int:
             {"decision": "approved"},
             token=admin_token,
         )
+        rf2_app_data = rf2_approve["body"].get("data", {})
         t.assert_true(
             rf2_req["status"] == 201
             and rf2_approve["status"] == 200
-            and rf2_approve["body"].get("data", {}).get("invoiceStatus") == "refunded"
-            and int(rf2_approve["body"].get("data", {}).get("amountRefunded") or 0)
-            == 3000000
-            and int(rf2_approve["body"].get("data", {}).get("netPaid", -1)) == 0,
-            "BUG-05: Second refund exhausting paid balance transitions invoice from partially_refunded -> refunded cleanly",
+            and int(rf2_app_data.get("netPaid", -1)) == 4000000
+            and int(rf2_app_data.get("pendingPayoutAmount", -1)) == 4000000
+            and int(rf2_app_data.get("refundableBalance", -1)) == 0,
+            "BUG-10: Second approved refund reserves remaining 4M in pending_payout while netPaid stays 4M before disburse",
         )
 
-        # Further refund on fully refunded invoice -> 400 ALREADY_REFUNDED
+        # Further refund while all 5M is reserved (1M disbursed + 4M pending_payout) -> blocked 400 ALREADY_REFUNDED
         rf3_blocked = http_json(
             api_base,
             "POST",
@@ -330,27 +397,122 @@ def main() -> int:
             {
                 "invoiceId": inv_id,
                 "amount": 1000,
-                "reason": f"{run_tag} after full refund",
+                "reason": f"{run_tag} after full reservation",
             },
             token=staff_token,
         )
         t.assert_true(
             rf3_blocked["status"] == 400
             and rf3_blocked["body"].get("code") == "ALREADY_REFUNDED",
-            "BUG-05: Rejects refund request after invoice is fully refunded (400 ALREADY_REFUNDED)",
+            "BUG-10: Rejects 3rd refund when entire 5,000,000 is disbursed/reserved (400 ALREADY_REFUNDED)",
         )
 
-        # Legacy Invoice ID 1 still has unmutated status
-        legacy_inv1 = query_one(
+        rf2_disb = http_json(
+            api_base,
+            "POST",
+            f"/admin/refunds/{rf2_id}/disburse",
+            {"paymentMethod": "cash", "referenceCode": f"CASH-{run_tag}"},
+            token=admin_token,
+        )
+        rf2_disb_data = rf2_disb["body"].get("data", {})
+        t.assert_true(
+            rf2_disb["status"] == 200
+            and rf2_disb_data.get("invoiceStatus") == "refunded"
+            and int(rf2_disb_data.get("disbursedRefundAmount", -1)) == 5000000
+            and int(rf2_disb_data.get("amountRefunded", -1)) == 5000000
+            and int(rf2_disb_data.get("netPaid", -1)) == 0,
+            "BUG-10: Disbursing second refund transitions invoice partially_refunded -> refunded with netPaid=0",
+        )
+
+        # =====================================================================
+        # Part B: BUG-08 & BUG-10 Synthetic Legacy Unreconciled Fixture
+        # =====================================================================
+        leg_stu_id, _ = execute_stmt(
             conn,
-            "SELECT amount_due, amount_paid, amount_refunded, payment_status FROM tuition_invoices WHERE id = 1",
+            "INSERT INTO students (user_id, student_code, full_name, phone, email, status) VALUES (NULL, %s, %s, '0916666555', %s, 'active')",
+            ("HV-LG-" + run_tag[-4:].upper(), f"QA Legacy {run_tag}", f"{run_tag}_leg@ifbbpro.edu.vn"),
+        )
+        created_student_ids.append(leg_stu_id)
+
+        leg_enr_id, _ = execute_stmt(
+            conn,
+            "INSERT INTO enrollments (student_id, class_id, status) VALUES (%s, 1, 'confirmed')",
+            (leg_stu_id,),
+        )
+        created_enrollment_ids.append(leg_enr_id)
+
+        leg_inv_id, _ = execute_stmt(
+            conn,
+            "INSERT INTO tuition_invoices (enrollment_id, invoice_code, amount_due, amount_paid, amount_refunded, payment_status, due_date, paid_at) VALUES (%s, %s, 3510000, 3510000, 1000000, 'refunded', '2026-12-05', '2026-12-01 09:30:00')",
+            (leg_enr_id, "PT-LG-" + run_tag[-5:].upper()),
+        )
+        created_invoice_ids.append(leg_inv_id)
+
+        leg_rf_id, _ = execute_stmt(
+            conn,
+            "INSERT INTO refund_requests (invoice_id, requested_by_user_id, approved_by_user_id, amount, reason, refund_category, status, decided_at, disbursed_at) VALUES (%s, %s, %s, 1000000, %s, 'other', 'approved', '2026-12-17 16:00:47', NULL)",
+            (leg_inv_id, int(staff_row["id"]), int(admin_row["id"]), f"{run_tag} legacy unreconciled"),
+        )
+        created_refund_ids.append(leg_rf_id)
+
+        adm_ov_leg = http_json(api_base, "GET", "/admin/overview", token=admin_token)
+        leg_rf_row = _find_by_id(
+            adm_ov_leg["body"].get("data", {}).get("refundRequests", []), leg_rf_id
+        )
+        staff_ov_leg = http_json(api_base, "GET", "/staff/overview", token=staff_token)
+        leg_inv_row = _find_by_id(
+            staff_ov_leg["body"].get("data", {}).get("invoices", []), leg_inv_id
         )
         t.assert_true(
-            legacy_inv1 is not None
-            and legacy_inv1["payment_status"] == "refunded"
-            and int(legacy_inv1["amount_refunded"]) == 1000000,
-            "Legacy Invoice ID 1 financial history preserved without silent mutation",
+            leg_rf_row is not None
+            and leg_rf_row.get("payoutStatus") == "legacy_unreconciled"
+            and leg_inv_row is not None
+            and leg_inv_row.get("hasLegacyUnreconciledRefund") is True
+            and int(leg_inv_row.get("legacyUnreconciledRefundAmount", 0)) == 1000000
+            and int(leg_inv_row.get("disbursedRefundAmount", -1)) == 0,
+            "BUG-08/10: Legacy approved refund without tuition_payments row classifies as legacy_unreconciled (not pending_payout or disbursed)",
         )
+
+        # Blind disburse on legacy unreconciled refund must return 409 RECONCILIATION_REQUIRED
+        leg_disb = http_json(
+            api_base,
+            "POST",
+            f"/admin/refunds/{leg_rf_id}/disburse",
+            {},
+            token=admin_token,
+        )
+        t.assert_true(
+            leg_disb["status"] == 409
+            and leg_disb["body"].get("code") == "RECONCILIATION_REQUIRED",
+            "BUG-10: Rejects blind disburse on legacy unreconciled refund (409 RECONCILIATION_REQUIRED)",
+        )
+
+        # New refund on legacy 'refunded' invoice must be blocked
+        leg_new_rf = http_json(
+            api_base,
+            "POST",
+            "/staff/refunds",
+            {"invoiceId": leg_inv_id, "amount": 50000, "reason": f"{run_tag} after legacy"},
+            token=staff_token,
+        )
+        t.assert_true(
+            leg_new_rf["status"] == 400
+            and leg_new_rf["body"].get("code") == "ALREADY_REFUNDED",
+            "BUG-08: New refund on legacy refunded fixture blocked with 400 ALREADY_REFUNDED",
+        )
+
+        # BUG-08: Confirm all pre-existing invoices remain 100% unmutated
+        if pre_existing_invoices:
+            post_existing = query_all(
+                conn,
+                "SELECT id, amount_due, amount_paid, amount_refunded, payment_status FROM tuition_invoices WHERE id IN ("
+                + ",".join(str(int(r["id"])) for r in pre_existing_invoices)
+                + ") ORDER BY id ASC",
+            )
+            t.assert_true(
+                post_existing == pre_existing_invoices,
+                "BUG-08: All pre-existing seed/historical invoices preserved without mutation",
+            )
     finally:
         cleanup()
         conn.close()

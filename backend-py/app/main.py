@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import os
 import sys
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 import pymysql
 from fastapi import FastAPI, Request
@@ -9,15 +12,24 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.config import load_app_config
+from app.config import load_app_config, validate_runtime_config
 from app.db import create_connection, query_scalar
 from app.responses import ApiError, error_response, success_response
 from app.routes import admin, auth, staff, student, teacher
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    # Fail fast at startup if IFBBPRO_APP_ENV or IFBBPRO_JWT_SECRET is invalid.
+    validate_runtime_config()
+    yield
+
 
 app = FastAPI(
     title="IFBBPRO Language Center API",
     version="1.0.0",
     description="Python FastAPI backend for UDweb_IFBBPRO",
+    lifespan=lifespan,
 )
 
 _cors_origins = load_app_config().get("cors", {}).get("allowed_origins", [])
@@ -93,12 +105,21 @@ async def handle_unexpected_error(
 def _health_check() -> JSONResponse:
     conn = None
     try:
+        cfg = validate_runtime_config()
         conn = create_connection()
-        query_scalar(conn, "SELECT 1")
+        actual_db = str(query_scalar(conn, "SELECT DATABASE()") or "")
+        payload: dict[str, str] = {"status": "ok", "database": "connected"}
+        qa_run_id = (os.getenv("IFBBPRO_QA_RUN_ID") or "").strip()
+        if cfg["app_env"] == "test" and qa_run_id != "":
+            payload["qaRunId"] = qa_run_id
+            payload["databaseName"] = actual_db
         return success_response(
-            {"status": "ok", "database": "connected"},
+            payload,
             "IFBBPRO Python API đang hoạt động.",
         )
+    except ValueError as exc:
+        print(f"[IFBBPRO config] {exc}", file=sys.stderr)
+        return error_response("SERVER_MISCONFIGURED", str(exc), 500)
     except Exception as exc:
         print(f"[IFBBPRO health] {exc}", file=sys.stderr)
         return error_response(

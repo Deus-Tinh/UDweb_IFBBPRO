@@ -1,17 +1,12 @@
 -- ============================================================================
 -- UDweb_IFBBPRO — MySQL / MariaDB Schema for XAMPP (phpMyAdmin)
--- Database: ifbbpro_center
 -- Roles (4 cap): admin > staff (Giao vu) > teacher (Giao vien) > student (Hoc vien)
 -- Charset: utf8mb4_unicode_ci | Engine: InnoDB
+-- Note: Khong chua CREATE DATABASE / USE cung de tranh ghi nham DB khi chay QA/staging.
+--       Nguoi chay tao DB va chon DB muc tieu qua CLI (-D <db_name>) hoac phpMyAdmin.
 -- ============================================================================
 
 SET NAMES utf8mb4;
-
-CREATE DATABASE IF NOT EXISTS `ifbbpro_center`
-  CHARACTER SET utf8mb4
-  COLLATE utf8mb4_unicode_ci;
-
-USE `ifbbpro_center`;
 
 -- 1. Tai khoan & phan quyen (feature: auth)
 CREATE TABLE IF NOT EXISTS `users` (

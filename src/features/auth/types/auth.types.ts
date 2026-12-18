@@ -6,6 +6,8 @@ export type SessionStatus = 'scheduled' | 'ongoing' | 'completed' | 'cancelled' 
 
 export type RefundCategory = 'overpayment' | 'withdrawal' | 'course_transfer' | 'reserve' | 'other';
 
+export type RefundPayoutStatus = 'pending_payout' | 'disbursed' | 'legacy_unreconciled';
+
 export type PermissionKey =
   | 'system:manage_roles'
   | 'audit:view'
@@ -163,7 +165,13 @@ export interface RefundRequestRow {
   decidedAt?: string | null;
   disbursedAt?: string | null;
   disbursementStatus?: 'recorded' | 'pending_payout' | 'disbursed' | null;
+  payoutStatus?: RefundPayoutStatus | null;
   payoutReferenceCode?: string | null;
+  invoiceAmountPaid?: number;
+  invoiceAmountRefunded?: number;
+  invoiceDisbursedRefundAmount?: number;
+  invoicePendingPayoutAmount?: number;
+  invoiceNetPaid?: number;
   requestedByUserId?: number;
   requestedByName?: string;
   approvedByName?: string | null;
@@ -180,6 +188,11 @@ export interface TuitionInvoiceRow {
   amountDue: number;
   amountPaid: number;
   amountRefunded?: number;
+  approvedRefundAmount?: number;
+  pendingPayoutAmount?: number;
+  disbursedRefundAmount?: number;
+  legacyUnreconciledRefundAmount?: number;
+  hasLegacyUnreconciledRefund?: boolean;
   netPaid?: number;
   remainingBalance?: number;
   refundableBalance?: number;

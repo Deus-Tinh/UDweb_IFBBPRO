@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   ASSIGNABLE_ROLES,
+  canAdminConfirmDisbursement,
   decideRefundRequest,
   disburseRefundRequest,
   fetchAdminOverview,
+  resolveRefundPayoutStatus,
   ROLE_SHORT_LABELS,
   updateUserRole,
   useAuth,
@@ -448,11 +450,11 @@ export function AdminWorkspacePage() {
                               </div>
                             )
                           ) : rf.status === 'approved' ? (
-                            rf.disbursedAt ? (
+                            resolveRefundPayoutStatus(rf) === 'disbursed' ? (
                               <span className="rbac-muted">
                                 Đã chi ({rf.payoutReferenceCode ?? rf.approvedByName ?? 'Admin'})
                               </span>
-                            ) : (
+                            ) : canAdminConfirmDisbursement(rf) ? (
                               <div className="rbac-row-actions">
                                 <span className="rbac-muted">Chờ chi tiền</span>
                                 <button
@@ -466,6 +468,8 @@ export function AdminWorkspacePage() {
                                     : 'Xác nhận đã chi tiền'}
                                 </button>
                               </div>
+                            ) : (
+                              <span className="rbac-muted">Chờ đối soát chứng từ</span>
                             )
                           ) : (
                             <span className="rbac-muted">{rf.approvedByName ?? 'Đã từ chối'}</span>

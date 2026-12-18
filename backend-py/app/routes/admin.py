@@ -16,6 +16,11 @@ from app.core.auth import (
     require_roles,
 )
 from app.core.schedule_helpers import enrich_schedule_row
+from app.core.tuition_helpers import (
+    compute_invoice_accounting,
+    enrich_refund_row,
+    fetch_invoice_refund_aggregates,
+)
 from app.db import (
     begin_tx,
     commit_tx,
@@ -24,7 +29,6 @@ from app.db import (
     in_transaction,
     query_all,
     query_one,
-    query_scalar,
     rollback_tx,
     serialize_rows,
 )
@@ -115,7 +119,7 @@ def admin_overview(
     )
     schedules = [enrich_schedule_row(r) for r in raw_schedules]
 
-    refunds = serialize_rows(
+    raw_refunds = serialize_rows(
         query_all(
             conn,
             """SELECT r.id, r.invoice_id AS invoiceId, ti.invoice_code AS invoiceCode,
@@ -126,11 +130,11 @@ def admin_overview(
                       req.full_name AS requestedByName, app.full_name AS approvedByName,
                       tp.disbursement_status AS disbursementStatus, tp.reference_code AS payoutReferenceCode,
                       ti.amount_paid AS invoiceAmountPaid,
-                      GREATEST(
-                          ti.amount_refunded,
-                          COALESCE((SELECT SUM(r2.amount) FROM refund_requests r2
-                                    WHERE r2.invoice_id = ti.id AND r2.status = 'approved'), 0)
-                      ) AS invoiceAmountRefunded
+                      ti.amount_refunded AS invoiceRawAmountRefunded,
+                      COALESCE((SELECT SUM(tp2.amount) FROM tuition_payments tp2
+                                WHERE tp2.invoice_id = ti.id AND tp2.entry_type = 'refund' AND tp2.disbursement_status = 'disbursed'), 0) AS invoiceDisbursedRefundAmount,
+                      COALESCE((SELECT SUM(tp3.amount) FROM tuition_payments tp3
+                                WHERE tp3.invoice_id = ti.id AND tp3.entry_type = 'refund' AND tp3.disbursement_status = 'pending_payout'), 0) AS invoicePendingPayoutAmount
                FROM refund_requests r
                JOIN tuition_invoices ti ON ti.id = r.invoice_id
                JOIN enrollments e ON e.id = ti.enrollment_id
@@ -142,6 +146,7 @@ def admin_overview(
                ORDER BY r.id DESC""",
         )
     )
+    refunds = [enrich_refund_row(r) for r in raw_refunds]
 
     audit_logs = serialize_rows(
         query_all(
@@ -474,21 +479,14 @@ def admin_refund_decision(
                 "ALREADY_DECIDED", "Yêu cầu hoàn tiền này đã được xử lý trước đó.", 400
             )
 
-        approved_sum = int(
-            query_scalar(
-                conn,
-                "SELECT COALESCE(SUM(amount), 0) FROM refund_requests WHERE invoice_id = %s AND status = 'approved' FOR UPDATE",
-                (invoice_id,),
-            )
-            or 0
-        )
-        effective_refunded = max(int(inv_row["amount_refunded"]), approved_sum)
-        refundable_balance = max(0, int(inv_row["amount_paid"]) - effective_refunded)
+        aggregates = fetch_invoice_refund_aggregates(conn, invoice_id, for_update=True)
+        pre_acct = compute_invoice_accounting(inv_row, aggregates)
+        refundable_balance = pre_acct["refundableBalance"]
         refund_amount = int(refund["amount"])
 
         next_invoice_status = str(inv_row["payment_status"])
-        next_refunded = effective_refunded
         disbursement_status: str | None = None
+        payout_status: str | None = None
         payout_ref_code: str | None = None
 
         if decision == "approved":
@@ -507,26 +505,15 @@ def admin_refund_decision(
                     409,
                 )
 
-            next_refunded = effective_refunded + refund_amount
-            next_invoice_status = (
-                "refunded"
-                if next_refunded >= int(inv_row["amount_paid"])
-                else "partially_refunded"
-            )
-
             execute_stmt(
                 conn,
                 "UPDATE refund_requests SET status = 'approved', approved_by_user_id = %s, decided_at = NOW() WHERE id = %s",
                 (user["id"], refund_id),
             )
-            execute_stmt(
-                conn,
-                "UPDATE tuition_invoices SET amount_refunded = %s, payment_status = %s WHERE id = %s",
-                (next_refunded, next_invoice_status, invoice_id),
-            )
 
             payout_ref_code = "REF-" + secrets.token_hex(4).upper()
             disbursement_status = "pending_payout"
+            payout_status = "pending_payout"
             execute_stmt(
                 conn,
                 """INSERT INTO tuition_payments
@@ -549,7 +536,10 @@ def admin_refund_decision(
                 (user["id"], refund_id),
             )
 
-        net_paid = max(0, int(inv_row["amount_paid"]) - next_refunded)
+        post_aggregates = fetch_invoice_refund_aggregates(
+            conn, invoice_id, for_update=True
+        )
+        post_acct = compute_invoice_accounting(inv_row, post_aggregates)
 
         record_audit_log_strict(
             conn,
@@ -563,11 +553,7 @@ def admin_refund_decision(
         commit_tx(conn)
 
         if decision == "approved":
-            msg = (
-                "Admin đã phê duyệt hoàn tiền một phần (đã ghi nhận chờ chi)."
-                if next_invoice_status == "partially_refunded"
-                else "Admin đã phê duyệt hoàn toàn bộ học phí (đã ghi nhận chờ chi)."
-            )
+            msg = "Admin đã phê duyệt yêu cầu hoàn tiền (chờ xác nhận chi tiền thực tế)."
         else:
             msg = "Admin đã từ chối yêu cầu hoàn tiền."
 
@@ -576,9 +562,15 @@ def admin_refund_decision(
                 "id": refund_id,
                 "status": decision,
                 "invoiceStatus": next_invoice_status,
-                "amountRefunded": next_refunded,
-                "netPaid": net_paid,
+                "amountPaid": post_acct["amountPaid"],
+                "approvedRefundAmount": post_acct["approvedRefundAmount"],
+                "pendingPayoutAmount": post_acct["pendingPayoutAmount"],
+                "disbursedRefundAmount": post_acct["disbursedRefundAmount"],
+                "amountRefunded": post_acct["amountRefunded"],
+                "refundableBalance": post_acct["refundableBalance"],
+                "netPaid": post_acct["netPaid"],
                 "disbursementStatus": disbursement_status,
+                "payoutStatus": payout_status,
                 "referenceCode": payout_ref_code,
             },
             msg,
@@ -619,7 +611,7 @@ def admin_refund_disburse(
     try:
         inv_row = query_one(
             conn,
-            "SELECT id, invoice_code FROM tuition_invoices WHERE id = %s FOR UPDATE",
+            "SELECT id, invoice_code, amount_due, amount_paid, amount_refunded, payment_status FROM tuition_invoices WHERE id = %s FOR UPDATE",
             (invoice_id,),
         )
         refund = query_one(
@@ -656,15 +648,24 @@ def admin_refund_disburse(
                 409,
             )
 
-        existing_ref = (
-            str(ledger_row.get("reference_code") or "") if ledger_row is not None else ""
+        if ledger_row is None:
+            rollback_tx(conn)
+            raise ApiError(
+                "RECONCILIATION_REQUIRED",
+                "Khoản hoàn tiền lịch sử chưa có bút toán sổ cái chờ chi; cần đối soát chứng từ trước khi xác nhận chi.",
+                409,
+            )
+
+        existing_ref = str(ledger_row.get("reference_code") or "")
+        final_ref_code = (
+            reference_code
+            if reference_code != ""
+            else (
+                existing_ref
+                if existing_ref != ""
+                else "PAYOUT-" + secrets.token_hex(4).upper()
+            )
         )
-        if reference_code != "":
-            final_ref_code = reference_code
-        elif existing_ref != "":
-            final_ref_code = existing_ref
-        else:
-            final_ref_code = "PAYOUT-" + secrets.token_hex(4).upper()
         final_note = note if note != "" else "Đã chi tiền hoàn trả học phí thực tế"
 
         execute_stmt(
@@ -673,38 +674,44 @@ def admin_refund_disburse(
             (refund_id,),
         )
 
-        if ledger_row is not None:
-            execute_stmt(
-                conn,
-                """UPDATE tuition_payments
-                   SET disbursement_status = 'disbursed', payment_method = %s,
-                       reference_code = %s, note = %s, actor_user_id = %s, transacted_at = NOW()
-                   WHERE id = %s""",
-                (
-                    payment_method,
-                    final_ref_code,
-                    final_note,
-                    user["id"],
-                    int(ledger_row["id"]),
-                ),
-            )
-        else:
-            execute_stmt(
-                conn,
-                """INSERT INTO tuition_payments
-                   (invoice_id, refund_request_id, entry_type, amount, payment_method,
-                    disbursement_status, actor_user_id, reference_code, note, transacted_at)
-                   VALUES (%s, %s, 'refund', %s, %s, 'disbursed', %s, %s, %s, NOW())""",
-                (
-                    invoice_id,
-                    refund_id,
-                    int(refund["amount"]),
-                    payment_method,
-                    user["id"],
-                    final_ref_code,
-                    final_note,
-                ),
-            )
+        execute_stmt(
+            conn,
+            """UPDATE tuition_payments
+               SET disbursement_status = 'disbursed', payment_method = %s,
+                   reference_code = %s, note = %s, actor_user_id = %s, transacted_at = NOW()
+               WHERE id = %s""",
+            (
+                payment_method,
+                final_ref_code,
+                final_note,
+                user["id"],
+                int(ledger_row["id"]),
+            ),
+        )
+
+        post_aggregates = fetch_invoice_refund_aggregates(
+            conn, invoice_id, for_update=True
+        )
+        disbursed_sum = int(post_aggregates["disbursedRefundAmount"])
+        next_invoice_status = (
+            "refunded"
+            if disbursed_sum >= int(inv_row["amount_paid"])
+            else "partially_refunded"
+        )
+        execute_stmt(
+            conn,
+            "UPDATE tuition_invoices SET amount_refunded = %s, payment_status = %s WHERE id = %s",
+            (disbursed_sum, next_invoice_status, invoice_id),
+        )
+
+        post_acct = compute_invoice_accounting(
+            {
+                **inv_row,
+                "amount_refunded": disbursed_sum,
+                "payment_status": next_invoice_status,
+            },
+            post_aggregates,
+        )
 
         record_audit_log_strict(
             conn,
@@ -721,7 +728,16 @@ def admin_refund_disburse(
             {
                 "id": refund_id,
                 "disbursementStatus": "disbursed",
+                "payoutStatus": "disbursed",
                 "referenceCode": final_ref_code,
+                "invoiceStatus": next_invoice_status,
+                "amountPaid": post_acct["amountPaid"],
+                "approvedRefundAmount": post_acct["approvedRefundAmount"],
+                "pendingPayoutAmount": post_acct["pendingPayoutAmount"],
+                "disbursedRefundAmount": post_acct["disbursedRefundAmount"],
+                "amountRefunded": post_acct["amountRefunded"],
+                "refundableBalance": post_acct["refundableBalance"],
+                "netPaid": post_acct["netPaid"],
             },
             "Đã xác nhận chi tiền hoàn học phí thành công.",
         )

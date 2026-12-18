@@ -16,6 +16,13 @@ from app.core.schedule_helpers import (
     get_app_timezone,
     parse_time_slot_bounds,
 )
+from app.core.tuition_helpers import (
+    INVOICE_AGGREGATE_COLUMNS_SQL,
+    compute_invoice_accounting,
+    enrich_invoice_row,
+    enrich_refund_row,
+    fetch_invoice_refund_aggregates,
+)
 from app.db import (
     begin_tx,
     commit_tx,
@@ -24,7 +31,6 @@ from app.db import (
     in_transaction,
     query_all,
     query_one,
-    query_scalar,
     rollback_tx,
     serialize_rows,
 )
@@ -106,37 +112,21 @@ def staff_overview(
     raw_invoices = serialize_rows(
         query_all(
             conn,
-            """SELECT ti.id, ti.invoice_code AS invoiceCode, ti.enrollment_id AS enrollmentId,
-                      st.student_code AS studentCode, st.full_name AS studentName, c.class_code AS classCode,
-                      ti.amount_due AS amountDue, ti.amount_paid AS amountPaid,
-                      GREATEST(
-                          ti.amount_refunded,
-                          COALESCE((SELECT SUM(r2.amount) FROM refund_requests r2 WHERE r2.invoice_id = ti.id AND r2.status = 'approved'), 0)
-                      ) AS amountRefunded,
-                      ti.payment_status AS paymentStatus, ti.due_date AS dueDate, ti.paid_at AS paidAt
-               FROM tuition_invoices ti
-               JOIN enrollments e ON e.id = ti.enrollment_id
-               JOIN students st ON st.id = e.student_id
-               JOIN classes c ON c.id = e.class_id
-               ORDER BY ti.id DESC""",
+            f"""SELECT ti.id, ti.invoice_code AS invoiceCode, ti.enrollment_id AS enrollmentId,
+                       st.student_code AS studentCode, st.full_name AS studentName, c.class_code AS classCode,
+                       ti.amount_due AS amountDue, ti.amount_paid AS amountPaid,
+                       {INVOICE_AGGREGATE_COLUMNS_SQL},
+                       ti.payment_status AS paymentStatus, ti.due_date AS dueDate, ti.paid_at AS paidAt
+                FROM tuition_invoices ti
+                JOIN enrollments e ON e.id = ti.enrollment_id
+                JOIN students st ON st.id = e.student_id
+                JOIN classes c ON c.id = e.class_id
+                ORDER BY ti.id DESC""",
         )
     )
+    invoices = [enrich_invoice_row(inv) for inv in raw_invoices]
 
-    invoices: list[dict[str, Any]] = []
-    for inv in raw_invoices:
-        due = int(inv["amountDue"])
-        paid = int(inv["amountPaid"])
-        refunded = int(inv["amountRefunded"])
-        status = str(inv["paymentStatus"])
-        net_paid = max(0, paid - refunded)
-        is_closed = status in {"paid", "partially_refunded", "refunded"}
-        inv["amountRefunded"] = refunded
-        inv["netPaid"] = net_paid
-        inv["remainingBalance"] = 0 if is_closed else max(0, due - paid)
-        inv["refundableBalance"] = 0 if status == "refunded" else net_paid
-        invoices.append(inv)
-
-    refunds = serialize_rows(
+    raw_refunds = serialize_rows(
         query_all(
             conn,
             """SELECT r.id, r.invoice_id AS invoiceId, ti.invoice_code AS invoiceCode,
@@ -149,6 +139,7 @@ def staff_overview(
                ORDER BY r.id DESC""",
         )
     )
+    refunds = [enrich_refund_row(rf) for rf in raw_refunds]
 
     tuition_payments = serialize_rows(
         query_all(
@@ -361,7 +352,13 @@ def staff_collect_tuition(
             rollback_tx(conn)
             raise ApiError("NOT_FOUND", "Không tìm thấy phiếu thu học phí.", 404)
 
-        if inv["payment_status"] in {"paid", "partially_refunded", "refunded"}:
+        aggregates = fetch_invoice_refund_aggregates(conn, invoice_id, for_update=True)
+        if (
+            inv["payment_status"] in {"paid", "partially_refunded", "refunded"}
+            or aggregates["approvedRefundAmount"] > 0
+            or aggregates["disbursedRefundAmount"] > 0
+            or aggregates["pendingPayoutAmount"] > 0
+        ):
             rollback_tx(conn)
             raise ApiError(
                 "INVOICE_CLOSED",
@@ -487,16 +484,9 @@ def staff_create_refund(
             rollback_tx(conn)
             raise ApiError("NOT_FOUND", "Không tìm thấy phiếu thu học phí.", 404)
 
-        approved_sum = int(
-            query_scalar(
-                conn,
-                "SELECT COALESCE(SUM(amount), 0) FROM refund_requests WHERE invoice_id = %s AND status = 'approved' FOR UPDATE",
-                (invoice_id,),
-            )
-            or 0
-        )
-        effective_refunded = max(int(inv["amount_refunded"]), approved_sum)
-        refundable_balance = max(0, int(inv["amount_paid"]) - effective_refunded)
+        aggregates = fetch_invoice_refund_aggregates(conn, invoice_id, for_update=True)
+        acct = compute_invoice_accounting(inv, aggregates)
+        refundable_balance = acct["refundableBalance"]
 
         if inv["payment_status"] == "refunded" or refundable_balance <= 0:
             rollback_tx(conn)

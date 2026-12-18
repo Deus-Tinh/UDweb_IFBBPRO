@@ -17,7 +17,7 @@ from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatc
 from fastapi import Request
 from pymysql.connections import Connection
 
-from app.config import load_app_config
+from app.config import load_app_config, validate_runtime_config
 from app.db import (
     begin_tx,
     commit_tx,
@@ -49,20 +49,17 @@ def base64url_decode(data: str) -> bytes | None:
         return None
 
 
-def is_local_dev_host(host_header: str | None = None) -> bool:
-    if os.getenv("IFBBPRO_SIMULATE_NON_LOCALHOST") == "1":
+def is_dev_or_test_env() -> bool:
+    try:
+        cfg = validate_runtime_config()
+        return cfg["app_env"] in {"development", "test"}
+    except ValueError:
         return False
-    if host_header is None:
-        return True
-    raw_host = host_header.strip().lower()
-    if raw_host == "":
-        return True
-    # Strip trailing :port (handle [::1]:8000 and localhost:8000)
-    if raw_host.startswith("["):
-        host = raw_host.split("]", 1)[0] + "]"
-    else:
-        host = re.sub(r":\d+$", "", raw_host)
-    return host in {"localhost", "127.0.0.1", "[::1]", "::1"}
+
+
+def is_local_dev_host(_host_header: str | None = None) -> bool:
+    """Server-side environment check (ignores untrusted HTTP Host header)."""
+    return is_dev_or_test_env()
 
 
 def normalize_vn_phone(raw: str) -> str | None:
@@ -116,23 +113,12 @@ def verify_user_password(password: str, stored_hash: str) -> bool:
     return False
 
 
-def get_jwt_secret(host_header: str | None = None) -> str:
-    secret = str(load_app_config().get("auth", {}).get("jwt_secret") or "").strip()
-    if secret == "":
-        raise ApiError(
-            "SERVER_MISCONFIGURED",
-            "Chưa cấu hình khóa bảo mật phiên đăng nhập.",
-            500,
-        )
-
-    default_placeholder = "ifbbpro_local_dev_secret_change_in_production"
-    if not is_local_dev_host(host_header) and secret == default_placeholder:
-        raise ApiError(
-            "SERVER_MISCONFIGURED",
-            "Khóa JWT mặc định không được phép sử dụng trên môi trường không phải localhost.",
-            500,
-        )
-    return secret
+def get_jwt_secret(_host_header: str | None = None) -> str:
+    try:
+        cfg = validate_runtime_config()
+    except ValueError as exc:
+        raise ApiError("SERVER_MISCONFIGURED", str(exc), 500) from exc
+    return str(cfg["auth"]["jwt_secret"]).strip()
 
 
 def cleanup_inactive_pending_registrations(

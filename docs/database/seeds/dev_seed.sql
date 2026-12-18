@@ -2,12 +2,12 @@
 -- DEVELOPMENT ONLY — DO NOT RUN IN PRODUCTION
 -- File: docs/database/seeds/dev_seed.sql
 -- Du lieu mau phat trien cuc bo (XAMPP). Tuyet doi KHONG tao/ghi de tai khoan Admin.
--- Admin duy nhat duoc khoi tao an toan qua CLI: php backend-php/scripts/bootstrap-admin.php
+-- Admin duy nhat duoc khoi tao an toan qua CLI:
+--   backend-py\.venv\Scripts\python.exe backend-py\scripts\bootstrap_admin.py
+-- Note: Khong chua `USE` cung — nguoi chay chon DB muc tieu qua CLI (-D <db_name>).
 -- ============================================================================
 
 SET NAMES utf8mb4;
-
-USE `ifbbpro_center`;
 
 -- Tai khoan mau cho Giao vu, Giao vien va Hoc vien (chi dung moi truong dev)
 INSERT IGNORE INTO `users` (`id`, `email`, `password_hash`, `full_name`, `role`, `is_active`, `account_status`) VALUES
