@@ -121,13 +121,37 @@ Mở trình duyệt tại địa chỉ Vite in ra (mặc định `http://localho
 ### Chuẩn bị cơ sở dữ liệu & Backend PHP trên XAMPP
 
 1. Mở **XAMPP Control Panel** và bật **Apache** + **MySQL**.
-2. Truy cập `http://localhost/phpmyadmin`, chọn **Import** và nạp file `docs/database/schema.sql` để tạo database `ifbbpro_center` (14 bảng bao gồm `audit_logs`, 1 tài khoản Admin duy nhất bị khóa vai trò và 5 tài khoản dev thuộc 3 vai trò `staff`, `teacher`, `student`).
-3. Đồng bộ Backend PHP vào `xampp/htdocs/ifbbpro-api`:
+2. **Cài đặt mới (Fresh Install) trên môi trường trống:**
+   - Nạp cấu trúc 16 bảng chuẩn UTF-8 từ `docs/database/schema.sql` (chỉ chứa DDL, không ghi đè dữ liệu):
+     ```powershell
+     D:\xampp\mysql\bin\mysql.exe --default-character-set=utf8mb4 -u root -e "SOURCE docs/database/schema.sql;"
+     ```
+   - Khởi tạo tài khoản Admin duy nhất qua CLI (không lưu mật khẩu trong Git, không chạy lại khi đã có Admin):
+     ```powershell
+     $env:IFBBPRO_ADMIN_EMAIL = "admin@ifbbpro.edu.vn"
+     $env:IFBBPRO_ADMIN_PASSWORD = "<MatKhauManh_8KyTu+Hoa+KyTuDacBiet>"
+     D:\xampp\php\php.exe backend-php\scripts\bootstrap-admin.php
+     ```
+   - _(Tùy chọn cho môi trường dev cục bộ)_ Nạp dữ liệu mẫu (`staff`, `teacher`, `student`, lớp, khóa học) từ `docs/database/seeds/dev_seed.sql` (**tuyệt đối không chạy trên Production**):
+     ```powershell
+     D:\xampp\mysql\bin\mysql.exe --default-character-set=utf8mb4 -u root -e "SOURCE docs/database/seeds/dev_seed.sql;"
+     ```
+3. **Nâng cấp database cũ (Upgrade):**
+   - Sao lưu database ra ngoài thư mục repo trước khi nâng cấp:
+     ```powershell
+     D:\xampp\mysql\bin\mysqldump.exe --default-character-set=utf8mb4 --single-transaction -u root ifbbpro_center --result-file=D:\xampp\tmp\ifbbpro_backup.sql
+     ```
+   - Chạy lần lượt các script trong `docs/database/migrations/` bằng `SOURCE` với `--default-character-set=utf8mb4` (tránh pipe `Get-Content | mysql.exe` trên PowerShell 5.1 làm hỏng dấu tiếng Việt; **không** chạy lại `dev_seed.sql`).
+4. Đồng bộ Backend PHP vào `xampp/htdocs/ifbbpro-api` (tự động loại trừ `tests/` và `scripts/`):
    ```powershell
    .\backend-php\sync-to-xampp.ps1
    ```
-   _(Hoặc copy toàn bộ nội dung thư mục `backend-php/` vào `C:\xampp\htdocs\ifbbpro-api` / `D:\xampp\htdocs\ifbbpro-api`, kiểm tra `http://localhost/ifbbpro-api/health`.)_
-4. Mở `http://localhost:5173/login` để đăng nhập và kiểm thử phân quyền 4 vai trò (`/admin`, `/staff`, `/teacher`, `/student`).
+   _(Kiểm tra API qua `http://localhost/ifbbpro-api/health`.)_
+5. **Chạy kiểm thử Backend cô lập trên database QA (`ifbbpro_center_qa`):**
+   ```powershell
+   .\backend-php\tests\run-qa-tests.ps1
+   ```
+6. Mở `http://localhost:5173/` và bấm **Đăng nhập** / **Đăng ký** trên Header để kiểm thử Modal và phân quyền 4 vai trò (`/admin`, `/staff`, `/teacher`, `/student`).
 
 ## Các lệnh kiểm tra
 
