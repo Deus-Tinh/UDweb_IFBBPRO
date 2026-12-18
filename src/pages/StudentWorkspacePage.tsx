@@ -36,9 +36,9 @@ export function StudentWorkspacePage() {
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
   const [data, setData] = useState<StudentDashboardData | null>(null);
-  const [selectedStudentId, setSelectedStudentId] = useState<number | undefined>(undefined);
   const [activeTab, setActiveTab] = useState<StudentTab>('schedules');
   const [loading, setLoading] = useState(true);
+  const [isCheckingIn, setIsCheckingIn] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [adminOverrideReason, setAdminOverrideReason] = useState('');
@@ -49,9 +49,6 @@ export function StudentWorkspacePage() {
     try {
       const dashboard = await fetchStudentDashboard(studentId);
       setData(dashboard);
-      if (dashboard.activeStudentId !== null) {
-        setSelectedStudentId(dashboard.activeStudentId);
-      }
     } catch (err) {
       setError(err instanceof HttpClientError ? err.message : 'Không tải được dữ liệu học viên.');
     } finally {
@@ -65,9 +62,6 @@ export function StudentWorkspacePage() {
       .then((dashboard) => {
         if (!cancelled) {
           setData(dashboard);
-          if (dashboard.activeStudentId !== null) {
-            setSelectedStudentId(dashboard.activeStudentId);
-          }
           setError(null);
         }
       })
@@ -89,21 +83,21 @@ export function StudentWorkspacePage() {
   }, []);
 
   const handleSelectStudent = async (studentId: number) => {
-    setSelectedStudentId(studentId);
+    setAdminOverrideReason('');
     setNotice(null);
     await loadDashboard(studentId);
   };
 
   const handleCheckIn = async (scheduleId: number, requiresOverride = false) => {
+    if (loading || isCheckingIn || !data || (isAdmin && data.activeStudentId === null)) return;
     setNotice(null);
     setError(null);
-    const targetId = isAdmin
-      ? (selectedStudentId ?? data?.activeStudentId ?? undefined)
-      : undefined;
+    const targetId = isAdmin ? (data.activeStudentId ?? undefined) : undefined;
     if (isAdmin && requiresOverride && adminOverrideReason.trim() === '') {
       setError('Admin check-in hộ ngoài khung giờ mở cổng bắt buộc nhập lý do.');
       return;
     }
+    setIsCheckingIn(true);
     try {
       const msg = await submitStudentCheckIn(
         scheduleId,
@@ -114,6 +108,8 @@ export function StudentWorkspacePage() {
       await loadDashboard(targetId);
     } catch (err) {
       setError(err instanceof HttpClientError ? err.message : 'Điểm danh thất bại.');
+    } finally {
+      setIsCheckingIn(false);
     }
   };
 
@@ -154,8 +150,14 @@ export function StudentWorkspacePage() {
         </p>
       )}
 
-      {loading || !data ? (
-        <div className="rbac-card">Đang tải thông tin học tập...</div>
+      {loading ? (
+        <div className="rbac-card" role="status">
+          Đang tải thông tin học tập...
+        </div>
+      ) : !data ? (
+        <button type="button" className="rbac-btn" onClick={() => void loadDashboard()}>
+          Tải lại thông tin học tập
+        </button>
       ) : (
         <>
           {isAdmin && data.availableStudents.length > 0 && (
@@ -166,7 +168,8 @@ export function StudentWorkspacePage() {
               <select
                 id="admin-student-selector"
                 className="rbac-select-inline"
-                value={selectedStudentId ?? data.activeStudentId ?? ''}
+                value={data.activeStudentId ?? ''}
+                disabled={isCheckingIn}
                 onChange={(e) => void handleSelectStudent(Number(e.target.value))}
               >
                 {data.availableStudents.map((st) => (
@@ -296,6 +299,7 @@ export function StudentWorkspacePage() {
                               <button
                                 type="button"
                                 className="rbac-btn rbac-btn--primary rbac-btn--sm"
+                                disabled={isCheckingIn}
                                 onClick={() =>
                                   void handleCheckIn(sch.id, !sch.effectiveCheckinOpen)
                                 }
@@ -312,6 +316,7 @@ export function StudentWorkspacePage() {
                             <button
                               type="button"
                               className="rbac-btn rbac-btn--primary rbac-btn--sm"
+                              disabled={isCheckingIn}
                               onClick={() => void handleCheckIn(sch.id, false)}
                             >
                               <CheckSquare size={15} weight="bold" aria-hidden="true" />

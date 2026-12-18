@@ -224,9 +224,12 @@ def teacher_create_schedule(
     event_date = str(body.get("eventDate") or _today_ymd()).strip()
     time_slot = str(body.get("timeSlot") or "18:30 - 20:30").strip()
     location = str(body.get("location") or "Phòng học lớp").strip()
-    raw_checkin = body.get("checkinOpen", False)
-    parsed_checkin = parse_strict_bool(raw_checkin)
-    checkin_open = 1 if (parsed_checkin if parsed_checkin is not None else bool(raw_checkin)) else 0
+    checkin = parse_strict_bool(body.get("checkinOpen", False))
+    if checkin is None:
+        raise ApiError(
+            "VALIDATION_ERROR", "Trạng thái mở cổng điểm danh không hợp lệ.", 400
+        )
+    checkin_open = int(checkin)
 
     if title == "":
         raise ApiError("VALIDATION_ERROR", "Vui lòng nhập nội dung buổi học.", 400)
@@ -572,6 +575,8 @@ def teacher_save_grade(
     midterm = _parse_score(body.get("midtermScore", ""), "Điểm giữa kỳ")
     final = _parse_score(body.get("finalScore", ""), "Điểm cuối kỳ")
     result_label = str(body.get("resultLabel") or "Đang học").strip()
+    if len(result_label) > 32:
+        raise ApiError("VALIDATION_ERROR", "Kết quả học tập tối đa 32 ký tự.", 400)
 
     enr = query_one(
         conn,
