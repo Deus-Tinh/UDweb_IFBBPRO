@@ -1,6 +1,0 @@
-* text=auto eol=lf
-*.jpg binary
-*.png binary
-*.svg text eol=lf
-*.woff binary
-*.woff2 binary
