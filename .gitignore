@@ -1,0 +1,42 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Dependencies & Build outputs
+node_modules
+dist
+dist-ssr
+*.local
+
+# Environment & Python backend artifacts
+.env
+.env.local
+.env.*.local
+__pycache__/
+*.py[cod]
+backend-py/.venv/
+backend-py/app/local_config.py
+.pytest_cache/
+
+# Editor & OS files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+Thumbs.db
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Test & coverage
+coverage
+
+# External IDE/extension runtime cache
+.github/modernize/

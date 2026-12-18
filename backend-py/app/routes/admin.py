@@ -1,0 +1,738 @@
+from __future__ import annotations
+
+import secrets
+import sys
+from typing import Any
+
+import pymysql
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import JSONResponse
+from pymysql.connections import Connection
+
+from app.core.audit import record_audit_log_strict
+from app.core.auth import (
+    cleanup_inactive_pending_registrations,
+    require_auth,
+    require_roles,
+)
+from app.core.schedule_helpers import enrich_schedule_row
+from app.db import (
+    begin_tx,
+    commit_tx,
+    execute_stmt,
+    get_db,
+    in_transaction,
+    query_all,
+    query_one,
+    query_scalar,
+    rollback_tx,
+    serialize_rows,
+)
+from app.responses import (
+    ApiError,
+    format_vnd,
+    get_json_body,
+    parse_strict_bool,
+    parse_strict_int,
+    success_response,
+)
+
+router = APIRouter(prefix="/admin", tags=["admin"])
+
+
+def _require_admin(request: Request, conn: Connection = Depends(get_db)) -> dict[str, Any]:
+    user = require_auth(conn, request)
+    require_roles(user, ("admin",))
+    return user
+
+
+@router.get("/overview")
+def admin_overview(
+    request: Request,
+    conn: Connection = Depends(get_db),
+) -> JSONResponse:
+    _require_admin(request, conn)
+    cleanup_inactive_pending_registrations(conn)
+
+    users = serialize_rows(
+        query_all(
+            conn,
+            """SELECT u.id, u.email, u.full_name AS fullName, u.role, u.is_active AS isActive,
+                      u.account_status AS accountStatus, u.verification_expires_at AS verificationExpiresAt,
+                      u.session_version AS sessionVersion, u.created_at AS createdAt,
+                      t.id AS teacherId, t.teacher_code AS teacherCode,
+                      s.id AS studentId, s.student_code AS studentCode
+               FROM users u
+               LEFT JOIN teachers t ON t.user_id = u.id
+               LEFT JOIN students s ON s.user_id = u.id
+               ORDER BY u.id ASC""",
+        )
+    )
+
+    classes = serialize_rows(
+        query_all(
+            conn,
+            """SELECT c.id, c.class_code AS classCode, c.room, c.campus,
+                      c.start_date AS startDate, c.status, c.max_students AS maxStudents,
+                      co.title AS courseTitle, t.full_name AS teacherName,
+                      (SELECT COUNT(*) FROM enrollments e
+                       WHERE e.class_id = c.id AND e.status IN ('confirmed', 'pending')) AS studentCount
+               FROM classes c
+               JOIN courses co ON co.id = c.course_id
+               LEFT JOIN teachers t ON t.id = c.teacher_id
+               ORDER BY c.id ASC""",
+        )
+    )
+
+    teachers = serialize_rows(
+        query_all(
+            conn,
+            """SELECT id, user_id AS userId, teacher_code AS teacherCode,
+                      full_name AS fullName, email, phone, specialization, is_active AS isActive
+               FROM teachers ORDER BY id ASC""",
+        )
+    )
+
+    students = serialize_rows(
+        query_all(
+            conn,
+            """SELECT id, user_id AS userId, student_code AS studentCode,
+                      full_name AS fullName, email, phone, status
+               FROM students ORDER BY id ASC""",
+        )
+    )
+
+    raw_schedules = query_all(
+        conn,
+        """SELECT s.id, s.schedule_code AS scheduleCode, s.class_id AS classId, c.class_code AS classCode,
+                  s.title, s.event_date AS eventDate, s.time_slot AS timeSlot,
+                  s.start_at AS startAt, s.end_at AS endAt, s.location,
+                  s.session_status AS sessionStatus, s.checkin_open AS checkinOpen, s.is_locked AS isLocked
+           FROM schedules s
+           LEFT JOIN classes c ON c.id = s.class_id
+           WHERE s.schedule_type = 'class_session'
+           ORDER BY COALESCE(s.start_at, CONCAT(s.event_date, ' 00:00:00')) ASC, s.id ASC""",
+    )
+    schedules = [enrich_schedule_row(r) for r in raw_schedules]
+
+    refunds = serialize_rows(
+        query_all(
+            conn,
+            """SELECT r.id, r.invoice_id AS invoiceId, ti.invoice_code AS invoiceCode,
+                      st.full_name AS studentName, c.class_code AS classCode,
+                      r.amount, r.reason, r.refund_category AS refundCategory, r.status,
+                      r.created_at AS createdAt, r.decided_at AS decidedAt, r.disbursed_at AS disbursedAt,
+                      r.requested_by_user_id AS requestedByUserId,
+                      req.full_name AS requestedByName, app.full_name AS approvedByName,
+                      tp.disbursement_status AS disbursementStatus, tp.reference_code AS payoutReferenceCode,
+                      ti.amount_paid AS invoiceAmountPaid,
+                      GREATEST(
+                          ti.amount_refunded,
+                          COALESCE((SELECT SUM(r2.amount) FROM refund_requests r2
+                                    WHERE r2.invoice_id = ti.id AND r2.status = 'approved'), 0)
+                      ) AS invoiceAmountRefunded
+               FROM refund_requests r
+               JOIN tuition_invoices ti ON ti.id = r.invoice_id
+               JOIN enrollments e ON e.id = ti.enrollment_id
+               JOIN students st ON st.id = e.student_id
+               JOIN classes c ON c.id = e.class_id
+               JOIN users req ON req.id = r.requested_by_user_id
+               LEFT JOIN users app ON app.id = r.approved_by_user_id
+               LEFT JOIN tuition_payments tp ON tp.refund_request_id = r.id
+               ORDER BY r.id DESC""",
+        )
+    )
+
+    audit_logs = serialize_rows(
+        query_all(
+            conn,
+            """SELECT id, actor_user_id AS actorUserId, actor_name AS actorName, actor_role AS actorRole,
+                      action, target_table AS targetTable, target_id AS targetId, detail, created_at AS createdAt
+               FROM audit_logs
+               ORDER BY id DESC
+               LIMIT 100""",
+        )
+    )
+
+    return success_response(
+        {
+            "summary": {
+                "usersCount": len(users),
+                "classesCount": len(classes),
+                "teachersCount": len(teachers),
+                "studentsCount": len(students),
+                "schedulesCount": len(schedules),
+                "pendingRefundsCount": sum(1 for r in refunds if r["status"] == "pending"),
+                "auditLogsCount": len(audit_logs),
+            },
+            "users": users,
+            "classes": classes,
+            "teachers": teachers,
+            "students": students,
+            "schedules": schedules,
+            "refundRequests": refunds,
+            "auditLogs": audit_logs,
+        }
+    )
+
+
+@router.patch("/users/{target_id}/role")
+def admin_update_user_role(
+    target_id: int,
+    request: Request,
+    body: dict[str, Any] = Depends(get_json_body),
+    conn: Connection = Depends(get_db),
+) -> JSONResponse:
+    user = _require_admin(request, conn)
+
+    new_role = str(body.get("role") or "")
+    teacher_profile_id = (
+        parse_strict_int(body.get("teacherProfileId"))
+        if body.get("teacherProfileId") is not None
+        else None
+    )
+    student_profile_id = (
+        parse_strict_int(body.get("studentProfileId"))
+        if body.get("studentProfileId") is not None
+        else None
+    )
+    is_active: int | None = None
+    if "isActive" in body and body["isActive"] is not None:
+        parsed_active = parse_strict_bool(body["isActive"])
+        if parsed_active is None:
+            raise ApiError(
+                "VALIDATION_ERROR", "Trạng thái kích hoạt isActive không hợp lệ.", 400
+            )
+        is_active = 1 if parsed_active else 0
+
+    if new_role == "admin":
+        raise ApiError(
+            "ADMIN_ROLE_LOCKED",
+            "Hệ thống chỉ có 1 tài khoản Admin duy nhất. Chỉ được phân quyền Giáo vụ, Giáo viên hoặc Học viên.",
+            403,
+        )
+
+    if new_role not in {"staff", "teacher", "student"}:
+        raise ApiError(
+            "VALIDATION_ERROR",
+            "Vai trò không hợp lệ (chỉ chấp nhận staff, teacher, student).",
+            400,
+        )
+
+    if target_id == int(user["id"]):
+        raise ApiError(
+            "SELF_ROLE_CHANGE_FORBIDDEN",
+            "Không thể tự thay đổi phân quyền hoặc trạng thái tài khoản đang đăng nhập.",
+            403,
+        )
+
+    begin_tx(conn)
+    try:
+        target_row = query_one(
+            conn,
+            """SELECT id, email, full_name, role, is_active, account_status, session_version
+               FROM users WHERE id = %s LIMIT 1 FOR UPDATE""",
+            (target_id,),
+        )
+        if target_row is None:
+            rollback_tx(conn)
+            raise ApiError("NOT_FOUND", "Không tìm thấy tài khoản cần phân quyền.", 404)
+
+        if target_row["role"] == "admin":
+            rollback_tx(conn)
+            raise ApiError(
+                "ADMIN_ACCOUNT_LOCKED",
+                "Không thể thay đổi vai trò hoặc khóa tài khoản Admin duy nhất của hệ thống.",
+                403,
+            )
+
+        if (target_row.get("account_status") or "active") == "pending_verification":
+            rollback_tx(conn)
+            raise ApiError(
+                "PENDING_VERIFICATION_LOCKED",
+                "Tài khoản đang chờ xác minh liên kết hồ sơ học viên. Không thể kích hoạt hoặc phân quyền qua chức năng quản lý tài khoản thông thường.",
+                403,
+            )
+
+        next_is_active = is_active if is_active is not None else int(target_row["is_active"])
+        next_account_status = "active" if next_is_active == 1 else "disabled"
+
+        linked_teacher_id: int | None = None
+        linked_student_id: int | None = None
+        newly_linked_note = ""
+
+        cur_teacher = query_one(
+            conn,
+            "SELECT id, teacher_code FROM teachers WHERE user_id = %s LIMIT 1 FOR UPDATE",
+            (target_id,),
+        )
+        if cur_teacher is not None:
+            linked_teacher_id = int(cur_teacher["id"])
+
+        cur_student = query_one(
+            conn,
+            "SELECT id, student_code FROM students WHERE user_id = %s LIMIT 1 FOR UPDATE",
+            (target_id,),
+        )
+        if cur_student is not None:
+            linked_student_id = int(cur_student["id"])
+
+        if new_role == "teacher" and linked_teacher_id is None:
+            if teacher_profile_id is None or teacher_profile_id <= 0:
+                rollback_tx(conn)
+                raise ApiError(
+                    "TEACHER_PROFILE_REQUIRED",
+                    "Tài khoản chưa liên kết hồ sơ giảng viên. Vui lòng chọn một hồ sơ giảng viên chưa gắn tài khoản trước khi chuyển sang vai trò Giáo viên.",
+                    409,
+                )
+
+            cand = query_one(
+                conn,
+                "SELECT id, user_id, teacher_code FROM teachers WHERE id = %s LIMIT 1 FOR UPDATE",
+                (teacher_profile_id,),
+            )
+            if cand is None:
+                rollback_tx(conn)
+                raise ApiError(
+                    "PROFILE_NOT_FOUND", "Không tìm thấy hồ sơ giảng viên được chọn.", 404
+                )
+            if cand["user_id"] is not None and int(cand["user_id"]) != target_id:
+                rollback_tx(conn)
+                raise ApiError(
+                    "PROFILE_ALREADY_LINKED",
+                    "Hồ sơ giảng viên này đã được liên kết với tài khoản khác.",
+                    409,
+                )
+
+            execute_stmt(
+                conn,
+                "UPDATE teachers SET user_id = %s WHERE id = %s",
+                (target_id, teacher_profile_id),
+            )
+            linked_teacher_id = int(cand["id"])
+            newly_linked_note = f" (liên kết hồ sơ GV {cand['teacher_code']})"
+
+        if new_role == "student" and linked_student_id is None:
+            if student_profile_id is None or student_profile_id <= 0:
+                rollback_tx(conn)
+                raise ApiError(
+                    "STUDENT_PROFILE_REQUIRED",
+                    "Tài khoản chưa liên kết hồ sơ học viên. Vui lòng chọn một hồ sơ học viên chưa gắn tài khoản trước khi chuyển sang vai trò Học viên.",
+                    409,
+                )
+
+            cand = query_one(
+                conn,
+                "SELECT id, user_id, student_code FROM students WHERE id = %s LIMIT 1 FOR UPDATE",
+                (student_profile_id,),
+            )
+            if cand is None:
+                rollback_tx(conn)
+                raise ApiError(
+                    "PROFILE_NOT_FOUND", "Không tìm thấy hồ sơ học viên được chọn.", 404
+                )
+            if cand["user_id"] is not None and int(cand["user_id"]) != target_id:
+                rollback_tx(conn)
+                raise ApiError(
+                    "PROFILE_ALREADY_LINKED",
+                    "Hồ sơ học viên này đã được liên kết với tài khoản khác.",
+                    409,
+                )
+
+            execute_stmt(
+                conn,
+                "UPDATE students SET user_id = %s WHERE id = %s",
+                (target_id, student_profile_id),
+            )
+            linked_student_id = int(cand["id"])
+            newly_linked_note = f" (liên kết hồ sơ HV {cand['student_code']})"
+
+        changed = (new_role != target_row["role"]) or (
+            next_is_active != int(target_row["is_active"])
+        )
+        version_bump = 1 if changed else 0
+
+        execute_stmt(
+            conn,
+            """UPDATE users
+               SET role = %s, is_active = %s, account_status = %s,
+                   session_version = session_version + %s
+               WHERE id = %s""",
+            (new_role, next_is_active, next_account_status, version_bump, target_id),
+        )
+        next_session_version = int(target_row.get("session_version") or 1) + version_bump
+
+        audit_detail = (
+            f"Đổi vai trò {target_row['email']} từ {target_row['role']} sang {new_role}{newly_linked_note}"
+        )
+        if is_active is not None:
+            audit_detail += " (kích hoạt)" if is_active == 1 else " (tạm khóa)"
+
+        record_audit_log_strict(
+            conn, user, "UPDATE_USER_ROLE", "users", target_id, audit_detail
+        )
+
+        commit_tx(conn)
+
+        return success_response(
+            {
+                "id": target_id,
+                "role": new_role,
+                "isActive": bool(next_is_active),
+                "accountStatus": next_account_status,
+                "sessionVersion": next_session_version,
+                "linkedTeacherId": linked_teacher_id,
+                "linkedStudentId": linked_student_id,
+            },
+            "Đã cập nhật phân quyền và đồng bộ hồ sơ tài khoản.",
+        )
+    except ApiError:
+        if in_transaction(conn):
+            rollback_tx(conn)
+        raise
+    except pymysql.err.IntegrityError as exc:
+        if in_transaction(conn):
+            rollback_tx(conn)
+        if exc.args and int(exc.args[0]) == 1062:
+            raise ApiError(
+                "PROFILE_ALREADY_LINKED",
+                "Hồ sơ nghiệp vụ đã được liên kết cho tài khoản khác.",
+                409,
+            ) from exc
+        print(f"[IFBBPRO update_user_role_pdo] {exc}", file=sys.stderr)
+        raise ApiError(
+            "SERVER_ERROR", "Không thể cập nhật phân quyền tài khoản.", 500
+        ) from exc
+    except Exception as exc:
+        if in_transaction(conn):
+            rollback_tx(conn)
+        print(f"[IFBBPRO update_user_role] {exc}", file=sys.stderr)
+        raise ApiError(
+            "SERVER_ERROR", "Không thể cập nhật phân quyền tài khoản.", 500
+        ) from exc
+
+
+@router.post("/refunds/{refund_id}/decision")
+def admin_refund_decision(
+    refund_id: int,
+    request: Request,
+    body: dict[str, Any] = Depends(get_json_body),
+    conn: Connection = Depends(get_db),
+) -> JSONResponse:
+    user = _require_admin(request, conn)
+    decision = str(body.get("decision") or "")
+
+    if decision not in {"approved", "rejected"}:
+        raise ApiError(
+            "VALIDATION_ERROR", "Quyết định chỉ chấp nhận approved hoặc rejected.", 400
+        )
+
+    lookup_row = query_one(
+        conn, "SELECT id, invoice_id FROM refund_requests WHERE id = %s LIMIT 1", (refund_id,)
+    )
+    if lookup_row is None:
+        raise ApiError("NOT_FOUND", "Không tìm thấy yêu cầu hoàn tiền.", 404)
+    invoice_id = int(lookup_row["invoice_id"])
+
+    begin_tx(conn)
+    try:
+        inv_row = query_one(
+            conn,
+            """SELECT id, invoice_code, amount_due, amount_paid, amount_refunded, payment_status
+               FROM tuition_invoices WHERE id = %s FOR UPDATE""",
+            (invoice_id,),
+        )
+        if inv_row is None:
+            rollback_tx(conn)
+            raise ApiError(
+                "NOT_FOUND",
+                "Không tìm thấy phiếu thu liên kết với yêu cầu hoàn tiền.",
+                404,
+            )
+
+        refund = query_one(
+            conn,
+            """SELECT id, invoice_id, amount, reason, refund_category, status, requested_by_user_id
+               FROM refund_requests WHERE id = %s FOR UPDATE""",
+            (refund_id,),
+        )
+        if refund is None:
+            rollback_tx(conn)
+            raise ApiError("NOT_FOUND", "Không tìm thấy yêu cầu hoàn tiền.", 404)
+
+        if int(refund["requested_by_user_id"]) == int(user["id"]):
+            rollback_tx(conn)
+            raise ApiError(
+                "SELF_APPROVAL_FORBIDDEN",
+                "Không được tự phê duyệt yêu cầu do mình tạo.",
+                403,
+            )
+
+        if refund["status"] != "pending":
+            rollback_tx(conn)
+            raise ApiError(
+                "ALREADY_DECIDED", "Yêu cầu hoàn tiền này đã được xử lý trước đó.", 400
+            )
+
+        approved_sum = int(
+            query_scalar(
+                conn,
+                "SELECT COALESCE(SUM(amount), 0) FROM refund_requests WHERE invoice_id = %s AND status = 'approved' FOR UPDATE",
+                (invoice_id,),
+            )
+            or 0
+        )
+        effective_refunded = max(int(inv_row["amount_refunded"]), approved_sum)
+        refundable_balance = max(0, int(inv_row["amount_paid"]) - effective_refunded)
+        refund_amount = int(refund["amount"])
+
+        next_invoice_status = str(inv_row["payment_status"])
+        next_refunded = effective_refunded
+        disbursement_status: str | None = None
+        payout_ref_code: str | None = None
+
+        if decision == "approved":
+            if inv_row["payment_status"] == "refunded" or refundable_balance <= 0:
+                rollback_tx(conn)
+                raise ApiError(
+                    "ALREADY_REFUNDED",
+                    "Phiếu thu này đã được hoàn đủ tiền trước đó.",
+                    409,
+                )
+            if refund_amount > refundable_balance:
+                rollback_tx(conn)
+                raise ApiError(
+                    "REFUND_EXCEEDS_PAID",
+                    f"Số tiền hoàn ({format_vnd(refund_amount)} đ) vượt quá số dư thực thu còn có thể hoàn ({format_vnd(refundable_balance)} đ).",
+                    409,
+                )
+
+            next_refunded = effective_refunded + refund_amount
+            next_invoice_status = (
+                "refunded"
+                if next_refunded >= int(inv_row["amount_paid"])
+                else "partially_refunded"
+            )
+
+            execute_stmt(
+                conn,
+                "UPDATE refund_requests SET status = 'approved', approved_by_user_id = %s, decided_at = NOW() WHERE id = %s",
+                (user["id"], refund_id),
+            )
+            execute_stmt(
+                conn,
+                "UPDATE tuition_invoices SET amount_refunded = %s, payment_status = %s WHERE id = %s",
+                (next_refunded, next_invoice_status, invoice_id),
+            )
+
+            payout_ref_code = "REF-" + secrets.token_hex(4).upper()
+            disbursement_status = "pending_payout"
+            execute_stmt(
+                conn,
+                """INSERT INTO tuition_payments
+                   (invoice_id, refund_request_id, entry_type, amount, payment_method,
+                    disbursement_status, actor_user_id, reference_code, note, transacted_at)
+                   VALUES (%s, %s, 'refund', %s, 'bank_transfer', 'pending_payout', %s, %s, %s, NOW())""",
+                (
+                    invoice_id,
+                    refund_id,
+                    refund_amount,
+                    user["id"],
+                    payout_ref_code,
+                    f"Duyệt hoàn tiền ({refund.get('refund_category') or 'other'}): chờ chi tiền thực tế",
+                ),
+            )
+        else:
+            execute_stmt(
+                conn,
+                "UPDATE refund_requests SET status = 'rejected', approved_by_user_id = %s, decided_at = NOW() WHERE id = %s",
+                (user["id"], refund_id),
+            )
+
+        net_paid = max(0, int(inv_row["amount_paid"]) - next_refunded)
+
+        record_audit_log_strict(
+            conn,
+            user,
+            "APPROVE_REFUND" if decision == "approved" else "REJECT_REFUND",
+            "refund_requests",
+            refund_id,
+            f"{'Phê duyệt' if decision == 'approved' else 'Từ chối'} yêu cầu hoàn tiền #{refund_id} phiếu {inv_row['invoice_code']} ({format_vnd(refund_amount)} đ) -> trạng thái hóa đơn: {next_invoice_status}",
+        )
+
+        commit_tx(conn)
+
+        if decision == "approved":
+            msg = (
+                "Admin đã phê duyệt hoàn tiền một phần (đã ghi nhận chờ chi)."
+                if next_invoice_status == "partially_refunded"
+                else "Admin đã phê duyệt hoàn toàn bộ học phí (đã ghi nhận chờ chi)."
+            )
+        else:
+            msg = "Admin đã từ chối yêu cầu hoàn tiền."
+
+        return success_response(
+            {
+                "id": refund_id,
+                "status": decision,
+                "invoiceStatus": next_invoice_status,
+                "amountRefunded": next_refunded,
+                "netPaid": net_paid,
+                "disbursementStatus": disbursement_status,
+                "referenceCode": payout_ref_code,
+            },
+            msg,
+        )
+    except ApiError:
+        if in_transaction(conn):
+            rollback_tx(conn)
+        raise
+    except Exception as exc:
+        if in_transaction(conn):
+            rollback_tx(conn)
+        print(f"[IFBBPRO refund_decision] {exc}", file=sys.stderr)
+        raise ApiError("SERVER_ERROR", "Không thể xử lý phê duyệt hoàn tiền.", 500) from exc
+
+
+@router.post("/refunds/{refund_id}/disburse")
+def admin_refund_disburse(
+    refund_id: int,
+    request: Request,
+    body: dict[str, Any] = Depends(get_json_body),
+    conn: Connection = Depends(get_db),
+) -> JSONResponse:
+    user = _require_admin(request, conn)
+    payment_method = str(body.get("paymentMethod") or "bank_transfer").strip()
+    if payment_method not in {"cash", "bank_transfer", "card", "other"}:
+        raise ApiError("VALIDATION_ERROR", "Phương thức chi hoàn không hợp lệ.", 400)
+    reference_code = str(body.get("referenceCode") or "").strip()
+    note = str(body.get("note") or "").strip()
+
+    lookup_row = query_one(
+        conn, "SELECT id, invoice_id FROM refund_requests WHERE id = %s LIMIT 1", (refund_id,)
+    )
+    if lookup_row is None:
+        raise ApiError("NOT_FOUND", "Không tìm thấy yêu cầu hoàn tiền.", 404)
+    invoice_id = int(lookup_row["invoice_id"])
+
+    begin_tx(conn)
+    try:
+        inv_row = query_one(
+            conn,
+            "SELECT id, invoice_code FROM tuition_invoices WHERE id = %s FOR UPDATE",
+            (invoice_id,),
+        )
+        refund = query_one(
+            conn,
+            "SELECT id, invoice_id, amount, status, disbursed_at FROM refund_requests WHERE id = %s FOR UPDATE",
+            (refund_id,),
+        )
+
+        if inv_row is None or refund is None:
+            rollback_tx(conn)
+            raise ApiError("NOT_FOUND", "Không tìm thấy dữ liệu yêu cầu hoàn tiền.", 404)
+
+        if refund["status"] != "approved":
+            rollback_tx(conn)
+            raise ApiError(
+                "REFUND_NOT_APPROVED",
+                "Chỉ được xác nhận chi tiền cho yêu cầu đã được Admin phê duyệt.",
+                400,
+            )
+
+        ledger_row = query_one(
+            conn,
+            "SELECT id, disbursement_status, reference_code FROM tuition_payments WHERE refund_request_id = %s LIMIT 1 FOR UPDATE",
+            (refund_id,),
+        )
+
+        if refund["disbursed_at"] is not None or (
+            ledger_row is not None and ledger_row["disbursement_status"] == "disbursed"
+        ):
+            rollback_tx(conn)
+            raise ApiError(
+                "ALREADY_DISBURSED",
+                "Khoản hoàn tiền này đã được xác nhận chi tiền trước đó.",
+                409,
+            )
+
+        existing_ref = (
+            str(ledger_row.get("reference_code") or "") if ledger_row is not None else ""
+        )
+        if reference_code != "":
+            final_ref_code = reference_code
+        elif existing_ref != "":
+            final_ref_code = existing_ref
+        else:
+            final_ref_code = "PAYOUT-" + secrets.token_hex(4).upper()
+        final_note = note if note != "" else "Đã chi tiền hoàn trả học phí thực tế"
+
+        execute_stmt(
+            conn,
+            "UPDATE refund_requests SET disbursed_at = NOW() WHERE id = %s",
+            (refund_id,),
+        )
+
+        if ledger_row is not None:
+            execute_stmt(
+                conn,
+                """UPDATE tuition_payments
+                   SET disbursement_status = 'disbursed', payment_method = %s,
+                       reference_code = %s, note = %s, actor_user_id = %s, transacted_at = NOW()
+                   WHERE id = %s""",
+                (
+                    payment_method,
+                    final_ref_code,
+                    final_note,
+                    user["id"],
+                    int(ledger_row["id"]),
+                ),
+            )
+        else:
+            execute_stmt(
+                conn,
+                """INSERT INTO tuition_payments
+                   (invoice_id, refund_request_id, entry_type, amount, payment_method,
+                    disbursement_status, actor_user_id, reference_code, note, transacted_at)
+                   VALUES (%s, %s, 'refund', %s, %s, 'disbursed', %s, %s, %s, NOW())""",
+                (
+                    invoice_id,
+                    refund_id,
+                    int(refund["amount"]),
+                    payment_method,
+                    user["id"],
+                    final_ref_code,
+                    final_note,
+                ),
+            )
+
+        record_audit_log_strict(
+            conn,
+            user,
+            "DISBURSE_REFUND",
+            "refund_requests",
+            refund_id,
+            f"Xác nhận đã chi hoàn {format_vnd(int(refund['amount']))} đ cho yêu cầu #{refund_id} (phiếu {inv_row['invoice_code']}, mã GD: {final_ref_code})",
+        )
+
+        commit_tx(conn)
+
+        return success_response(
+            {
+                "id": refund_id,
+                "disbursementStatus": "disbursed",
+                "referenceCode": final_ref_code,
+            },
+            "Đã xác nhận chi tiền hoàn học phí thành công.",
+        )
+    except ApiError:
+        if in_transaction(conn):
+            rollback_tx(conn)
+        raise
+    except Exception as exc:
+        if in_transaction(conn):
+            rollback_tx(conn)
+        print(f"[IFBBPRO refund_disburse] {exc}", file=sys.stderr)
+        raise ApiError(
+            "SERVER_ERROR", "Không thể xác nhận chi tiền hoàn học phí.", 500
+        ) from exc
