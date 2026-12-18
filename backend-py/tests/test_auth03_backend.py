@@ -536,6 +536,29 @@ def main() -> int:
         prev_email_ver = os.environ.get("IFBBPRO_EMAIL_VERIFICATION_ENABLED")
         prev_sim = os.environ.get("IFBBPRO_SIMULATE_NON_LOCALHOST")
         try:
+            os.environ.pop("IFBBPRO_APP_ENV", None)
+            os.environ.pop("IFBBPRO_SIMULATE_NON_LOCALHOST", None)
+            unset_validate_rejected = False
+            try:
+                validate_runtime_config()
+            except ValueError:
+                unset_validate_rejected = True
+            unset_reg_rejected = False
+            try:
+                can_auto_activate_registration()
+            except ValueError:
+                unset_reg_rejected = True
+            unset_startup_failed = False
+            try:
+                with TestClient(app):
+                    pass
+            except ValueError:
+                unset_startup_failed = True
+            t.assert_true(
+                unset_validate_rejected and unset_reg_rejected and unset_startup_failed,
+                "BUG-12: Startup, config check, and registration gate fail closed when IFBBPRO_APP_ENV is unset",
+            )
+
             os.environ["IFBBPRO_APP_ENV"] = "staging"
             invalid_env_rejected = False
             try:

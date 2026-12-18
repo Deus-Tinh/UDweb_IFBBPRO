@@ -126,7 +126,7 @@ def compute_invoice_accounting(
 
     legacy_unreconciled_refund_amount = max(
         unledgered_approved_amount,
-        max(0, raw_invoice_refunded - disbursed_refund_amount - pending_payout_amount),
+        max(0, raw_invoice_refunded - disbursed_refund_amount),
     )
     has_legacy_unreconciled_refund = legacy_unreconciled_refund_amount > 0 or (
         payment_status in {"partially_refunded", "refunded"}
@@ -142,9 +142,12 @@ def compute_invoice_accounting(
         + pending_payout_amount
         + legacy_unreconciled_refund_amount,
     )
+    # BUG-10/11: an invoice that still carries an unreconciled legacy refund is
+    # locked for new refund requests/approvals until reconciled, so nothing is
+    # refundable while that amount is unresolved.
     refundable_balance = (
         0
-        if payment_status == "refunded"
+        if payment_status == "refunded" or has_legacy_unreconciled_refund
         else max(0, amount_paid - reserved_refund_amount)
     )
     is_closed = (
@@ -167,6 +170,26 @@ def compute_invoice_accounting(
         "remainingBalance": remaining_balance,
         "refundableBalance": refundable_balance,
     }
+
+
+def compute_amount_refunded_after_payout(
+    raw_amount_refunded_before: int,
+    aggregates_before: dict[str, int],
+    disbursed_after: int,
+) -> int:
+    """
+    Value to store in tuition_invoices.amount_refunded after confirming a payout.
+
+    The column may still hold an invoice-only legacy refund amount that has no
+    linked tuition_payments voucher. That portion must be kept (never overwritten
+    by the ledger sum), and the stored value must never shrink.
+    """
+    invoice_only_legacy = max(
+        0,
+        int(raw_amount_refunded_before)
+        - int(aggregates_before.get("disbursedRefundAmount") or 0),
+    )
+    return max(int(raw_amount_refunded_before), invoice_only_legacy + int(disbursed_after))
 
 
 def enrich_invoice_row(inv_row: dict[str, Any]) -> dict[str, Any]:

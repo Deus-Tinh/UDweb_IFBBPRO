@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import secrets
 import sys
 from pathlib import Path
 from typing import Any
@@ -25,6 +26,7 @@ from provision_qa_db import (  # noqa: E402
     assert_safe_qa_db_name,
     connect_server_without_db,
     connect_target_db,
+    database_exists,
     execute_sql_file_on_db,
     split_sql_statements,
     strip_sql_comments,
@@ -334,7 +336,14 @@ def _run_diagnostic_sql_file(
 
 def main() -> int:
     t = TestTracker()
-    legacy_db = os.getenv("IFBBPRO_LEGACY_QA_DB", "ifbbpro_center_legacy_qa")
+    explicit_legacy_db = (os.getenv("IFBBPRO_LEGACY_QA_DB") or "").strip()
+    is_ephemeral_db = explicit_legacy_db == ""
+    legacy_db = (
+        f"ifbbpro_legacy_{secrets.token_hex(4)}_qa"
+        if is_ephemeral_db
+        else explicit_legacy_db
+    )
+    allow_reset = os.getenv("IFBBPRO_ALLOW_RESET_QA_DB") == "1"
     assert_safe_qa_db_name(legacy_db)
 
     print(f"Running BUG-11 legacy migration QA suite on isolated DB '{legacy_db}'...")
@@ -349,13 +358,24 @@ def main() -> int:
 
     server_conn = connect_server_without_db()
     target_conn: pymysql.connections.Connection | None = None
+    created_or_reset_by_us = False
     try:
+        exists = database_exists(server_conn, legacy_db)
+        if exists and (is_ephemeral_db or not allow_reset):
+            print(
+                f"REFUSED: legacy QA database '{legacy_db}' already exists. Set IFBBPRO_ALLOW_RESET_QA_DB=1 to reset an explicit DB or leave IFBBPRO_LEGACY_QA_DB unset for an ephemeral DB.",
+                file=sys.stderr,
+            )
+            return 1
+
         with server_conn.cursor() as cursor:
-            cursor.execute(f"DROP DATABASE IF EXISTS `{legacy_db}`")
+            if exists and allow_reset:
+                cursor.execute(f"DROP DATABASE IF EXISTS `{legacy_db}`")
             cursor.execute(
                 f"CREATE DATABASE `{legacy_db}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
             )
         server_conn.commit()
+        created_or_reset_by_us = True
 
         target_conn = connect_target_db(legacy_db)
         with target_conn.cursor() as cursor:
@@ -569,18 +589,21 @@ def main() -> int:
             and acct_1["pendingPayoutAmount"] == 0
             and acct_1["netPaid"] == 3510000
             and acct_1["refundableBalance"] == 0
+            and acct_partial_legacy["legacyUnreconciledRefundAmount"] == 1000000
+            and acct_partial_legacy["hasLegacyUnreconciledRefund"] is True
             and acct_partial_legacy["netPaid"] == 3510000
-            and acct_partial_legacy["refundableBalance"] == 2510000
+            and acct_partial_legacy["refundableBalance"] == 0
             and acct_2["netPaid"] == 3510000
             and acct_2["refundableBalance"] == 3510000,
-            "Runtime accounting treats missing legacy voucher as legacy_unreconciled, preserves Thực thu until verified, and blocks over-approval",
+            "Runtime accounting treats missing legacy voucher as legacy_unreconciled, preserves Thực thu until verified, and blocks new approvals",
         )
     finally:
         if target_conn is not None:
             target_conn.close()
-        with server_conn.cursor() as cursor:
-            cursor.execute(f"DROP DATABASE IF EXISTS `{legacy_db}`")
-        server_conn.commit()
+        if created_or_reset_by_us:
+            with server_conn.cursor() as cursor:
+                cursor.execute(f"DROP DATABASE IF EXISTS `{legacy_db}`")
+            server_conn.commit()
         server_conn.close()
 
     print(f"Summary: passed={t.passed}, failed={t.failed}")

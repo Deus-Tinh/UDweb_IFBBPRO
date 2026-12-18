@@ -113,4 +113,20 @@ export function verifyTuitionAccounting(): void {
     canAdminConfirmDisbursement(pendingRefund),
     'Admin must be able to confirm payout when payoutStatus is pending_payout',
   );
+
+  // Scenario 4: Partially-refunded invoice with unresolved legacy reserve must stay locked (0 refundable)
+  const unresolvedLegacyPartial: TuitionInvoiceRow = {
+    ...disbursedInvoice,
+    amountRefunded: 1_000_000,
+    disbursedRefundAmount: 0,
+    pendingPayoutAmount: 0,
+    legacyUnreconciledRefundAmount: 1_000_000,
+    hasLegacyUnreconciledRefund: true,
+    refundableBalance: undefined,
+    netPaid: 5_000_000,
+  };
+  assert(
+    getRefundableBalance(unresolvedLegacyPartial) === 0,
+    'Legacy unreconciled partially_refunded invoice must report 0 refundable balance until reconciled',
+  );
 }

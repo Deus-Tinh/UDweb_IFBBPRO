@@ -31,7 +31,7 @@ def resolve_app_env() -> str:
     if raw is None or raw.strip() == "":
         if os.getenv("IFBBPRO_SIMULATE_NON_LOCALHOST") == "1":
             return "production"
-        return "development"
+        return ""
     return raw.strip().lower()
 
 
@@ -114,6 +114,10 @@ def validate_runtime_config(config: dict[str, Any] | None = None) -> dict[str, A
     """Fail-closed validation for server environment and JWT secret."""
     cfg = config if config is not None else load_app_config()
     app_env = str(cfg.get("app_env") or "").strip().lower()
+    if app_env == "":
+        raise ValueError(
+            "Chưa khai báo biến môi trường IFBBPRO_APP_ENV (bắt buộc: development, test hoặc production). Dùng .\\backend-py\\start-dev.ps1 khi chạy dev cục bộ."
+        )
     if app_env not in ALLOWED_APP_ENVS:
         raise ValueError(
             f"Giá trị IFBBPRO_APP_ENV='{app_env}' không hợp lệ (chỉ chấp nhận: development, test, production)."

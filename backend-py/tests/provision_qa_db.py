@@ -153,13 +153,30 @@ def connect_target_db(target_db: str) -> pymysql.connections.Connection:
     )
 
 
-def provision_fresh(target_db: str) -> None:
+def database_exists(conn: pymysql.connections.Connection, db_name: str) -> bool:
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT COUNT(*) AS cnt FROM INFORMATION_SCHEMA.SCHEMATA WHERE SCHEMA_NAME = %s",
+            (db_name,),
+        )
+        row = cur.fetchone() or {}
+        cnt = row["cnt"] if isinstance(row, dict) else row[0]
+        return int(cnt or 0) > 0
+
+
+def provision_fresh(target_db: str, *, allow_reset: bool = False) -> None:
     assert_safe_qa_db_name(target_db)
 
     admin_conn = connect_server_without_db()
     try:
+        exists = database_exists(admin_conn, target_db)
+        if exists and not allow_reset:
+            raise RuntimeError(
+                f"Refused: QA database '{target_db}' already exists. Pass --allow-reset to replace it or omit --db/-QaDbName to use an isolated ephemeral DB."
+            )
         with admin_conn.cursor() as cur:
-            cur.execute(f"DROP DATABASE IF EXISTS `{target_db}`")
+            if exists and allow_reset:
+                cur.execute(f"DROP DATABASE IF EXISTS `{target_db}`")
             cur.execute(
                 f"CREATE DATABASE `{target_db}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
             )
@@ -215,14 +232,36 @@ def provision_fresh(target_db: str) -> None:
     )
 
 
+def drop_qa_db(target_db: str, *, allow_reset: bool = False) -> None:
+    assert_safe_qa_db_name(target_db)
+    if not allow_reset:
+        raise RuntimeError(
+            f"Refused: dropping QA database '{target_db}' requires explicit --allow-reset."
+        )
+    admin_conn = connect_server_without_db()
+    try:
+        with admin_conn.cursor() as cur:
+            cur.execute(f"DROP DATABASE IF EXISTS `{target_db}`")
+    finally:
+        admin_conn.close()
+    print(f"[CLEANUP] Dropped isolated QA database '{target_db}'.")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Provision isolated IFBBPRO QA DB")
-    parser.add_argument("--mode", choices=["fresh"], default="fresh")
+    parser.add_argument("--mode", choices=["fresh", "drop"], default="fresh")
     parser.add_argument("--db", required=True)
+    parser.add_argument(
+        "--allow-reset",
+        action="store_true",
+        help="Explicitly allow dropping an existing isolated QA database.",
+    )
     args = parser.parse_args()
 
     if args.mode == "fresh":
-        provision_fresh(args.db)
+        provision_fresh(args.db, allow_reset=bool(args.allow_reset))
+    elif args.mode == "drop":
+        drop_qa_db(args.db, allow_reset=bool(args.allow_reset))
     return 0
 
 

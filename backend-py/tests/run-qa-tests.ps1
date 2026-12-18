@@ -1,13 +1,23 @@
 param(
-  [string]$QaDbName = 'ifbbpro_center_qa',
+  [string]$QaDbName = '',
   [int]$Port = 18080,
   [switch]$SkipProvisionFresh,
-  [switch]$SkipLegacyUpgrade
+  [switch]$SkipLegacyUpgrade,
+  [switch]$AllowResetExisting,
+  [switch]$KeepDb
 )
 
 $ErrorActionPreference = 'Stop'
 
-if ($QaDbName -eq 'ifbbpro_center' -or (-not ($QaDbName.EndsWith('_qa') -or $QaDbName.EndsWith('_test')))) {
+$createdEphemeralDb = $false
+if ([string]::IsNullOrWhiteSpace($QaDbName)) {
+  if ($SkipProvisionFresh) {
+    throw 'Refused: -SkipProvisionFresh requires an explicit -QaDbName ending with _qa or _test.'
+  }
+  $shortSuffix = [guid]::NewGuid().ToString('N').Substring(0, 8)
+  $QaDbName = "ifbbpro_qa_${shortSuffix}_qa"
+  $createdEphemeralDb = $true
+} elseif ($QaDbName -eq 'ifbbpro_center' -or (-not ($QaDbName.EndsWith('_qa') -or $QaDbName.EndsWith('_test')))) {
   throw "Refused: QaDbName must end with '_qa' or '_test' (never 'ifbbpro_center')."
 }
 
@@ -51,7 +61,15 @@ if (Test-TcpPortOpen -TargetHost '127.0.0.1' -TargetPort $Port) {
 
 if (-not $SkipProvisionFresh) {
   Write-Output "`n--- Provisioning fresh QA DB '$QaDbName' ---"
-  & $venvPython (Join-Path $PSScriptRoot 'provision_qa_db.py') --mode fresh --db $QaDbName
+  $provArgs = @(
+    (Join-Path $PSScriptRoot 'provision_qa_db.py'),
+    '--mode', 'fresh',
+    '--db', $QaDbName
+  )
+  if ($AllowResetExisting) {
+    $provArgs += '--allow-reset'
+  }
+  & $venvPython @provArgs
   if ($LASTEXITCODE -ne 0) {
     throw "Failed to provision fresh QA database '$QaDbName'."
   }
@@ -144,6 +162,9 @@ try {
 } finally {
   if ($serverProc -and -not $serverProc.HasExited) {
     Stop-Process -Id $serverProc.Id -Force -ErrorAction SilentlyContinue
+  }
+  if ($createdEphemeralDb -and (-not $KeepDb)) {
+    & $venvPython (Join-Path $PSScriptRoot 'provision_qa_db.py') --mode drop --db $QaDbName --allow-reset
   }
   $env:IFBBPRO_APP_ENV = $prevAppEnv
   $env:IFBBPRO_DB_NAME = $prevDb

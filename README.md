@@ -147,7 +147,7 @@ Mở trình duyệt tại địa chỉ Vite in ra (mặc định `http://localho
    D:\xampp\mysql\bin\mysql.exe --default-character-set=utf8mb4 -u root -D ifbbpro_center -e "SOURCE docs/database/seeds/dev_seed.sql;"
    ```
 6. Cấu hình biến môi trường đúng phạm vi (không đưa secret vào Git):
-   - **Chỉ dành cho Backend (`backend-py/`):** `IFBBPRO_APP_ENV` (`development` | `test` | `production`, mặc định `development` khi chạy `start-dev.ps1`), `IFBBPRO_DB_HOST`, `IFBBPRO_DB_PORT`, `IFBBPRO_DB_NAME`, `IFBBPRO_DB_USER`, `IFBBPRO_DB_PASS`, `IFBBPRO_JWT_SECRET` (bắt buộc khóa ngẫu nhiên `>= 32` byte ở `production`), `IFBBPRO_CORS_ORIGINS`, `IFBBPRO_EMAIL_VERIFICATION_ENABLED`.
+   - **Chỉ dành cho Backend (`backend-py/`):** `IFBBPRO_APP_ENV` (bắt buộc khai báo: `development` | `test` | `production`; khởi động API trực tiếp mà thiếu biến này sẽ chặn fail-closed, còn `start-dev.ps1` tự đặt `development` khi chưa khai báo), `IFBBPRO_DB_HOST`, `IFBBPRO_DB_PORT`, `IFBBPRO_DB_NAME`, `IFBBPRO_DB_USER`, `IFBBPRO_DB_PASS`, `IFBBPRO_JWT_SECRET` (bắt buộc khóa ngẫu nhiên `>= 32` byte ở `production`), `IFBBPRO_CORS_ORIGINS`, `IFBBPRO_EMAIL_VERIFICATION_ENABLED`.
    - **Chỉ dành cho Frontend (`Vite / .env`):** `VITE_API_BASE_URL` (mặc định `http://localhost:8000`).
 7. Khởi chạy Backend Python FastAPI (`http://localhost:8000`) và kiểm tra `/health`:
    ```powershell
@@ -180,14 +180,16 @@ Mở trình duyệt tại địa chỉ Vite in ra (mặc định `http://localho
 
 #### Chạy bộ kiểm thử QA cô lập
 
-Runner QA tự dựng DB riêng `ifbbpro_center_qa`, chạy kiểm tra handshake `/health` với cổng `18080`, tuyệt đối không ghi lên `ifbbpro_center`:
+Runner QA mặc định tự tạo DB tạm riêng cho từng lần chạy (`ifbbpro_qa_<8hex>_qa`, và `ifbbpro_legacy_<8hex>_qa` cho suite nâng cấp legacy) rồi tự dọn khi kết thúc — không ghi lên `ifbbpro_center` và không tự xóa DB dùng chung:
 
 ```powershell
-# Cài mới DB QA và chạy đủ 5 suite (Auth03, Phase 2, Phase 3 Tuition, Endpoints Smoke, Legacy Migration)
+# Khuyến nghị: mỗi lần chạy tự dựng DB tạm riêng và tự dọn sau khi pass/fail
 powershell -ExecutionPolicy Bypass -File .\backend-py\tests\run-qa-tests.ps1
 
-# Chạy lại lần 2 không reset DB QA để kiểm tra idempotency dữ liệu test
-powershell -ExecutionPolicy Bypass -File .\backend-py\tests\run-qa-tests.ps1 -SkipProvisionFresh
+# Tùy chọn nâng cao: dùng DB QA đặt tên cố định để kiểm tra chạy lặp không reset
+powershell -ExecutionPolicy Bypass -File .\backend-py\tests\run-qa-tests.ps1 -QaDbName my_feature_qa
+powershell -ExecutionPolicy Bypass -File .\backend-py\tests\run-qa-tests.ps1 -QaDbName my_feature_qa -SkipProvisionFresh
+# Chi xóa/dựng lại DB đã tồn tại khi truyền cờ tường minh -AllowResetExisting (hoặc -KeepDb để giữ DB tạm lại xem log)
 ```
 
 ## Các lệnh kiểm tra

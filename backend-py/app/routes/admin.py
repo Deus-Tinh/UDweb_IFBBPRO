@@ -17,6 +17,7 @@ from app.core.auth import (
 )
 from app.core.schedule_helpers import enrich_schedule_row
 from app.core.tuition_helpers import (
+    compute_amount_refunded_after_payout,
     compute_invoice_accounting,
     enrich_refund_row,
     fetch_invoice_refund_aggregates,
@@ -490,6 +491,13 @@ def admin_refund_decision(
         payout_ref_code: str | None = None
 
         if decision == "approved":
+            if inv_row["payment_status"] != "refunded" and pre_acct["hasLegacyUnreconciledRefund"]:
+                rollback_tx(conn)
+                raise ApiError(
+                    "RECONCILIATION_REQUIRED",
+                    "Phiếu thu còn khoản hoàn lịch sử chưa đối soát chứng từ; cần đối soát trước khi duyệt thêm khoản hoàn.",
+                    409,
+                )
             if inv_row["payment_status"] == "refunded" or refundable_balance <= 0:
                 rollback_tx(conn)
                 raise ApiError(
@@ -656,6 +664,10 @@ def admin_refund_disburse(
                 409,
             )
 
+        pre_aggregates = fetch_invoice_refund_aggregates(
+            conn, invoice_id, for_update=True
+        )
+
         existing_ref = str(ledger_row.get("reference_code") or "")
         final_ref_code = (
             reference_code
@@ -693,21 +705,28 @@ def admin_refund_disburse(
             conn, invoice_id, for_update=True
         )
         disbursed_sum = int(post_aggregates["disbursedRefundAmount"])
+        # BUG-10/11: keep any invoice-only legacy refund amount instead of
+        # overwriting amount_refunded with the ledger sum.
+        next_amount_refunded = compute_amount_refunded_after_payout(
+            int(inv_row["amount_refunded"] or 0),
+            pre_aggregates,
+            disbursed_sum,
+        )
         next_invoice_status = (
             "refunded"
-            if disbursed_sum >= int(inv_row["amount_paid"])
+            if next_amount_refunded >= int(inv_row["amount_paid"])
             else "partially_refunded"
         )
         execute_stmt(
             conn,
             "UPDATE tuition_invoices SET amount_refunded = %s, payment_status = %s WHERE id = %s",
-            (disbursed_sum, next_invoice_status, invoice_id),
+            (next_amount_refunded, next_invoice_status, invoice_id),
         )
 
         post_acct = compute_invoice_accounting(
             {
                 **inv_row,
-                "amount_refunded": disbursed_sum,
+                "amount_refunded": next_amount_refunded,
                 "payment_status": next_invoice_status,
             },
             post_aggregates,

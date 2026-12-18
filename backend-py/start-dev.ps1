@@ -38,6 +38,7 @@ Run:
 if (-not $env:IFBBPRO_APP_ENV) {
   $env:IFBBPRO_APP_ENV = 'development'
 }
+Write-Output "[DEV] IFBBPRO_APP_ENV=$($env:IFBBPRO_APP_ENV)"
 
 Push-Location $backendRoot
 try {

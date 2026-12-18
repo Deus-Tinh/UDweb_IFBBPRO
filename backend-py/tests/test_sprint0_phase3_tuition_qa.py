@@ -501,6 +501,169 @@ def main() -> int:
             "BUG-08: New refund on legacy refunded fixture blocked with 400 ALREADY_REFUNDED",
         )
 
+        # =====================================================================
+        # Part C: BUG-10/11 Invoice-Only Legacy Unreconciled Partially-Refunded Fixture
+        # =====================================================================
+        part_c_stu_id, _ = execute_stmt(
+            conn,
+            "INSERT INTO students (user_id, student_code, full_name, phone, email, status) VALUES (NULL, %s, %s, '0915555444', %s, 'active')",
+            (
+                "HV-PC-" + run_tag[-4:].upper(),
+                f"QA Part C {run_tag}",
+                f"{run_tag}_pc@ifbbpro.edu.vn",
+            ),
+        )
+        created_student_ids.append(part_c_stu_id)
+
+        part_c_enr_id, _ = execute_stmt(
+            conn,
+            "INSERT INTO enrollments (student_id, class_id, status) VALUES (%s, 1, 'confirmed')",
+            (part_c_stu_id,),
+        )
+        created_enrollment_ids.append(part_c_enr_id)
+
+        part_c_inv_id, _ = execute_stmt(
+            conn,
+            """INSERT INTO tuition_invoices
+               (enrollment_id, invoice_code, amount_due, amount_paid, amount_refunded, payment_status, due_date, paid_at)
+               VALUES (%s, %s, 5000000, 5000000, 1000000, 'partially_refunded', '2026-12-08', '2026-12-02 09:00:00')""",
+            (part_c_enr_id, "PT-PC-" + run_tag[-5:].upper()),
+        )
+        created_invoice_ids.append(part_c_inv_id)
+
+        staff_ov_pc1 = http_json(api_base, "GET", "/staff/overview", token=staff_token)
+        pc_inv_row1 = _find_by_id(
+            staff_ov_pc1["body"].get("data", {}).get("invoices", []), part_c_inv_id
+        )
+        t.assert_true(
+            pc_inv_row1 is not None
+            and pc_inv_row1.get("hasLegacyUnreconciledRefund") is True
+            and int(pc_inv_row1.get("legacyUnreconciledRefundAmount", 0)) == 1000000
+            and int(pc_inv_row1.get("disbursedRefundAmount", -1)) == 0
+            and int(pc_inv_row1.get("netPaid", 0)) == 5000000
+            and int(pc_inv_row1.get("refundableBalance", -1)) == 0,
+            "BUG-10/11: Invoice-only legacy partially_refunded reserve locks refundableBalance=0 while keeping netPaid=5,000,000",
+        )
+
+        pc_staff_rf = http_json(
+            api_base,
+            "POST",
+            "/staff/refunds",
+            {
+                "invoiceId": part_c_inv_id,
+                "amount": 500000,
+                "reason": f"{run_tag} blocked while legacy unreconciled",
+            },
+            token=staff_token,
+        )
+        t.assert_true(
+            pc_staff_rf["status"] == 409
+            and pc_staff_rf["body"].get("code") == "RECONCILIATION_REQUIRED",
+            "BUG-10/11: Staff refund creation blocked with 409 RECONCILIATION_REQUIRED when invoice-only legacy refund is unresolved",
+        )
+
+        # Stray pending refund request must be blocked from approval (409), while rejection remains allowed (200)
+        pc_stray_rf_id, _ = execute_stmt(
+            conn,
+            """INSERT INTO refund_requests
+               (invoice_id, requested_by_user_id, approved_by_user_id, amount, reason, refund_category, status)
+               VALUES (%s, %s, NULL, 500000, %s, 'other', 'pending')""",
+            (part_c_inv_id, int(staff_row["id"]), f"{run_tag} stray pending on legacy invoice"),
+        )
+        created_refund_ids.append(pc_stray_rf_id)
+
+        pc_stray_approve = http_json(
+            api_base,
+            "POST",
+            f"/admin/refunds/{pc_stray_rf_id}/decision",
+            {"decision": "approved"},
+            token=admin_token,
+        )
+        pc_stray_reject = http_json(
+            api_base,
+            "POST",
+            f"/admin/refunds/{pc_stray_rf_id}/decision",
+            {"decision": "rejected"},
+            token=admin_token,
+        )
+        t.assert_true(
+            pc_stray_approve["status"] == 409
+            and pc_stray_approve["body"].get("code") == "RECONCILIATION_REQUIRED"
+            and pc_stray_reject["status"] == 200,
+            "BUG-10/11: Admin approval blocked (409 RECONCILIATION_REQUIRED) while rejection still allowed (200) on unresolved legacy invoice",
+        )
+
+        # Pre-existing approved + pending_payout refund on same legacy invoice keeps legacy reserve after disbursement
+        pc_payout_rf_id, _ = execute_stmt(
+            conn,
+            """INSERT INTO refund_requests
+               (invoice_id, requested_by_user_id, approved_by_user_id, amount, reason, refund_category, status, decided_at)
+               VALUES (%s, %s, %s, 500000, %s, 'other', 'approved', NOW())""",
+            (
+                part_c_inv_id,
+                int(staff_row["id"]),
+                int(admin_row["id"]),
+                f"{run_tag} approved pending payout alongside legacy",
+            ),
+        )
+        created_refund_ids.append(pc_payout_rf_id)
+        execute_stmt(
+            conn,
+            """INSERT INTO tuition_payments
+               (invoice_id, refund_request_id, entry_type, amount, payment_method, disbursement_status, actor_user_id, reference_code, note)
+               VALUES (%s, %s, 'refund', 500000, 'bank_transfer', 'pending_payout', %s, %s, %s)""",
+            (
+                part_c_inv_id,
+                pc_payout_rf_id,
+                int(admin_row["id"]),
+                f"REF-PC-{secrets.token_hex(3).upper()}",
+                f"{run_tag} pre-existing pending_payout alongside legacy reserve",
+            ),
+        )
+
+        pc_disb = http_json(
+            api_base,
+            "POST",
+            f"/admin/refunds/{pc_payout_rf_id}/disburse",
+            {"paymentMethod": "bank_transfer", "referenceCode": f"PAYOUT-PC-{secrets.token_hex(3).upper()}"},
+            token=admin_token,
+        )
+        pc_db_after = query_one(
+            conn,
+            "SELECT amount_refunded, payment_status FROM tuition_invoices WHERE id = %s",
+            (part_c_inv_id,),
+        )
+        staff_ov_pc2 = http_json(api_base, "GET", "/staff/overview", token=staff_token)
+        pc_inv_row2 = _find_by_id(
+            staff_ov_pc2["body"].get("data", {}).get("invoices", []), part_c_inv_id
+        )
+        pc_staff_rf_after = http_json(
+            api_base,
+            "POST",
+            "/staff/refunds",
+            {
+                "invoiceId": part_c_inv_id,
+                "amount": 500000,
+                "reason": f"{run_tag} still blocked after payout",
+            },
+            token=staff_token,
+        )
+        t.assert_true(
+            pc_disb["status"] == 200
+            and pc_db_after is not None
+            and int(pc_db_after["amount_refunded"]) == 1500000
+            and pc_db_after["payment_status"] == "partially_refunded"
+            and pc_inv_row2 is not None
+            and int(pc_inv_row2.get("disbursedRefundAmount", 0)) == 500000
+            and int(pc_inv_row2.get("legacyUnreconciledRefundAmount", 0)) == 1000000
+            and pc_inv_row2.get("hasLegacyUnreconciledRefund") is True
+            and int(pc_inv_row2.get("netPaid", 0)) == 4500000
+            and int(pc_inv_row2.get("refundableBalance", -1)) == 0
+            and pc_staff_rf_after["status"] == 409
+            and pc_staff_rf_after["body"].get("code") == "RECONCILIATION_REQUIRED",
+            "BUG-10/11: Payout disbursement preserves 1,000,000 invoice-only legacy reserve (amount_refunded=1,500,000) and keeps new refund blocked",
+        )
+
         # BUG-08: Confirm all pre-existing invoices remain 100% unmutated
         if pre_existing_invoices:
             post_existing = query_all(

@@ -41,7 +41,11 @@ export function getRemainingBalance(inv: TuitionInvoiceRow): number {
 }
 
 export function getRefundableBalance(inv: TuitionInvoiceRow): number {
-  if (inv.paymentStatus === 'refunded') {
+  if (
+    inv.paymentStatus === 'refunded' ||
+    inv.hasLegacyUnreconciledRefund === true ||
+    getLegacyUnreconciledRefundAmount(inv) > 0
+  ) {
     return 0;
   }
   if (inv.refundableBalance !== undefined) {

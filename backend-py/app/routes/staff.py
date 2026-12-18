@@ -488,6 +488,14 @@ def staff_create_refund(
         acct = compute_invoice_accounting(inv, aggregates)
         refundable_balance = acct["refundableBalance"]
 
+        if inv["payment_status"] != "refunded" and acct["hasLegacyUnreconciledRefund"]:
+            rollback_tx(conn)
+            raise ApiError(
+                "RECONCILIATION_REQUIRED",
+                "Phiếu thu còn khoản hoàn lịch sử chưa đối soát chứng từ; cần đối soát trước khi lập thêm đề nghị hoàn.",
+                409,
+            )
+
         if inv["payment_status"] == "refunded" or refundable_balance <= 0:
             rollback_tx(conn)
             raise ApiError(
