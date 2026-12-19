@@ -96,6 +96,160 @@ export interface AdminUserRow {
   createdAt: string;
 }
 
+export interface StudentProfileDetails {
+  id: number;
+  studentCode: string;
+  phone: string;
+  dateOfBirth: string | null;
+  idCardNumber: string | null;
+  address: string | null;
+  status: string;
+}
+
+export interface TeacherProfileDetails {
+  id: number;
+  teacherCode: string;
+  phone: string;
+  specialization: string;
+  qualification: string | null;
+  address: string | null;
+  bio: string | null;
+  isActive: boolean;
+}
+
+export interface UserProfileData {
+  id: number;
+  email: string;
+  fullName: string;
+  role: UserRole;
+  isActive: boolean;
+  phone: string | null;
+  department: string | null;
+  address: string | null;
+  bio: string | null;
+  studentProfile: StudentProfileDetails | null;
+  teacherProfile: TeacherProfileDetails | null;
+  createdAt: string;
+  completionPercent: number;
+  missingFields: string[];
+}
+
+export interface UpdateProfilePayload {
+  fullName?: string;
+  phone?: string | null;
+  department?: string | null;
+  address?: string | null;
+  bio?: string | null;
+  dateOfBirth?: string | null;
+  idCardNumber?: string | null;
+  specialization?: string;
+  qualification?: string | null;
+}
+
+export interface ChangePasswordPayload {
+  currentPassword: string;
+  newPassword: string;
+  newPasswordConfirm: string;
+}
+
+export interface ChangePasswordResponseData {
+  token: string;
+  user: AuthUser;
+}
+
+export interface OpenClassCatalogRow {
+  id: number;
+  classCode: string;
+  courseId: number;
+  courseCode: string;
+  courseTitle: string;
+  languageGroup: string;
+  levelLabel: string;
+  durationWeeks: number;
+  sessionsCount: number;
+  originalFee: number;
+  promoFee: number;
+  discountPercent: number;
+  teacherName: string | null;
+  room: string;
+  campus: string;
+  startDate: string;
+  maxStudents: number;
+  studentCount: number;
+  seatsRemaining: number;
+  status: string;
+  canEnroll: boolean;
+  myEnrollmentStatus: string | null;
+}
+
+export interface PromoCourseRow {
+  id: number;
+  courseCode: string;
+  languageGroup: string;
+  title: string;
+  summary: string;
+  levelLabel: string;
+  durationWeeks: number;
+  sessionsCount: number;
+  originalFee: number;
+  promoFee: number;
+  discountPercent: number;
+  thumbnailUrl: string;
+}
+
+export interface ExamScheduleRow {
+  id: number;
+  scheduleCode: string;
+  scheduleType: 'exam';
+  title: string;
+  eventDate: string;
+  timeSlot: string;
+  startAt: string | null;
+  endAt: string | null;
+  location: string;
+  registrationStatus: 'open' | 'closing_soon' | 'closed';
+  sessionStatus: SessionStatus;
+  summary: string;
+  alreadyRegistered: boolean;
+  registrationId: number | null;
+  registrationRecordStatus: string | null;
+}
+
+export interface ExamRegistrationRow {
+  id: number;
+  scheduleId: number;
+  scheduleCode: string;
+  title: string;
+  eventDate: string;
+  timeSlot: string;
+  location: string;
+  status: string;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface StudentCatalogData {
+  openClasses: OpenClassCatalogRow[];
+  promoCourses: PromoCourseRow[];
+  examSchedules: ExamScheduleRow[];
+  examRegistrations: ExamRegistrationRow[];
+}
+
+export interface PendingEnrollmentRow {
+  id: number;
+  studentId: number;
+  studentCode: string;
+  studentName: string;
+  studentPhone: string;
+  classId: number;
+  classCode: string;
+  courseTitle: string;
+  quotedFee: number | null;
+  promoFee: number;
+  status: 'pending' | 'confirmed' | 'cancelled';
+  enrolledAt: string;
+}
+
 export interface ClassOverviewRow {
   id: number;
   classCode: string;
@@ -107,6 +261,7 @@ export interface ClassOverviewRow {
   status: string;
   maxStudents?: number;
   studentCount: number;
+  confirmedStudentCount?: number;
 }
 
 export interface TeacherSummaryRow {
@@ -256,6 +411,7 @@ export interface StaffOverviewData {
   invoices: TuitionInvoiceRow[];
   refundRequests: RefundRequestRow[];
   tuitionPayments?: TuitionPaymentRow[];
+  pendingEnrollments?: PendingEnrollmentRow[];
 }
 
 export interface TeacherStudentRow {
@@ -326,10 +482,14 @@ export interface StudentDashboardData {
     room: string;
     campus: string;
     teacherName: string | null;
+    enrollmentId?: number;
     enrollmentStatus: string;
+    quotedFee?: number | null;
+    enrolledAt?: string;
   }[];
   schedules: StudentScheduleRow[];
   attendance: AttendanceRecordRow[];
   grades: StudentGradeRow[];
   tuitionInvoices: TuitionInvoiceRow[];
+  catalog?: StudentCatalogData;
 }

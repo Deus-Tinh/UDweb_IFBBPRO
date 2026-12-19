@@ -332,7 +332,7 @@ def hydrate_user_context(conn: Connection, user_row: dict[str, Any]) -> dict[str
             cls_rows = query_all(
                 conn,
                 """SELECT class_id FROM enrollments
-                   WHERE student_id = %s AND status IN ('confirmed', 'pending')
+                   WHERE student_id = %s AND status = 'confirmed'
                    ORDER BY class_id ASC""",
                 (student_id,),
             )
@@ -350,7 +350,9 @@ def hydrate_user_context(conn: Connection, user_row: dict[str, Any]) -> dict[str
     }
 
 
-def require_auth(conn: Connection, request: Request) -> dict[str, Any]:
+def authenticate_with_session(
+    conn: Connection, request: Request
+) -> tuple[dict[str, Any], int]:
     token = extract_bearer_token(request)
     if token is None:
         raise ApiError(
@@ -394,7 +396,12 @@ def require_auth(conn: Connection, request: Request) -> dict[str, Any]:
             401,
         )
 
-    return hydrate_user_context(conn, user_row)
+    return hydrate_user_context(conn, user_row), db_ver
+
+
+def require_auth(conn: Connection, request: Request) -> dict[str, Any]:
+    user, _ = authenticate_with_session(conn, request)
+    return user
 
 
 def require_roles(user: dict[str, Any], allowed_roles: list[str] | tuple[str, ...]) -> None:
@@ -455,14 +462,14 @@ def assert_student_enrolled_class(
     row = query_one(
         conn,
         """SELECT id FROM enrollments
-           WHERE student_id = %s AND class_id = %s AND status IN ('confirmed', 'pending')
+           WHERE student_id = %s AND class_id = %s AND status = 'confirmed'
            LIMIT 1""",
         (student_id, class_id),
     )
     if row is None:
         raise ApiError(
             "CLASS_ACCESS_DENIED",
-            "Học viên chỉ được xem và điểm danh trên lớp đã ghi danh.",
+            "Học viên chỉ được xem và điểm danh trên lớp đã được xác nhận ghi danh.",
             403,
         )
     return int(row["id"])

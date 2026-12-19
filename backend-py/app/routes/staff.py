@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import secrets
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request
@@ -157,6 +157,23 @@ def staff_overview(
         )
     )
 
+    pending_enrollments = serialize_rows(
+        query_all(
+            conn,
+            """SELECT e.id, e.student_id AS studentId, st.student_code AS studentCode,
+                      st.full_name AS studentName, st.phone AS studentPhone,
+                      e.class_id AS classId, c.class_code AS classCode,
+                      co.title AS courseTitle, e.quoted_fee AS quotedFee,
+                      co.promo_fee AS promoFee, e.status, e.enrolled_at AS enrolledAt
+               FROM enrollments e
+               JOIN students st ON st.id = e.student_id
+               JOIN classes c ON c.id = e.class_id
+               JOIN courses co ON co.id = c.course_id
+               WHERE e.status = 'pending'
+               ORDER BY e.enrolled_at ASC, e.id ASC""",
+        )
+    )
+
     return success_response(
         {
             "courses": courses,
@@ -167,6 +184,7 @@ def staff_overview(
             "invoices": invoices,
             "refundRequests": refunds,
             "tuitionPayments": tuition_payments,
+            "pendingEnrollments": pending_enrollments,
         }
     )
 
@@ -561,4 +579,183 @@ def staff_create_refund(
         },
         "Đã lập đề nghị hoàn tiền và gửi Admin phê duyệt.",
         201,
+    )
+
+
+@router.post("/enrollments/{enrollment_id}/decision")
+def staff_decide_enrollment(
+    enrollment_id: int,
+    request: Request,
+    body: dict[str, Any] = Depends(get_json_body),
+    conn: Connection = Depends(get_db),
+) -> JSONResponse:
+    user = _require_staff_or_admin(request, conn)
+    decision = str(body.get("decision") or "").strip().lower()
+    if decision not in {"confirmed", "cancelled"}:
+        raise ApiError(
+            "VALIDATION_ERROR",
+            "Quyết định duyệt ghi danh phải là 'confirmed' hoặc 'cancelled'.",
+            400,
+        )
+
+    begin_tx(conn)
+    try:
+        enr = query_one(
+            conn,
+            """SELECT e.id, e.student_id, e.class_id, e.status, e.quoted_fee,
+                      c.class_code, co.promo_fee, st.full_name AS student_name, st.student_code
+               FROM enrollments e
+               JOIN classes c ON c.id = e.class_id
+               JOIN courses co ON co.id = c.course_id
+               JOIN students st ON st.id = e.student_id
+               WHERE e.id = %s
+               LIMIT 1
+               FOR UPDATE""",
+            (enrollment_id,),
+        )
+        if enr is None:
+            rollback_tx(conn)
+            raise ApiError("NOT_FOUND", "Không tìm thấy đơn ghi danh.", 404)
+
+        current_status = str(enr["status"])
+        # Idempotent retry for the same decision
+        if current_status == decision:
+            existing_inv = None
+            if decision == "confirmed":
+                inv_row = query_one(
+                    conn,
+                    """SELECT id, invoice_code AS invoiceCode, amount_due AS amountDue,
+                              payment_status AS paymentStatus, due_date AS dueDate
+                       FROM tuition_invoices WHERE enrollment_id = %s LIMIT 1""",
+                    (enrollment_id,),
+                )
+                if inv_row is not None:
+                    due_raw = inv_row.get("dueDate")
+                    existing_inv = {
+                        "invoiceId": int(inv_row["id"]),
+                        "invoiceCode": str(inv_row["invoiceCode"]),
+                        "amountDue": int(inv_row["amountDue"]),
+                        "paymentStatus": str(inv_row["paymentStatus"]),
+                        "dueDate": (
+                            due_raw.strftime("%Y-%m-%d")
+                            if hasattr(due_raw, "strftime")
+                            else str(due_raw)
+                        ),
+                    }
+            commit_tx(conn)
+            return success_response(
+                {
+                    "id": enrollment_id,
+                    "status": current_status,
+                    "idempotent": True,
+                    **(existing_inv or {}),
+                },
+                "Yêu cầu này đã được xử lý với cùng quyết định trước đó.",
+            )
+
+        if current_status != "pending":
+            rollback_tx(conn)
+            raise ApiError(
+                "ENROLLMENT_ALREADY_DECIDED",
+                f"Đơn ghi danh hiện ở trạng thái '{current_status}', không thể chuyển sang '{decision}'.",
+                409,
+            )
+
+        if decision == "cancelled":
+            execute_stmt(
+                conn,
+                "UPDATE enrollments SET status = 'cancelled' WHERE id = %s",
+                (enrollment_id,),
+            )
+            record_audit_log_strict(
+                conn,
+                user,
+                "CANCEL_ENROLLMENT",
+                "enrollments",
+                enrollment_id,
+                f"Hủy đơn ghi danh chờ duyệt #{enrollment_id} ({enr['student_code']} - {enr['class_code']})",
+            )
+            commit_tx(conn)
+            return success_response(
+                {"id": enrollment_id, "status": "cancelled", "idempotent": False},
+                "Đã hủy đơn ghi danh và giải phóng chỗ trong lớp.",
+            )
+
+        # decision == 'confirmed': freeze fee, confirm enrollment, create strictly 1 invoice
+        fee = (
+            int(enr["quoted_fee"])
+            if enr["quoted_fee"] is not None
+            else int(enr["promo_fee"] or 0)
+        )
+        due_date = (datetime.now(get_app_timezone()) + timedelta(days=7)).strftime(
+            "%Y-%m-%d"
+        )
+        stable_invoice_code = f"PT-ENR-{enrollment_id:06d}"
+
+        execute_stmt(
+            conn,
+            "UPDATE enrollments SET status = 'confirmed', quoted_fee = COALESCE(quoted_fee, %s) WHERE id = %s",
+            (fee, enrollment_id),
+        )
+
+        existing_inv_lock = query_one(
+            conn,
+            """SELECT id, invoice_code AS invoiceCode, amount_due AS amountDue,
+                      payment_status AS paymentStatus, due_date AS dueDate
+               FROM tuition_invoices WHERE enrollment_id = %s LIMIT 1 FOR UPDATE""",
+            (enrollment_id,),
+        )
+        if existing_inv_lock is None:
+            inv_id, _ = execute_stmt(
+                conn,
+                """INSERT INTO tuition_invoices
+                   (enrollment_id, invoice_code, amount_due, amount_paid, amount_refunded, payment_status, due_date)
+                   VALUES (%s, %s, %s, 0, 0, 'unpaid', %s)""",
+                (enrollment_id, stable_invoice_code, fee, due_date),
+            )
+            inv_code = stable_invoice_code
+            inv_amount = fee
+            inv_due = due_date
+        else:
+            inv_id = int(existing_inv_lock["id"])
+            inv_code = str(existing_inv_lock["invoiceCode"])
+            inv_amount = int(existing_inv_lock["amountDue"])
+            due_raw = existing_inv_lock.get("dueDate")
+            inv_due = (
+                due_raw.strftime("%Y-%m-%d")
+                if hasattr(due_raw, "strftime")
+                else str(due_raw)
+            )
+
+        record_audit_log_strict(
+            conn,
+            user,
+            "APPROVE_ENROLLMENT",
+            "enrollments",
+            enrollment_id,
+            f"Duyệt ghi danh #{enrollment_id} ({enr['student_code']} - {enr['class_code']}), sinh phiếu {inv_code} ({format_vnd(inv_amount)} đ)",
+        )
+        commit_tx(conn)
+    except ApiError:
+        if in_transaction(conn):
+            rollback_tx(conn)
+        raise
+    except Exception as exc:
+        if in_transaction(conn):
+            rollback_tx(conn)
+        print(f"[IFBBPRO staff_decide_enrollment] {exc}", file=sys.stderr)
+        raise ApiError("SERVER_ERROR", "Không thể xử lý đơn ghi danh.", 500) from exc
+
+    return success_response(
+        {
+            "id": enrollment_id,
+            "status": "confirmed",
+            "idempotent": False,
+            "invoiceId": inv_id,
+            "invoiceCode": inv_code,
+            "amountDue": inv_amount,
+            "paymentStatus": "unpaid",
+            "dueDate": inv_due,
+        },
+        f"Đã duyệt ghi danh và tạo phiếu thu {inv_code} ({format_vnd(inv_amount)} đ).",
     )

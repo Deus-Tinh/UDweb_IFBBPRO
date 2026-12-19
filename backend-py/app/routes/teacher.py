@@ -99,7 +99,8 @@ def teacher_list_classes(
                 conn,
                 """SELECT c.id, c.class_code AS classCode, co.title AS courseTitle, t.full_name AS teacherName,
                           c.campus, c.room, c.start_date AS startDate, c.end_date AS endDate, c.status,
-                          (SELECT COUNT(*) FROM enrollments e WHERE e.class_id = c.id AND e.status IN ('confirmed', 'pending')) AS studentCount
+                          (SELECT COUNT(*) FROM enrollments e WHERE e.class_id = c.id AND e.status IN ('confirmed', 'pending')) AS studentCount,
+                          (SELECT COUNT(*) FROM enrollments e WHERE e.class_id = c.id AND e.status = 'confirmed') AS confirmedStudentCount
                    FROM classes c
                    JOIN courses co ON co.id = c.course_id
                    LEFT JOIN teachers t ON t.id = c.teacher_id
@@ -120,7 +121,8 @@ def teacher_list_classes(
             conn,
             """SELECT c.id, c.class_code AS classCode, co.title AS courseTitle, t.full_name AS teacherName,
                       c.campus, c.room, c.start_date AS startDate, c.end_date AS endDate, c.status,
-                      (SELECT COUNT(*) FROM enrollments e WHERE e.class_id = c.id AND e.status IN ('confirmed', 'pending')) AS studentCount
+                      (SELECT COUNT(*) FROM enrollments e WHERE e.class_id = c.id AND e.status IN ('confirmed', 'pending')) AS studentCount,
+                      (SELECT COUNT(*) FROM enrollments e WHERE e.class_id = c.id AND e.status = 'confirmed') AS confirmedStudentCount
                FROM classes c
                JOIN courses co ON co.id = c.course_id
                LEFT JOIN teachers t ON t.id = c.teacher_id
@@ -176,7 +178,7 @@ def teacher_class_detail(
                FROM enrollments e
                JOIN students s ON s.id = e.student_id
                LEFT JOIN grades g ON g.enrollment_id = e.id
-               WHERE e.class_id = %s AND e.status IN ('confirmed', 'pending')
+               WHERE e.class_id = %s AND e.status = 'confirmed'
                ORDER BY s.student_code ASC""",
             (class_id,),
         )
@@ -495,7 +497,7 @@ def teacher_mark_attendance(
 
         enr = query_one(
             conn,
-            "SELECT id FROM enrollments WHERE class_id = %s AND student_id = %s AND status IN ('confirmed', 'pending') LIMIT 1",
+            "SELECT id FROM enrollments WHERE class_id = %s AND student_id = %s AND status = 'confirmed' LIMIT 1",
             (class_id, student_id),
         )
         if enr is None:
@@ -580,7 +582,7 @@ def teacher_save_grade(
 
     enr = query_one(
         conn,
-        "SELECT id FROM enrollments WHERE id = %s AND class_id = %s AND status IN ('confirmed', 'pending') LIMIT 1",
+        "SELECT id FROM enrollments WHERE id = %s AND class_id = %s AND status = 'confirmed' LIMIT 1",
         (enrollment_id, class_id),
     )
     if enr is None:
