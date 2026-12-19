@@ -1,12 +1,18 @@
 from __future__ import annotations
 
 import re
+import secrets
 from datetime import datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from pymysql.connections import Connection
+
 from app.config import load_app_config
-from app.db import serialize_row
+from app.core.audit import record_audit_log_strict
+from app.core.facilities import lock_available_room
+from app.db import execute_stmt, query_one, serialize_row, transaction
+from app.responses import ApiError
 
 _TIME_SLOT_RE = re.compile(
     r"^([01]\d|2[0-3]):([0-5]\d)\s*-\s*([01]\d|2[0-3]):([0-5]\d)$"
@@ -78,6 +84,56 @@ def parse_time_slot_bounds(event_date: str, time_slot: str) -> dict[str, str] | 
         "endAt": end_at,
         "normalizedSlot": f"{start_hm} - {end_hm}",
     }
+
+
+def create_class_session(
+    conn: Connection,
+    user: dict[str, Any],
+    class_id: int,
+    title: str,
+    event_date: str,
+    bounds: dict[str, str],
+    location: str,
+    *,
+    from_teacher: bool = False,
+    checkin_open: int = 0,
+) -> tuple[int, str]:
+    """Staff and teacher flows must enforce the same room rules at write time."""
+    code = "SCH-" + secrets.token_hex(3).upper()[:5]
+    with transaction(conn):
+        cls = query_one(
+            conn,
+            "SELECT room_id, max_students FROM classes WHERE id = %s FOR UPDATE",
+            (class_id,),
+        )
+        if not cls:
+            raise ApiError("CLASS_NOT_FOUND", "Không tìm thấy lớp học.", 404)
+        room_id = cls["room_id"]
+        if room_id is not None:
+            campus, room = lock_available_room(conn, room_id, cls["max_students"], bounds)
+            location = f"{room} - {campus}"
+
+        summary = (
+            "Buổi học được cập nhật từ khu vực giảng dạy."
+            if from_teacher else "Buổi học do phòng Giáo vụ xếp lịch."
+        )
+        session_id, _ = execute_stmt(
+            conn,
+            """INSERT INTO schedules
+               (class_id, room_id, schedule_type, schedule_code, title, event_date, time_slot,
+                start_at, end_at, location, registration_status, session_status, checkin_open,
+                is_locked, summary)
+               VALUES (%s, %s, 'class_session', %s, %s, %s, %s, %s, %s, %s,
+                       'open', 'scheduled', %s, 0, %s)""",
+            (class_id, room_id, code, title, event_date, bounds["normalizedSlot"],
+             bounds["startAt"], bounds["endAt"], location, checkin_open, summary),
+        )
+        record_audit_log_strict(
+            conn, user, "ADD_CLASS_SCHEDULE" if from_teacher else "CREATE_SCHEDULE",
+            "schedules", session_id,
+            f"{'Thêm' if from_teacher else 'Xếp'} lịch lớp #{class_id}: {title} ({event_date})",
+        )
+    return session_id, code
 
 
 def _coerce_dt_str(val: Any) -> str | None:

@@ -11,7 +11,9 @@ from pymysql.connections import Connection
 
 from app.core.audit import record_audit_log, record_audit_log_strict
 from app.core.auth import is_valid_ymd_date, require_auth, require_roles
+from app.core.facilities import list_facilities, lock_available_room, positive_int
 from app.core.schedule_helpers import (
+    create_class_session,
     enrich_schedule_row,
     get_app_timezone,
     parse_time_slot_bounds,
@@ -33,6 +35,7 @@ from app.db import (
     query_one,
     rollback_tx,
     serialize_rows,
+    transaction,
 )
 from app.responses import (
     ApiError,
@@ -55,6 +58,15 @@ def _require_staff_or_admin(
 
 def _today_ymd() -> str:
     return datetime.now(get_app_timezone()).strftime("%Y-%m-%d")
+
+
+@router.get("/facilities")
+def staff_list_facilities(
+    request: Request,
+    conn: Connection = Depends(get_db),
+) -> JSONResponse:
+    _require_staff_or_admin(request, conn)
+    return success_response(list_facilities(conn))
 
 
 @router.get("/overview")
@@ -87,7 +99,8 @@ def staff_overview(
             conn,
             """SELECT c.id, c.class_code AS classCode, c.course_id AS courseId, co.title AS courseTitle,
                       c.teacher_id AS teacherId, t.full_name AS teacherName,
-                      c.campus, c.room, c.start_date AS startDate, c.max_students AS maxStudents, c.status,
+                      c.campus, c.room, c.room_id AS roomId, c.start_date AS startDate,
+                      c.max_students AS maxStudents, c.status,
                       (SELECT COUNT(*) FROM enrollments e WHERE e.class_id = c.id AND e.status IN ('confirmed', 'pending')) AS studentCount
                FROM classes c
                JOIN courses co ON co.id = c.course_id
@@ -240,6 +253,9 @@ def staff_create_class(
     course_id = parse_strict_int(body.get("courseId")) or 0
     teacher_id = parse_strict_int(body.get("teacherId")) or 0
     class_code = str(body.get("classCode") or "").strip().upper()
+    room_id = positive_int(body["roomId"], "ID phòng") if body.get("roomId") is not None else None
+    max_students = positive_int(body.get("maxStudents", 18), "Sĩ số tối đa", 65535)
+    campus = "Cơ sở 1 - 128 Nguyễn Văn Cừ"
     room = str(body.get("room") or "P.101").strip()
     start_date = str(body.get("startDate") or _today_ymd()).strip()
 
@@ -252,21 +268,21 @@ def staff_create_class(
             "VALIDATION_ERROR", "Ngày khai giảng phải theo định dạng YYYY-MM-DD.", 400
         )
 
-    new_id, _ = execute_stmt(
-        conn,
-        """INSERT INTO classes (course_id, teacher_id, class_code, campus, room, start_date, max_students, status)
-           VALUES (%s, %s, %s, 'Cơ sở 1 - 128 Nguyễn Văn Cừ', %s, %s, 18, 'open')""",
-        (course_id, teacher_id if teacher_id > 0 else None, class_code, room, start_date),
-    )
-
-    record_audit_log(
-        conn,
-        user,
-        "CREATE_CLASS",
-        "classes",
-        new_id,
-        f"Mở lớp {class_code} (phòng {room})",
-    )
+    with transaction(conn):
+        if room_id is not None:
+            campus, room = lock_available_room(conn, room_id, max_students)
+        new_id, _ = execute_stmt(
+            conn,
+            """INSERT INTO classes
+               (course_id, teacher_id, class_code, campus, room, room_id, start_date, max_students, status)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'open')""",
+            (course_id, teacher_id if teacher_id > 0 else None, class_code,
+             campus, room, room_id, start_date, max_students),
+        )
+        record_audit_log_strict(
+            conn, user, "CREATE_CLASS", "classes", new_id,
+            f"Mở lớp {class_code} (phòng {room})",
+        )
 
     return success_response(
         {"id": new_id, "classCode": class_code},
@@ -305,33 +321,8 @@ def staff_create_schedule(
             400,
         )
 
-    code = "SCH-" + secrets.token_hex(3).upper()[:5]
-    new_id, _ = execute_stmt(
-        conn,
-        """INSERT INTO schedules
-           (class_id, schedule_type, schedule_code, title, event_date, time_slot, start_at, end_at,
-            location, registration_status, session_status, checkin_open, is_locked, summary)
-           VALUES (%s, 'class_session', %s, %s, %s, %s, %s, %s, %s, 'open', 'scheduled', 0, 0,
-                   'Buổi học do phòng Giáo vụ xếp lịch.')""",
-        (
-            class_id,
-            code,
-            title,
-            event_date,
-            bounds["normalizedSlot"],
-            bounds["startAt"],
-            bounds["endAt"],
-            location,
-        ),
-    )
-
-    record_audit_log(
-        conn,
-        user,
-        "CREATE_SCHEDULE",
-        "schedules",
-        new_id,
-        f"Xếp lịch lớp #{class_id}: {title} ({event_date})",
+    new_id, code = create_class_session(
+        conn, user, class_id, title, event_date, bounds, location
     )
 
     return success_response(

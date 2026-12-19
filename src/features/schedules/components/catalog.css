@@ -1,0 +1,112 @@
+.sc-catalog {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  min-width: 0;
+}
+
+.sc-catalog td,
+.sc-dialog {
+  overflow-wrap: anywhere;
+}
+
+.sc-dialog {
+  width: min(30rem, 94vw);
+  max-height: 90dvh;
+  color: var(--text);
+  font-size: 0.9rem;
+}
+
+.sc-dialog::backdrop {
+  background: rgba(11, 25, 51, 0.72);
+}
+
+.sc-dialog fieldset {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.sc-dialog input[readonly] {
+  background: var(--bg);
+  color: var(--muted);
+}
+
+.sc-actions,
+.sc-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.sc-dialog .sc-actions {
+  justify-content: flex-end;
+}
+
+.sc-toolbar {
+  justify-content: space-between;
+  align-items: flex-end;
+}
+
+.sc-toolbar .rbac-field {
+  width: min(100%, 30rem);
+}
+
+.sc-closure + .sc-closure {
+  border-top: 1px solid var(--border);
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
+}
+
+.sc-closure .sc-actions {
+  margin-top: 0.35rem;
+}
+
+@media (max-width: 640px) {
+  .sc-catalog {
+    padding: 0.85rem;
+  }
+
+  .sc-room-table thead {
+    position: absolute;
+    clip-path: inset(100%);
+    width: 1px;
+    overflow: hidden;
+  }
+
+  .sc-room-table,
+  .sc-room-table tbody,
+  .sc-room-table tr,
+  .sc-room-table td {
+    display: block;
+  }
+
+  .sc-room-table tr {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+
+  .sc-room-table tr + tr {
+    margin-top: 0.75rem;
+  }
+
+  .sc-room-table td {
+    border: 0;
+    padding: 0.4rem 0.75rem;
+  }
+
+  .sc-room-table td:first-child {
+    background: var(--bg);
+    display: flex;
+    justify-content: space-between;
+  }
+
+  .sc-room-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--muted);
+    font-size: 0.76rem;
+  }
+}

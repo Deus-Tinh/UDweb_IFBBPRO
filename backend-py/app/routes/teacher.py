@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import math
-import secrets
 import sys
 from datetime import datetime
 from typing import Any
@@ -19,6 +18,7 @@ from app.core.auth import (
     require_roles,
 )
 from app.core.schedule_helpers import (
+    create_class_session,
     enrich_schedule_row,
     evaluate_schedule_checkin_state,
     format_checkin_closed_message,
@@ -265,34 +265,9 @@ def teacher_create_schedule(
                 400,
             )
 
-    code = "SCH-" + secrets.token_hex(3).upper()[:5]
-    new_id, _ = execute_stmt(
-        conn,
-        """INSERT INTO schedules
-           (class_id, schedule_type, schedule_code, title, event_date, time_slot, start_at, end_at,
-            location, registration_status, session_status, checkin_open, is_locked, summary)
-           VALUES (%s, 'class_session', %s, %s, %s, %s, %s, %s, %s, 'open', 'scheduled', %s, 0,
-                   'Buổi học được cập nhật từ khu vực giảng dạy.')""",
-        (
-            class_id,
-            code,
-            title,
-            event_date,
-            bounds["normalizedSlot"],
-            bounds["startAt"],
-            bounds["endAt"],
-            location,
-            checkin_open,
-        ),
-    )
-
-    record_audit_log(
-        conn,
-        user,
-        "ADD_CLASS_SCHEDULE",
-        "schedules",
-        new_id,
-        f"Thêm lịch lớp #{class_id}: {title} ({event_date})",
+    new_id, code = create_class_session(
+        conn, user, class_id, title, event_date, bounds, location,
+        from_teacher=True, checkin_open=checkin_open,
     )
 
     return success_response(
