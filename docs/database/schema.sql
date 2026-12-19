@@ -14,6 +14,10 @@ CREATE TABLE IF NOT EXISTS `users` (
   `email` VARCHAR(160) NOT NULL,
   `password_hash` VARCHAR(255) NOT NULL,
   `full_name` VARCHAR(120) NOT NULL,
+  `phone` VARCHAR(24) NULL,
+  `department` VARCHAR(120) NULL,
+  `address` VARCHAR(255) NULL,
+  `bio` VARCHAR(500) NULL,
   `role` ENUM('admin', 'staff', 'teacher', 'student') NOT NULL DEFAULT 'student',
   `is_active` TINYINT(1) NOT NULL DEFAULT 1,
   `account_status` ENUM('active', 'pending_verification', 'disabled') NOT NULL DEFAULT 'active',
@@ -35,6 +39,8 @@ CREATE TABLE IF NOT EXISTS `students` (
   `phone` VARCHAR(24) NOT NULL,
   `email` VARCHAR(160) NULL,
   `date_of_birth` DATE NULL,
+  `id_card_number` VARCHAR(20) NULL,
+  `address` VARCHAR(255) NULL,
   `status` ENUM('active', 'paused', 'completed', 'inactive') NOT NULL DEFAULT 'active',
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
@@ -53,6 +59,9 @@ CREATE TABLE IF NOT EXISTS `teachers` (
   `phone` VARCHAR(24) NOT NULL,
   `email` VARCHAR(160) NOT NULL,
   `specialization` VARCHAR(120) NOT NULL,
+  `qualification` VARCHAR(160) NULL,
+  `address` VARCHAR(255) NULL,
+  `bio` VARCHAR(500) NULL,
   `is_active` TINYINT(1) NOT NULL DEFAULT 1,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
@@ -140,6 +149,7 @@ CREATE TABLE IF NOT EXISTS `enrollments` (
   `class_id` INT UNSIGNED NOT NULL,
   `enrolled_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `status` ENUM('pending', 'confirmed', 'transferred', 'reserved', 'cancelled') NOT NULL DEFAULT 'confirmed',
+  `quoted_fee` INT UNSIGNED NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_enrollments_student_class` (`student_id`, `class_id`),
   CONSTRAINT `fk_enrollments_student` FOREIGN KEY (`student_id`) REFERENCES `students` (`id`) ON DELETE CASCADE,
@@ -237,6 +247,8 @@ CREATE TABLE IF NOT EXISTS `announcements` (
 -- 13. Yeu cau tu van & lien he (public portal consultation forms)
 CREATE TABLE IF NOT EXISTS `consultation_requests` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `student_id` INT UNSIGNED NULL,
+  `exam_schedule_id` INT UNSIGNED NULL,
   `full_name` VARCHAR(120) NOT NULL,
   `phone` VARCHAR(24) NOT NULL,
   `email` VARCHAR(160) NULL,
@@ -245,7 +257,12 @@ CREATE TABLE IF NOT EXISTS `consultation_requests` (
   `status` ENUM('new', 'contacted', 'scheduled', 'closed') NOT NULL DEFAULT 'new',
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  KEY `idx_consultation_status` (`status`, `created_at`)
+  UNIQUE KEY `uq_consultation_student_exam` (`student_id`, `exam_schedule_id`),
+  KEY `idx_consultation_student` (`student_id`),
+  KEY `idx_consultation_exam` (`exam_schedule_id`),
+  KEY `idx_consultation_status` (`status`, `created_at`),
+  CONSTRAINT `fk_consultation_student` FOREIGN KEY (`student_id`) REFERENCES `students` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_consultation_exam` FOREIGN KEY (`exam_schedule_id`) REFERENCES `schedules` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 14. Nhat ky hoat dong he thong (Audit Logs — theo doi thao tac Admin/Giao vu/GV/HV)

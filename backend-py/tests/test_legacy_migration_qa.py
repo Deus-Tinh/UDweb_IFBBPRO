@@ -597,6 +597,50 @@ def main() -> int:
             and acct_2["refundableBalance"] == 3510000,
             "Runtime accounting treats missing legacy voucher as legacy_unreconciled, preserves Thực thu until verified, and blocks new approvals",
         )
+
+        # AUTH05 migration idempotency check (run twice on DB with legacy consultation_requests rows)
+        auth05_mig = (
+            _REPO_ROOT
+            / "docs"
+            / "database"
+            / "migrations"
+            / "20261219_auth05_profiles_and_registrations.sql"
+        )
+        with target_conn.cursor() as cursor:
+            cursor.execute(
+                """INSERT INTO consultation_requests
+                   (full_name, phone, email, target_program, note, status)
+                   VALUES ('Legacy Consult', '0909000111', 'legacy@test.local', 'IELTS', 'Old row', 'new')"""
+            )
+        execute_sql_file_on_db(target_conn, legacy_db, auth05_mig)
+        execute_sql_file_on_db(target_conn, legacy_db, auth05_mig)
+        with target_conn.cursor() as cursor:
+            cursor.execute(
+                "SELECT COUNT(*) AS cnt FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = %s",
+                (legacy_db,),
+            )
+            auth05_table_cnt = int((cursor.fetchone() or {}).get("cnt") or 0)
+            cursor.execute(
+                """SELECT full_name, student_id, exam_schedule_id
+                   FROM consultation_requests WHERE email = 'legacy@test.local' LIMIT 1"""
+            )
+            old_consult = cursor.fetchone() or {}
+            cursor.execute(
+                """SELECT COUNT(*) AS cnt FROM INFORMATION_SCHEMA.STATISTICS
+                   WHERE TABLE_SCHEMA = %s
+                     AND TABLE_NAME = 'consultation_requests'
+                     AND INDEX_NAME = 'uq_consultation_student_exam'""",
+                (legacy_db,),
+            )
+            uq_exists = int((cursor.fetchone() or {}).get("cnt") or 0)
+        t.assert_true(
+            auth05_table_cnt == 17
+            and old_consult.get("full_name") == "Legacy Consult"
+            and old_consult.get("student_id") is None
+            and old_consult.get("exam_schedule_id") is None
+            and uq_exists > 0,
+            "AUTH05 migration runs twice idempotently, keeps 17 tables, preserves legacy consultations, and adds uq_consultation_student_exam",
+        )
     finally:
         if target_conn is not None:
             target_conn.close()
