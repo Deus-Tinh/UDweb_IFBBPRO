@@ -1,6 +1,6 @@
 # Thiết kế Cơ sở Dữ liệu & ERD — IFBBPRO (`ifbbpro_center`)
 
-Tài liệu mô tả mô hình thực thể liên kết (ERD) của hệ thống Quản lý Trung tâm Ngoại ngữ IFBBPRO trên **MariaDB 10.4+ / MySQL 8.0+ (InnoDB, `utf8mb4_unicode_ci`)**, phân tách rạch ròi giữa **20 bảng đã triển khai** và **14 bảng đề xuất mở rộng (chưa triển khai)**.
+Tài liệu mô tả mô hình thực thể liên kết (ERD) của hệ thống Quản lý Trung tâm Ngoại ngữ IFBBPRO trên **MariaDB 10.4+ / MySQL 8.0+ (InnoDB, `utf8mb4_unicode_ci`)**, phân tách rạch ròi giữa **22 bảng đã triển khai** và **12 bảng đề xuất mở rộng (chưa triển khai)**.
 
 ---
 
@@ -10,13 +10,14 @@ Tài liệu mô tả mô hình thực thể liên kết (ERD) của hệ thống
 | :-------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :-------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Đã triển khai (17 bảng)** | `users`, `students`, `teachers`, `courses`, `classes`, `schedules`, `enrollments`, `tuition_invoices`, `refund_requests`, `tuition_payments`, `attendance`, `grades`, `announcements`, `consultation_requests`, `audit_logs`, `student_link_requests`, `auth_rate_limits` | **ĐÃ TRIỂN KHAI**                       | `docs/database/schema.sql`, `20261217_auth03_register_security.sql`, `20261218_sprint0_schedules_attendance_profiles.sql`, `20261218_sprint0_tuition_partial_refund.sql` |
 | **LH01 (3 bảng)**           | `campuses`, `rooms`, `room_closures`                                                                                                                                                                                                                                      | **ĐÃ TRIỂN KHAI**                       | `20261219_lh01_rooms.sql`                                                                                                                                                |
-| **Đề xuất P0 (7 bảng)**     | `academic_terms`, `intakes`, `time_slots`, `holidays`, `teacher_availability`, `teacher_qualifications`, `session_assignments`                                                                                                                                            | **CHƯA TRIỂN KHAI** (Thiết kế Sprint 0) | Tài liệu này (triển khai ở Sprint 1–3)                                                                                                                                   |
+| **LH02 (2 bảng)**           | `time_slots`, `holidays`                                                                                                                                                                                                                                                  | **ĐÃ TRIỂN KHAI**                       | `20261219_lh02_calendar.sql`                                                                                                                                             |
+| **Đề xuất P0 (5 bảng)**     | `academic_terms`, `intakes`, `teacher_availability`, `teacher_qualifications`, `session_assignments`                                                                                                                                                                      | **CHƯA TRIỂN KHAI** (Thiết kế Sprint 0) | Tài liệu này (triển khai ở Sprint 1–3)                                                                                                                                   |
 | **Đề xuất P1 (5 bảng)**     | `teacher_leave_requests`, `substitution_requests`, `teacher_timesheets`, `session_logs`, `notifications`                                                                                                                                                                  | **CHƯA TRIỂN KHAI**                     | Tài liệu này (Sprint 3–6)                                                                                                                                                |
 | **Đề xuất P2 (2 bảng)**     | `schedule_versions`, `schedule_generation_jobs`                                                                                                                                                                                                                           | **CHƯA TRIỂN KHAI**                     | Tài liệu này (Sprint 3 & Sprint 7)                                                                                                                                       |
 
 ---
 
-## 2. Mô hình 20 bảng hiện tại (ĐÃ TRIỂN KHAI)
+## 2. Mô hình 22 bảng hiện tại (ĐÃ TRIỂN KHAI)
 
 ```mermaid
 erDiagram
@@ -98,7 +99,26 @@ erDiagram
     rooms |o--o{ classes : "room_id"
     rooms |o--o{ schedules : "room_id"
 
+    campuses ||--o{ time_slots : "campus_id"
+    campuses |o--o{ holidays : "campus_id (NULL=toàn hệ thống)"
+    time_slots |o--o{ schedules : "time_slot_id"
+
+    time_slots {
+        int id PK
+        int campus_id FK
+        varchar slot_code UK
+        tinyint is_active
+        time start_time
+        time end_time
+    }
+    holidays {
+        int id PK
+        int campus_id FK
+        date holiday_date
+        varchar title
+    }
     campuses {
+        tinyint study_days
         int id PK
         varchar campus_code UK
         varchar name
@@ -142,6 +162,7 @@ erDiagram
         varchar title
         date event_date
         varchar time_slot
+        int time_slot_id FK
         datetime start_at
         datetime end_at
         varchar location
@@ -270,9 +291,7 @@ erDiagram
 erDiagram
     academic_terms ||--o{ intakes : "term_id"
     intakes ||--o{ classes : "intake_id"
-    campuses ||--o{ holidays : "campus_id (NULL=toàn hệ thống)"
     classes ||--o{ schedules : "class_id"
-    time_slots ||--o{ schedules : "time_slot_id"
     schedule_versions ||--o{ schedules : "version_id"
     schedule_generation_jobs ||--o{ schedule_versions : "job_id"
 
@@ -306,18 +325,6 @@ erDiagram
         int term_id FK
         varchar intake_code UK
         date open_date
-    }
-    time_slots {
-        int id PK
-        varchar slot_code UK
-        time start_time
-        time end_time
-    }
-    holidays {
-        int id PK
-        int campus_id FK
-        date holiday_date
-        varchar title
     }
     teacher_availability {
         int id PK

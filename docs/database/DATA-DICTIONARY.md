@@ -1,10 +1,10 @@
 # Từ điển Dữ liệu (Data Dictionary) — IFBBPRO (`ifbbpro_center`)
 
-Tài liệu liệt kê chi tiết khóa chính, khóa ngoại, chỉ mục, trạng thái, quy tắc toàn vẹn và các lỗi đã ghi nhận cho **20 bảng đã triển khai**, cùng đặc tả tóm tắt cho **nhóm bảng mở rộng dự kiến (CHƯA triển khai)**.
+Tài liệu liệt kê chi tiết khóa chính, khóa ngoại, chỉ mục, trạng thái, quy tắc toàn vẹn và các lỗi đã ghi nhận cho **22 bảng đã triển khai**, cùng đặc tả tóm tắt cho **nhóm bảng mở rộng dự kiến (CHƯA triển khai)**.
 
 ---
 
-## 1. 20 Bảng ĐÃ TRIỂN KHAI
+## 1. 22 Bảng ĐÃ TRIỂN KHAI
 
 | Bảng                        | Mục đích                                                    | PK & FK (`ON DELETE`)                                                                                                                                      | Quan hệ & `UNIQUE`                                                                               | Index chính                                                                                                                   | Enum trạng thái & Quy tắc Nullable                                                                                                                                                                      | Transaction, Locking & Lỗi đã ghi nhận                                                                                                                                                                           |
 | :-------------------------- | :---------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -35,21 +35,26 @@ Tài liệu liệt kê chi tiết khóa chính, khóa ngoại, chỉ mục, tr�
 - `room_closures` có PK `id`, FK `room_id → rooms.id` (RESTRICT), `reason` và chỉ mục `(room_id, start_at, end_at)`. Khoảng ngừng sử dụng tính từ đầu đến trước cuối theo giờ Việt Nam.
 - `classes.room_id` và `schedules.room_id` tham chiếu `rooms.id` (RESTRICT), cho phép NULL để bảo toàn dữ liệu cũ. Chỉ mục `idx_classes_room` và `idx_schedules_room_start`.
 
+### Ca học và ngày nghỉ (LH02)
+
+- `campuses.study_days` lưu các thứ được phép học trong tuần bằng 7 bit, bit 0 là thứ Hai, bit 6 là Chủ nhật. Nhận giá trị 1–127, mặc định 127.
+- `time_slots` có PK `id`, FK `campus_id → campuses.id` (RESTRICT), mã `slot_code` duy nhất, `start_time < end_time` trong cùng ngày và `is_active`. Chỉ mục `idx_time_slots_campus_time` phục vụ tra cứu theo cơ sở và khung giờ.
+- `schedules.time_slot_id` tham chiếu `time_slots.id` (RESTRICT), có thể NULL. `time_slot`, `start_at`, `end_at` giữ giờ thực tế đã xếp ngay cả khi danh mục ca thay đổi.
+- `holidays` có PK `id`, FK `campus_id → campuses.id` (CASCADE), `holiday_date`, `title`. NULL là nghỉ toàn trung tâm. Cột ảo `campus_scope = COALESCE(campus_id, 0)` bảo đảm khóa duy nhất `(holiday_date, campus_scope)` áp dụng cho cả nghỉ chung.
+
 ## 2. Bảng đề xuất mở rộng (CHƯA TRIỂN KHAI)
 
-| Ưu tiên | Bảng đề xuất               | Mục đích                                    | Khóa & Ràng buộc chính dự kiến                                                                  | Kế hoạch   |
-| :------ | :------------------------- | :------------------------------------------ | :---------------------------------------------------------------------------------------------- | :--------- |
-| **P0**  | `academic_terms`           | Năm học / học kỳ                            | `PK: id`, `UNIQUE(term_code)`, `start_date < end_date`                                          | Sprint 0/2 |
-| **P0**  | `intakes`                  | Đợt khai giảng thuộc học kỳ                 | `PK: id`, `FK: term_id -> academic_terms.id (RESTRICT)`, `UNIQUE(intake_code)`                  | Sprint 2   |
-| **P0**  | `time_slots`               | Ca học chuẩn (`start_time < end_time`)      | `PK: id`, `UNIQUE(slot_code)`                                                                   | Sprint 0/2 |
-| **P0**  | `holidays`                 | Ngày nghỉ toàn hệ thống / theo cơ sở        | `PK: id`, `FK: campus_id -> campuses.id (CASCADE, NULL=all)`, `UNIQUE(campus_id, holiday_date)` | Sprint 2   |
-| **P0**  | `teacher_availability`     | Khung giờ rảnh/bận ưu tiên của GV           | `PK: id`, `FK: teacher_id`, `time_slot_id`                                                      | Sprint 1–2 |
-| **P0**  | `teacher_qualifications`   | Chuyên môn & khóa học GV được phép dạy      | `PK: id`, `UNIQUE(teacher_id, course_id)`                                                       | Sprint 1   |
-| **P0**  | `session_assignments`      | GV được phân công / thực dạy theo từng buổi | `PK: id`, `FK: schedule_id`, `teacher_id`, `assignment_role` (`primary\|substitute`)            | Sprint 0/3 |
-| **P1**  | `teacher_leave_requests`   | Đơn xin nghỉ dạy của GV                     | `PK: id`, `FK: teacher_id`, `approved_by_user_id`                                               | Sprint 5   |
-| **P1**  | `substitution_requests`    | Đề xuất & xác nhận GV dạy thay              | `PK: id`, `FK: leave_request_id`, `schedule_id`, `substitute_teacher_id`                        | Sprint 5   |
-| **P1**  | `teacher_timesheets`       | Chấm công giờ thực dạy theo buổi            | `PK: id`, `UNIQUE(schedule_id, teacher_id)`                                                     | Sprint 5   |
-| **P1**  | `session_logs`             | Sổ đầu bài & nội dung giảng dạy buổi học    | `PK: id`, `UNIQUE(schedule_id)`                                                                 | Sprint 6   |
-| **P1**  | `notifications`            | Thông báo thay đổi lịch & học vụ            | `PK: id`, `FK: user_id -> users.id (CASCADE)`                                                   | Sprint 3+  |
-| **P2**  | `schedule_versions`        | Phiên bản & lịch sử công bố / khóa TKB      | `PK: id`, `FK: term_id`, `UNIQUE(term_id, version_no)`                                          | Sprint 3   |
-| **P2**  | `schedule_generation_jobs` | Theo dõi tác vụ xếp lịch tự động / OR-Tools | `PK: id`, `FK: term_id`, `created_by_user_id`                                                   | Sprint 7   |
+| Ưu tiên | Bảng đề xuất               | Mục đích                                    | Khóa & Ràng buộc chính dự kiến                                                       | Kế hoạch   |
+| :------ | :------------------------- | :------------------------------------------ | :----------------------------------------------------------------------------------- | :--------- |
+| **P0**  | `academic_terms`           | Năm học / học kỳ                            | `PK: id`, `UNIQUE(term_code)`, `start_date < end_date`                               | Sprint 0/2 |
+| **P0**  | `intakes`                  | Đợt khai giảng thuộc học kỳ                 | `PK: id`, `FK: term_id -> academic_terms.id (RESTRICT)`, `UNIQUE(intake_code)`       | Sprint 2   |
+| **P0**  | `teacher_availability`     | Khung giờ rảnh/bận ưu tiên của GV           | `PK: id`, `FK: teacher_id`, `time_slot_id`                                           | Sprint 1–2 |
+| **P0**  | `teacher_qualifications`   | Chuyên môn & khóa học GV được phép dạy      | `PK: id`, `UNIQUE(teacher_id, course_id)`                                            | Sprint 1   |
+| **P0**  | `session_assignments`      | GV được phân công / thực dạy theo từng buổi | `PK: id`, `FK: schedule_id`, `teacher_id`, `assignment_role` (`primary\|substitute`) | Sprint 0/3 |
+| **P1**  | `teacher_leave_requests`   | Đơn xin nghỉ dạy của GV                     | `PK: id`, `FK: teacher_id`, `approved_by_user_id`                                    | Sprint 5   |
+| **P1**  | `substitution_requests`    | Đề xuất & xác nhận GV dạy thay              | `PK: id`, `FK: leave_request_id`, `schedule_id`, `substitute_teacher_id`             | Sprint 5   |
+| **P1**  | `teacher_timesheets`       | Chấm công giờ thực dạy theo buổi            | `PK: id`, `UNIQUE(schedule_id, teacher_id)`                                          | Sprint 5   |
+| **P1**  | `session_logs`             | Sổ đầu bài & nội dung giảng dạy buổi học    | `PK: id`, `UNIQUE(schedule_id)`                                                      | Sprint 6   |
+| **P1**  | `notifications`            | Thông báo thay đổi lịch & học vụ            | `PK: id`, `FK: user_id -> users.id (CASCADE)`                                        | Sprint 3+  |
+| **P2**  | `schedule_versions`        | Phiên bản & lịch sử công bố / khóa TKB      | `PK: id`, `FK: term_id`, `UNIQUE(term_id, version_no)`                               | Sprint 3   |
+| **P2**  | `schedule_generation_jobs` | Theo dõi tác vụ xếp lịch tự động / OR-Tools | `PK: id`, `FK: term_id`, `created_by_user_id`                                        | Sprint 7   |

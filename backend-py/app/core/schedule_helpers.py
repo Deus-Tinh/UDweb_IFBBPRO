@@ -10,6 +10,7 @@ from pymysql.connections import Connection
 
 from app.config import load_app_config
 from app.core.audit import record_audit_log_strict
+from app.core.calendar import resolve_session_slot
 from app.core.facilities import lock_available_room
 from app.db import execute_stmt, query_one, serialize_row, transaction
 from app.responses import ApiError
@@ -109,9 +110,11 @@ def create_class_session(
         if not cls:
             raise ApiError("CLASS_NOT_FOUND", "Không tìm thấy lớp học.", 404)
         room_id = cls["room_id"]
+        campus = None
         if room_id is not None:
             campus, room = lock_available_room(conn, room_id, cls["max_students"], bounds)
-            location = f"{room} - {campus}"
+            location = f"{room} - {campus['name']}"
+        slot_id = resolve_session_slot(conn, campus, event_date, bounds)
 
         summary = (
             "Buổi học được cập nhật từ khu vực giảng dạy."
@@ -120,12 +123,12 @@ def create_class_session(
         session_id, _ = execute_stmt(
             conn,
             """INSERT INTO schedules
-               (class_id, room_id, schedule_type, schedule_code, title, event_date, time_slot,
+               (class_id, room_id, schedule_type, schedule_code, title, event_date, time_slot, time_slot_id,
                 start_at, end_at, location, registration_status, session_status, checkin_open,
                 is_locked, summary)
-               VALUES (%s, %s, 'class_session', %s, %s, %s, %s, %s, %s, %s,
+               VALUES (%s, %s, 'class_session', %s, %s, %s, %s, %s, %s, %s, %s,
                        'open', 'scheduled', %s, 0, %s)""",
-            (class_id, room_id, code, title, event_date, bounds["normalizedSlot"],
+            (class_id, room_id, code, title, event_date, bounds["normalizedSlot"], slot_id,
              bounds["startAt"], bounds["endAt"], location, checkin_open, summary),
         )
         record_audit_log_strict(

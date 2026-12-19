@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 from pymysql.connections import Connection
 
-from app.core import facilities
+from app.core import calendar, facilities
 from app.core.audit import record_audit_log_strict
 from app.core.auth import (
     cleanup_inactive_pending_registrations,
@@ -123,6 +123,69 @@ def admin_delete_closure(
 ) -> JSONResponse:
     facilities.delete_closure(conn, user, closure_id)
     return success_response({"id": closure_id})
+
+
+@router.patch("/campuses/{campus_id}/study-days")
+def admin_update_study_days(
+    campus_id: int,
+    body: dict[str, Any] = Depends(get_json_body),
+    user: dict[str, Any] = Depends(_require_admin),
+    conn: Connection = Depends(get_db),
+) -> JSONResponse:
+    calendar.update_study_days(conn, user, campus_id, body.get("studyDays"))
+    return success_response({"id": campus_id})
+
+
+@router.post("/time-slots")
+def admin_create_time_slot(
+    body: dict[str, Any] = Depends(get_json_body),
+    user: dict[str, Any] = Depends(_require_admin),
+    conn: Connection = Depends(get_db),
+) -> JSONResponse:
+    new_id = calendar.save_time_slot(conn, user, body)
+    return success_response({"id": new_id}, status_code=201)
+
+
+@router.patch("/time-slots/{slot_id}")
+def admin_update_time_slot(
+    slot_id: int,
+    body: dict[str, Any] = Depends(get_json_body),
+    user: dict[str, Any] = Depends(_require_admin),
+    conn: Connection = Depends(get_db),
+) -> JSONResponse:
+    calendar.save_time_slot(conn, user, body, slot_id)
+    return success_response({"id": slot_id})
+
+
+@router.post("/holidays")
+def admin_create_holiday(
+    body: dict[str, Any] = Depends(get_json_body),
+    user: dict[str, Any] = Depends(_require_admin),
+    conn: Connection = Depends(get_db),
+) -> JSONResponse:
+    new_id = calendar.save_holiday(conn, user, body)
+    return success_response({"id": new_id}, status_code=201)
+
+
+@router.patch("/holidays/{holiday_id}")
+def admin_update_holiday(
+    holiday_id: int,
+    body: dict[str, Any] = Depends(get_json_body),
+    user: dict[str, Any] = Depends(_require_admin),
+    conn: Connection = Depends(get_db),
+) -> JSONResponse:
+    calendar.save_holiday(conn, user, body, holiday_id)
+    return success_response({"id": holiday_id})
+
+
+@router.delete("/holidays/{holiday_id}")
+def admin_delete_holiday(
+    holiday_id: int,
+    user: dict[str, Any] = Depends(_require_admin),
+    conn: Connection = Depends(get_db),
+) -> JSONResponse:
+    calendar.delete_holiday(conn, user, holiday_id)
+    return success_response({"id": holiday_id})
 
 
 @router.get("/overview")

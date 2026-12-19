@@ -120,6 +120,25 @@ Lỗi gồm `400 VALIDATION_ERROR`, `403` sai vai trò, `404` khi thiếu cơ s�
 
 ---
 
+### 2.7 Ca học và lịch nghỉ (LH02)
+
+`GET /staff/calendar` cho Admin, Giáo vụ. Trả `{ campuses, timeSlots, holidays }`. Mỗi cơ sở gồm các trường ở mục 2.6 và `studyDays`. Mỗi ca và ngày nghỉ có `id` cùng các trường bên dưới. Ngày nghỉ còn có `affectedSessions[]` gồm `{ id, classCode, title, timeSlot, location, isLocked }`. Sau khi thêm hoặc sửa ngày nghỉ, tải lại danh sách để xem các buổi cần xử lý.
+
+| Endpoint (chỉ Admin)                                    | Dữ liệu                                              | Quy tắc                                                                                                           |
+| ------------------------------------------------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `PATCH /admin/campuses/:id/study-days`                  | `{ studyDays: number[] }`                            | 1–7 ngày khác nhau, thứ Hai = 1 đến Chủ nhật = 7. Mặc định cả tuần.                                               |
+| `POST /admin/time-slots`, `PATCH /admin/time-slots/:id` | `{ campusId, slotCode, startTime, endTime, active }` | Cố định mã ca và cơ sở. Mã duy nhất toàn trung tâm theo quy tắc ở mục 2.6. Giờ `HH:mm`, bắt đầu trước kết thúc.   |
+| `POST /admin/holidays`, `PATCH /admin/holidays/:id`     | `{ campusId, holidayDate, title }`                   | `campusId` bắt buộc, null áp dụng toàn trung tâm. Ngày `YYYY-MM-DD` duy nhất trong từng phạm vi. Tên 1–180 ký tự. |
+| `DELETE /admin/holidays/:id`                            | Không có body                                        | Chỉ bỏ ngày nghỉ, giữ lịch các buổi.                                                                              |
+
+Thao tác ghi trả `{ id }` với HTTP 201 khi tạo, 200 khi cập nhật hoặc xóa. Lỗi `400 VALIDATION_ERROR`, `403` sai vai trò, `404 CAMPUS_NOT_FOUND`, `TIME_SLOT_NOT_FOUND` hoặc `HOLIDAY_NOT_FOUND`. Trùng mã/phạm vi trả `409 DUPLICATE_OR_CONSTRAINT`, hai ca hoạt động cùng cơ sở có giờ đầu và cuối giống nhau trả `409 TIME_SLOT_CONFLICT`.
+
+`GET /staff/overview` bổ sung `classes[].campusId` (nullable). Khi Giáo vụ hoặc Giáo viên tạo buổi, máy chủ kiểm tra ngày nghỉ toàn trung tâm và, với lớp gắn phòng, cả ngày nghỉ và ngày học theo cơ sở. Vi phạm trả `409 HOLIDAY` hoặc `409 NON_STUDY_DAY`. Giờ trùng ca hoạt động của cơ sở được gắn `time_slot_id`. Giờ tùy chọn vẫn hợp lệ, không thay đổi định dạng `timeSlot`.
+
+Danh sách ảnh hưởng chỉ lấy `class_session` có trạng thái `scheduled` hoặc `ongoing`, kể cả buổi khóa. Ngày nghỉ riêng căn cứ vào phòng của từng buổi, ngày nghỉ chung bao gồm cả buổi chưa liên kết phòng. Không tự động dời hay hủy buổi.
+
+---
+
 ## 3. Nhóm Endpoint DỰ KIẾN / CHƯA TRIỂN KHAI
 
 > Các endpoint dưới đây là **đặc tả dự kiến** theo SRS & Lộ trình (KHÔNG coi là API đang hoạt động):
@@ -130,7 +149,7 @@ Lỗi gồm `400 VALIDATION_ERROR`, `403` sai vai trò, `404` khi thiếu cơ s�
   - `GET /announcements?featured=1`
   - `POST /consultations` (`consultation_requests`)
 - **AUTH04 (Sprint 1):** Quản lý hàng đợi `student_link_requests` (`GET /staff/student-link-requests`, `POST /staff/student-link-requests/:id/approve`, `POST /staff/student-link-requests/:id/reject`, quy trình đặt mật khẩu mới sau xác minh).
-- **Xếp lịch nâng cao & Điều phối (Sprint 2–7, `LH02`–`LH14`):** CRUD `academic_terms`, `intakes`, `time_slots`, `holidays`, `teacher_availability`, `teacher_qualifications`, `session_assignments`, `teacher_leave_requests`, `substitution_requests`, `teacher_timesheets`, `session_logs`, `schedule_versions`, `schedule_generation_jobs`.
+- **Xếp lịch nâng cao & Điều phối (Sprint 2–7, `LH03`–`LH14`):** CRUD `academic_terms`, `intakes`, `teacher_availability`, `teacher_qualifications`, `session_assignments`, `teacher_leave_requests`, `substitution_requests`, `teacher_timesheets`, `session_logs`, `schedule_versions`, `schedule_generation_jobs`.
 
 ---
 

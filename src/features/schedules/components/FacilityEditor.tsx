@@ -1,7 +1,8 @@
-import { deleteRoomClosure, saveFacility } from '../services/facilities';
+import { saveCatalogItem } from '../services/catalog';
+import { deleteRoomClosure } from '../services/facilities';
 import type { Campus, Room, RoomClosure } from '../types/facilities';
 import { formatLocalMinute } from '../utils/rooms';
-import { CatalogDialog } from './CatalogDialog';
+import { CatalogDialog, CodeField } from './CatalogDialog';
 
 export type FacilityEdit =
   | { kind: 'campus'; campus?: Campus }
@@ -13,24 +14,6 @@ interface Props {
   edit: FacilityEdit;
   onCancel: () => void;
   onSaved: (message: string, campusId?: number) => void;
-}
-
-function CodeField({ label, code }: { label: string; code?: string }) {
-  return (
-    <div className="rbac-field">
-      <label htmlFor="facility-code">{label}</label>
-      <input
-        id="facility-code"
-        name="code"
-        required
-        readOnly={!!code}
-        defaultValue={code}
-        maxLength={32}
-        pattern="[A-Za-z0-9][A-Za-z0-9._\-]*"
-        title="Bắt đầu bằng chữ hoặc số. Chỉ dùng chữ không dấu, số, dấu chấm, gạch dưới và gạch ngang."
-      />
-    </div>
-  );
 }
 
 export function FacilityEditor({ edit, onCancel, onSaved }: Props) {
@@ -64,7 +47,7 @@ export function FacilityEditor({ edit, onCancel, onSaved }: Props) {
           const startAt = String(form.get('startAt'));
           const endAt = String(form.get('endAt'));
           if (endAt <= startAt) throw new Error('Thời điểm kết thúc phải sau thời điểm bắt đầu.');
-          await saveFacility(
+          await saveCatalogItem(
             {
               resource: 'room-closures',
               body: {
@@ -125,7 +108,7 @@ export function FacilityEditor({ edit, onCancel, onSaved }: Props) {
         const code = String(form.get('code')).trim().toUpperCase();
         const active = form.has('active');
         if (edit.kind === 'campus') {
-          const id = await saveFacility(
+          const id = await saveCatalogItem(
             {
               resource: 'campuses',
               body: {
@@ -138,7 +121,7 @@ export function FacilityEditor({ edit, onCancel, onSaved }: Props) {
           );
           onSaved(`Đã lưu cơ sở ${code}.`, id);
         } else {
-          await saveFacility(
+          await saveCatalogItem(
             {
               resource: 'rooms',
               body: {

@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import {
   Buildings,
   CalendarCheck,
+  CalendarDots,
   ChalkboardTeacher,
   CreditCard,
   Eye,
@@ -42,14 +43,26 @@ import type {
   UserProfileData,
 } from '@/features/auth';
 import { PendingEnrollmentsCard, StaffOverviewView } from '@/features/enrollments';
-import { ClassRoomFields, FacilitiesPanel } from '@/features/schedules';
+import {
+  CalendarPanel,
+  ClassRoomFields,
+  FacilitiesPanel,
+  ScheduleSlotField,
+} from '@/features/schedules';
 import { RolePortalShell } from '@/layouts';
 import type { RolePortalNavItem, RolePortalSwitchLink } from '@/layouts';
 import { ROUTES } from '@/shared/constants';
 import { HttpClientError } from '@/shared/services';
 
 type StaffSection =
-  'overview' | 'profile' | 'students' | 'classes' | 'facilities' | 'schedules' | 'tuition';
+  | 'overview'
+  | 'profile'
+  | 'students'
+  | 'classes'
+  | 'facilities'
+  | 'calendar'
+  | 'schedules'
+  | 'tuition';
 
 const VALID_SECTIONS: StaffSection[] = [
   'overview',
@@ -57,6 +70,7 @@ const VALID_SECTIONS: StaffSection[] = [
   'students',
   'classes',
   'facilities',
+  'calendar',
   'schedules',
   'tuition',
 ];
@@ -67,6 +81,7 @@ const SECTION_TITLES: Record<StaffSection, string> = {
   students: 'Hồ sơ học viên',
   classes: 'Mở lớp & Ghi danh',
   facilities: 'Cơ sở & phòng học',
+  calendar: 'Ca học & ngày nghỉ',
   schedules: 'Xếp lịch học',
   tuition: 'Thu học phí & Hoàn tiền',
 };
@@ -360,6 +375,11 @@ export function StaffWorkspacePage() {
       },
       { id: 'facilities', label: 'Cơ sở & phòng học', icon: <Buildings size={17} weight="bold" /> },
       {
+        id: 'calendar',
+        label: 'Ca học & ngày nghỉ',
+        icon: <CalendarDots size={17} weight="bold" />,
+      },
+      {
         id: 'schedules',
         label: 'Xếp lịch học',
         icon: <CalendarCheck size={17} weight="bold" />,
@@ -451,6 +471,7 @@ export function StaffWorkspacePage() {
           )}
 
           {activeSection === 'facilities' && <FacilitiesPanel />}
+          {activeSection === 'calendar' && <CalendarPanel />}
 
           {activeSection === 'classes' && (
             <div className="rp-stack">
@@ -653,7 +674,11 @@ export function StaffWorkspacePage() {
                       id="sch-class"
                       value={scheduleForm.classId}
                       onChange={(e) =>
-                        setScheduleForm((prev) => ({ ...prev, classId: Number(e.target.value) }))
+                        setScheduleForm((prev) => ({
+                          ...prev,
+                          classId: Number(e.target.value),
+                          timeSlot: '',
+                        }))
                       }
                     >
                       {data.classes.map((cls) => (
@@ -688,16 +713,14 @@ export function StaffWorkspacePage() {
                         }
                       />
                     </div>
-                    <div className="rp-field">
-                      <label htmlFor="sch-slot">Ca học</label>
-                      <input
-                        id="sch-slot"
-                        value={scheduleForm.timeSlot}
-                        onChange={(e) =>
-                          setScheduleForm((prev) => ({ ...prev, timeSlot: e.target.value }))
-                        }
-                      />
-                    </div>
+                    <ScheduleSlotField
+                      campusId={
+                        data.classes.find((cls) => cls.id === scheduleForm.classId)?.campusId
+                      }
+                      date={scheduleForm.eventDate}
+                      value={scheduleForm.timeSlot}
+                      onChange={(timeSlot) => setScheduleForm((prev) => ({ ...prev, timeSlot }))}
+                    />
                   </div>
                   <button type="submit" className="rp-btn rp-btn--primary">
                     Xếp lịch học
