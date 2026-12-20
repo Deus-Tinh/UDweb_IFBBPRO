@@ -1,6 +1,6 @@
 # Thiết kế Cơ sở Dữ liệu & ERD — IFBBPRO (`ifbbpro_center`)
 
-Tài liệu mô tả mô hình thực thể liên kết (ERD) của hệ thống Quản lý Trung tâm Ngoại ngữ IFBBPRO trên **MariaDB 10.4+ / MySQL 8.0+ (InnoDB, `utf8mb4_unicode_ci`)**, gồm **24 bảng đã triển khai** và **10 bảng đề xuất mở rộng (chưa triển khai)**.
+Tài liệu mô tả mô hình thực thể liên kết (ERD) của hệ thống Quản lý Trung tâm Ngoại ngữ IFBBPRO trên **MariaDB 10.4+ / MySQL 8.0+ (InnoDB, `utf8mb4_unicode_ci`)**, gồm **25 bảng đã triển khai** và **9 bảng đề xuất mở rộng (chưa triển khai)**.
 
 ---
 
@@ -12,13 +12,14 @@ Tài liệu mô tả mô hình thực thể liên kết (ERD) của hệ thống
 | **LH01 (3 bảng)**           | `campuses`, `rooms`, `room_closures`                                                                                                                                                                                                                                      | **ĐÃ TRIỂN KHAI**                       | `20261219_lh01_rooms.sql`                                                                                                                                                |
 | **LH02 (2 bảng)**           | `time_slots`, `holidays`                                                                                                                                                                                                                                                  | **ĐÃ TRIỂN KHAI**                       | `20261219_lh02_calendar.sql`                                                                                                                                             |
 | **LH04 (2 bảng)**           | `teacher_availability`, `teacher_qualifications`                                                                                                                                                                                                                          | **ĐÃ TRIỂN KHAI**                       | `20261220_lh04_conflicts.sql`                                                                                                                                            |
-| **Đề xuất P0 (3 bảng)**     | `academic_terms`, `intakes`, `session_assignments`                                                                                                                                                                                                                        | **CHƯA TRIỂN KHAI** (Thiết kế Sprint 0) | Tài liệu này (triển khai ở Sprint 1–3)                                                                                                                                   |
+| **LH05 (1 bảng)**           | `session_assignments`                                                                                                                                                                                                                                                     | **ĐÃ TRIỂN KHAI**                       | `20261220_lh05_session_adjustments.sql`                                                                                                                                  |
+| **Đề xuất P0 (2 bảng)**     | `academic_terms`, `intakes`                                                                                                                                                                                                                                               | **CHƯA TRIỂN KHAI** (Thiết kế Sprint 0) | Tài liệu này (triển khai ở Sprint 1–3)                                                                                                                                   |
 | **Đề xuất P1 (5 bảng)**     | `teacher_leave_requests`, `substitution_requests`, `teacher_timesheets`, `session_logs`, `notifications`                                                                                                                                                                  | **CHƯA TRIỂN KHAI**                     | Tài liệu này (Sprint 3–6)                                                                                                                                                |
 | **Đề xuất P2 (2 bảng)**     | `schedule_versions`, `schedule_generation_jobs`                                                                                                                                                                                                                           | **CHƯA TRIỂN KHAI**                     | Tài liệu này (Sprint 3 & Sprint 7)                                                                                                                                       |
 
 ---
 
-## 2. Mô hình 24 bảng hiện tại (ĐÃ TRIỂN KHAI)
+## 2. Mô hình 25 bảng hiện tại (ĐÃ TRIỂN KHAI)
 
 ```mermaid
 erDiagram
@@ -45,6 +46,9 @@ erDiagram
     classes ||--o{ attendance : "class_id"
 
     schedules ||--o{ attendance : "schedule_id"
+    schedules ||--o{ session_assignments : "schedule_id"
+    teachers ||--o{ session_assignments : "teacher_id"
+    users ||--o{ session_assignments : "assigned_by_user_id (SET NULL)"
 
     enrollments ||--o| grades : "1-0..1 (uq_grades_enrollment)"
     enrollments ||--o{ tuition_invoices : "enrollment_id"
@@ -175,6 +179,17 @@ erDiagram
         enum status
     }
 
+    session_assignments {
+        int id PK
+        int schedule_id FK
+        int teacher_id FK
+        enum assignment_role
+        enum status
+        int assigned_by_user_id FK
+        varchar reason
+        int active_schedule_id UK
+    }
+
     schedules {
         int id PK
         int class_id FK
@@ -191,7 +206,7 @@ erDiagram
         enum session_status
         tinyint checkin_open
         tinyint is_locked
-        int makeup_for_schedule_id FK
+        int makeup_for_schedule_id UK,FK
     }
 
     enrollments {
@@ -317,9 +332,6 @@ erDiagram
     schedule_versions ||--o{ schedules : "version_id"
     schedule_generation_jobs ||--o{ schedule_versions : "job_id"
 
-    schedules ||--o{ session_assignments : "schedule_id"
-    teachers ||--o{ session_assignments : "teacher_id"
-
     teachers ||--o{ teacher_leave_requests : "teacher_id"
     schedules ||--o{ substitution_requests : "schedule_id"
     teacher_leave_requests ||--o{ substitution_requests : "leave_request_id"
@@ -343,13 +355,6 @@ erDiagram
         int term_id FK
         varchar intake_code UK
         date open_date
-    }
-    session_assignments {
-        int id PK
-        int schedule_id FK
-        int teacher_id FK
-        enum assignment_role
-        enum status
     }
     teacher_leave_requests {
         int id PK

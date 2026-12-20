@@ -444,16 +444,85 @@ def assert_can_write_teacher_class(
 def assert_can_view_teacher_class(
     conn: Connection, user: dict[str, Any], class_id: int
 ) -> None:
-    require_roles(user, ("admin", "staff", "teacher"))
-    if user["role"] in {"admin", "staff"}:
-        exists = query_one(
-            conn, "SELECT id FROM classes WHERE id = %s LIMIT 1", (class_id,)
-        )
-        if exists is None:
-            raise ApiError("NOT_FOUND", "Không tìm thấy lớp học.", 404)
-        return
+    resolve_teacher_class_access(conn, user, class_id)
 
-    assert_can_write_teacher_class(conn, user, class_id)
+
+def resolve_teacher_class_access(
+    conn: Connection, user: dict[str, Any], class_id: int
+) -> str:
+    """Return 'admin' | 'staff' | 'primary' | 'substitute', or raise 404/403."""
+    require_roles(user, ("admin", "staff", "teacher"))
+    cls = query_one(
+        conn,
+        "SELECT id, teacher_id FROM classes WHERE id = %s LIMIT 1",
+        (class_id,),
+    )
+    if cls is None:
+        raise ApiError("NOT_FOUND", "Không tìm thấy lớp học.", 404)
+    if user["role"] == "admin":
+        return "admin"
+    if user["role"] == "staff":
+        return "staff"
+    if user["teacherId"] is None:
+        raise ApiError("FORBIDDEN", "Tài khoản chưa liên kết hồ sơ giảng viên.", 403)
+    if cls["teacher_id"] == user["teacherId"]:
+        return "primary"
+    has_sub = query_one(
+        conn,
+        """SELECT sa.id
+           FROM session_assignments sa
+           JOIN schedules s ON s.id = sa.schedule_id
+           WHERE s.class_id = %s AND s.schedule_type = 'class_session'
+             AND sa.teacher_id = %s AND sa.status = 'active'
+           LIMIT 1""",
+        (class_id, user["teacherId"]),
+    )
+    if has_sub is not None:
+        return "substitute"
+    raise ApiError(
+        "CLASS_ACCESS_DENIED",
+        "Giáo viên chỉ được phép truy cập và thao tác trên lớp mình phụ trách.",
+        403,
+    )
+
+
+def assert_can_write_teacher_session(
+    conn: Connection,
+    user: dict[str, Any],
+    schedule_id: int,
+    expected_class_id: int | None = None,
+) -> dict[str, Any]:
+    """Ensure caller is admin or the effective teacher assigned to this specific session."""
+    require_roles(user, ("admin", "teacher"))
+    row = query_one(
+        conn,
+        """SELECT s.id, s.class_id, c.teacher_id AS primary_teacher_id,
+                  COALESCE(sa.teacher_id, c.teacher_id) AS effective_teacher_id,
+                  sa.assignment_role
+           FROM schedules s
+           JOIN classes c ON c.id = s.class_id
+           LEFT JOIN session_assignments sa ON sa.schedule_id = s.id AND sa.status = 'active'
+           WHERE s.id = %s AND s.schedule_type = 'class_session'
+           LIMIT 1""",
+        (schedule_id,),
+    )
+    if row is None or row["class_id"] is None:
+        raise ApiError("NOT_FOUND", "Không tìm thấy buổi học.", 404)
+    if expected_class_id is not None and int(row["class_id"]) != expected_class_id:
+        raise ApiError("SESSION_NOT_IN_CLASS", "Buổi học không thuộc lớp đang thao tác.", 403)
+    if user["role"] == "admin":
+        return row
+    if user["teacherId"] is None:
+        raise ApiError("FORBIDDEN", "Tài khoản chưa liên kết hồ sơ giảng viên.", 403)
+    if row["effective_teacher_id"] == user["teacherId"]:
+        return row
+    # Distinguish "belongs to class but not this session" from "unrelated class".
+    resolve_teacher_class_access(conn, user, int(row["class_id"]))
+    raise ApiError(
+        "SESSION_ACCESS_DENIED",
+        "Giáo viên chỉ được thao tác trên buổi học mình trực tiếp phụ trách.",
+        403,
+    )
 
 
 def assert_student_enrolled_class(

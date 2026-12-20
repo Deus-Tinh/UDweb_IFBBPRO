@@ -52,11 +52,15 @@ class _Session:
         raise ApiError(code, f"{self.start:%d/%m/%Y %H:%M} – {self.end:%H:%M}: {reason}", 409)
 
 
+_UNSET = object()
+
 _ACTIVE_SESSIONS = """
-    SELECT s.start_at, s.end_at, s.event_date, s.time_slot, s.class_id, c.teacher_id,
+    SELECT s.id, s.start_at, s.end_at, s.event_date, s.time_slot, s.class_id,
+           COALESCE(sa.teacher_id, c.teacher_id) AS teacher_id,
            r.id AS room_id, r.campus_id, cp.travel_minutes,
            COALESCE(cp.name, c.campus) AS campus, COALESCE(r.room_code, c.room) AS room
     FROM schedules s JOIN classes c ON c.id = s.class_id
+    LEFT JOIN session_assignments sa ON sa.schedule_id = s.id AND sa.status = 'active'
     LEFT JOIN rooms r ON r.id = COALESCE(s.room_id, c.room_id)
     LEFT JOIN campuses cp ON cp.id = r.campus_id
     WHERE s.schedule_type = 'class_session' AND s.session_status IN ('scheduled','ongoing')
@@ -83,21 +87,36 @@ def _sessions(rows: list[dict[str, Any]]) -> Iterator[_Session]:
             yield _Session(datetime.combine(day, time.min), datetime.combine(day, time.max), row, unresolved=True)
 
 
+def resolve_session_interval(row: dict[str, Any]) -> tuple[datetime, datetime]:
+    """Return concrete [start, end) bounds for a session or fail with SCHEDULE_TIME_UNRESOLVED."""
+    session = next(_sessions([row]))
+    session.require_time()
+    return session.start, session.end
+
+
 def _same(a: dict[str, Any], b: dict[str, Any], key: str) -> bool:
     if a[key + "_id"] is not None and b[key + "_id"] is not None:
         return a[key + "_id"] == b[key + "_id"]
     return a[key].strip().casefold() == b[key].strip().casefold()
 
 
-def _check_pair(new: _Session, old: _Session, *, student: bool, enrollment: bool = False) -> None:
+def _check_pair(
+    new: _Session,
+    old: _Session,
+    *,
+    student: bool,
+    enrollment: bool = False,
+    check_room_and_class: bool = True,
+) -> None:
     a, b = new.info, old.info
     teacher = not enrollment and a["teacher_id"] is not None and a["teacher_id"] == b["teacher_id"]
     if new.start < old.end and old.start < new.end:
         if not enrollment:
-            if a["class_id"] == b["class_id"]:
-                new.reject("CLASS_CONFLICT", "Lớp đã có buổi học trùng giờ.", old)
-            if _same(a, b, "campus") and _same(a, b, "room"):
-                new.reject("ROOM_CONFLICT", "Phòng đã được sử dụng trong khung giờ này.", old)
+            if check_room_and_class:
+                if a["class_id"] == b["class_id"]:
+                    new.reject("CLASS_CONFLICT", "Lớp đã có buổi học trùng giờ.", old)
+                if _same(a, b, "campus") and _same(a, b, "room"):
+                    new.reject("ROOM_CONFLICT", "Phòng đã được sử dụng trong khung giờ này.", old)
             if teacher:
                 new.reject("TEACHER_CONFLICT", "Giáo viên đã có lịch dạy trùng giờ.", old)
         if student:
@@ -164,57 +183,105 @@ def _check_availability(new: _Session, windows: list[dict[str, Any]]) -> None:
 
 
 def validate_sessions(
-    conn: Connection, class_id: int, intervals: list[tuple[datetime, datetime]]
+    conn: Connection,
+    class_id: int,
+    intervals: list[tuple[datetime, datetime]],
+    *,
+    room_id: int | None | object = _UNSET,
+    teacher_id: int | None | object = _UNSET,
+    exclude_schedule_id: int | None = None,
+    check_equipment: bool = True,
+    check_room_and_class: bool = True,
+    check_students: bool = True,
 ) -> None:
-    """Check a manual session or a chronological series before inserting any rows."""
+    """Check a manual session, adjustment, or chronological series before inserting any rows."""
     info = query_one(
         conn,
-        """SELECT c.id AS class_id, c.teacher_id, c.course_id, c.room_id, r.campus_id, cp.travel_minutes,
-                  COALESCE(cp.name, c.campus) AS campus, COALESCE(r.room_code, c.room) AS room,
-                  r.equipment, co.required_equipment, t.is_active, t.max_daily_minutes, t.max_weekly_minutes
+        """SELECT c.id AS class_id, c.teacher_id, c.course_id, c.room_id, c.campus AS class_campus,
+                  c.room AS class_room, co.required_equipment
            FROM classes c JOIN courses co ON co.id = c.course_id
-           LEFT JOIN teachers t ON t.id = c.teacher_id
-           LEFT JOIN rooms r ON r.id = c.room_id
-           LEFT JOIN campuses cp ON cp.id = r.campus_id
            WHERE c.id = %s""",
         (class_id,),
     )
     if not info:
         raise ApiError("CLASS_NOT_FOUND", "Không tìm thấy lớp học.", 404)
+
+    effective_room_id = info["room_id"] if room_id is _UNSET else room_id
+    effective_teacher_id = info["teacher_id"] if teacher_id is _UNSET else teacher_id
+    info["room_id"] = effective_room_id
+    info["teacher_id"] = effective_teacher_id
+    info["campus_id"] = None
+    info["travel_minutes"] = 0
+    info["campus"] = info["class_campus"]
+    info["room"] = info["class_room"]
+    info["equipment"] = ""
+    if effective_room_id is not None:
+        room_row = query_one(
+            conn,
+            """SELECT r.id AS room_id, r.campus_id, cp.travel_minutes,
+                      cp.name AS campus, r.room_code AS room, r.equipment
+               FROM rooms r JOIN campuses cp ON cp.id = r.campus_id
+               WHERE r.id = %s""",
+            (effective_room_id,),
+        )
+        if room_row:
+            info.update(room_row)
+
+    info["is_active"] = 0
+    info["max_daily_minutes"] = None
+    info["max_weekly_minutes"] = None
+    if effective_teacher_id is not None:
+        teacher_row = query_one(
+            conn,
+            "SELECT is_active, max_daily_minutes, max_weekly_minutes FROM teachers WHERE id = %s",
+            (effective_teacher_id,),
+        )
+        if teacher_row:
+            info.update(teacher_row)
+
     first = _Session(*intervals[0], info)
-    if _equipment(info["required_equipment"]) - _equipment(info["equipment"]):
+    if check_equipment and (_equipment(info["required_equipment"]) - _equipment(info["equipment"])):
         first.reject("EQUIPMENT_MISSING", "Phòng thiếu thiết bị bắt buộc của khóa học.")
     teacher = info["teacher_id"]
     if info["room_id"] and not info["is_active"]:
         first.reject("CLASS_NOT_READY", "Lớp cần có giáo viên đang hoạt động.")
-    qualifications = query_all(
-        conn, "SELECT course_id FROM teacher_qualifications WHERE teacher_id = %s", (teacher,)
+    qualifications = (
+        query_all(conn, "SELECT course_id FROM teacher_qualifications WHERE teacher_id = %s", (teacher,))
+        if teacher is not None else []
     )
     if qualifications and not any(q["course_id"] == info["course_id"] for q in qualifications):
         first.reject("TEACHER_UNQUALIFIED", "Giáo viên chưa đủ chuyên môn cho khóa học này.")
-    windows = query_all(
-        conn,
-        """SELECT day_of_week, start_time, end_time, availability_type
-           FROM teacher_availability WHERE teacher_id = %s ORDER BY start_time""",
-        (teacher,),
-    )
-    peers = {
-        row["class_id"] for row in query_all(
+    windows = (
+        query_all(
             conn,
-            """SELECT DISTINCT other.class_id FROM enrollments mine
-               JOIN enrollments other ON other.student_id = mine.student_id
-               WHERE mine.class_id = %s AND mine.status = 'confirmed'
-                 AND other.class_id <> mine.class_id AND other.status = 'confirmed'""",
-            (class_id,),
+            """SELECT day_of_week, start_time, end_time, availability_type
+               FROM teacher_availability WHERE teacher_id = %s ORDER BY start_time""",
+            (teacher,),
         )
-    }
+        if teacher is not None else []
+    )
+    peers: set[int] = set()
+    if check_students:
+        peers = {
+            row["class_id"] for row in query_all(
+                conn,
+                """SELECT DISTINCT other.class_id FROM enrollments mine
+                   JOIN enrollments other ON other.student_id = mine.student_id
+                   WHERE mine.class_id = %s AND mine.status = 'confirmed'
+                     AND other.class_id <> mine.class_id AND other.status = 'confirmed'""",
+                (class_id,),
+            )
+        }
     # One bounded read covers every affected ISO week and both travel boundaries.
     last = intervals[-1][1]
     lower = date.fromordinal(max(1, first.start.toordinal() - first.start.isoweekday()))
     upper = date.fromordinal(min(date.max.toordinal(), last.toordinal() + 8 - last.isoweekday()))
-    rows = query_all(
-        conn, _ACTIVE_SESSIONS + " AND s.event_date BETWEEN %s AND %s", (lower, upper),
-    )
+    sql = _ACTIVE_SESSIONS + " AND s.event_date BETWEEN %s AND %s"
+    params: list[Any] = [lower, upper]
+    if exclude_schedule_id is not None:
+        sql += " AND s.id <> %s"
+        params.append(exclude_schedule_id)
+    rows = query_all(conn, sql, tuple(params))
     index: dict[int, list[_Session]] = defaultdict(list)
     daily: dict[date, timedelta] = defaultdict(timedelta)
     weekly: dict[tuple[int, int], timedelta] = defaultdict(timedelta)
@@ -235,7 +302,11 @@ def validate_sessions(
         new = _Session(start, end, info)
         _check_availability(new, windows)
         for old in _nearby(index, start):
-            _check_pair(new, old, student=old.info["class_id"] in peers)
+            _check_pair(
+                new, old,
+                student=old.info["class_id"] in peers,
+                check_room_and_class=check_room_and_class,
+            )
         day, week = start.date(), start.isocalendar()[:2]
         daily[day] += end - start
         weekly[week] += end - start

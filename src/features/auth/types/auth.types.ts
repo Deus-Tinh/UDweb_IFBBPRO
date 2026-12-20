@@ -267,6 +267,7 @@ export interface ClassOverviewRow {
   maxStudents?: number;
   studentCount: number;
   confirmedStudentCount?: number;
+  accessScope?: 'primary' | 'substitute' | 'readonly';
 }
 
 export interface TeacherSummaryRow {
@@ -309,6 +310,19 @@ export interface ScheduleOverviewRow {
   canTeacherOpenCheckin?: boolean;
   checkinClosedReason?: string | null;
   summary?: string;
+  roomId?: number | null;
+  campusId?: number | null;
+  primaryTeacherId?: number | null;
+  primaryTeacherName?: string | null;
+  teacherId?: number | null;
+  teacherName?: string | null;
+  assignmentRole?: 'primary' | 'substitute' | null;
+  isSubstitute?: boolean;
+  makeupForScheduleId?: number | null;
+  makeupForScheduleCode?: string | null;
+  replacedByScheduleId?: number | null;
+  replacedByScheduleCode?: string | null;
+  canManageSession?: boolean;
 }
 
 export interface RefundRequestRow {
@@ -460,6 +474,9 @@ export interface TeacherClassDetailData {
   students: TeacherStudentRow[];
   attendance: AttendanceRecordRow[];
   canWrite: boolean;
+  accessScope?: 'primary' | 'substitute' | 'readonly';
+  canManageGrades?: boolean;
+  canAddSchedules?: boolean;
 }
 
 export interface StudentScheduleRow extends ScheduleOverviewRow {

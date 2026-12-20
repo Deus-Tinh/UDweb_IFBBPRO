@@ -36,6 +36,7 @@ import {
   StudentPromoView,
   StudentRegisterView,
 } from '@/features/students';
+import { formatEffectiveTeacher } from '@/features/schedules';
 import { RolePortalShell } from '@/layouts';
 import type { RolePortalNavItem, RolePortalSwitchLink } from '@/layouts';
 import { ROUTES } from '@/shared/constants';
@@ -451,66 +452,97 @@ export function StudentWorkspacePage() {
                           <th>Buổi học</th>
                           <th>Ngày / Ca học</th>
                           <th>Phòng</th>
+                          <th>Giáo viên</th>
                           <th>Điểm danh</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {data.schedules.map((sch) => (
-                          <tr key={sch.id}>
-                            <td>
-                              <code>{sch.classCode}</code>
-                            </td>
-                            <td>{sch.title}</td>
-                            <td>
-                              <strong>{sch.eventDate}</strong> — {sch.timeSlot}
-                            </td>
-                            <td>{sch.location}</td>
-                            <td>
-                              {sch.myAttendanceStatus ? (
-                                <span className={`rp-status rp-status--${sch.myAttendanceStatus}`}>
-                                  Đã điểm danh ({sch.myAttendanceStatus})
-                                </span>
-                              ) : isAdmin ? (
-                                sch.sessionStatus === 'cancelled' ||
-                                sch.sessionStatus === 'rescheduled' ? (
-                                  <span className="rp-muted">
-                                    {formatCheckinClosedReason(sch.checkinClosedReason)}
+                        {data.schedules.map((sch) => {
+                          const isMakeup = Boolean(
+                            sch.makeupForScheduleCode || sch.makeupForScheduleId,
+                          );
+                          const isRescheduled = sch.sessionStatus === 'rescheduled';
+                          return (
+                            <tr key={sch.id}>
+                              <td>
+                                <code>{sch.classCode}</code>
+                              </td>
+                              <td>
+                                <div>{sch.title}</div>
+                                {(isMakeup || isRescheduled) && (
+                                  <div className="sc-adj-badges">
+                                    {isMakeup && (
+                                      <span className="sc-adj-badge sc-adj-badge--makeup">
+                                        Học bù
+                                      </span>
+                                    )}
+                                    {isRescheduled && (
+                                      <span className="sc-adj-badge sc-adj-badge--rescheduled">
+                                        Đã dời
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                                {isRescheduled && sch.replacedByScheduleCode && (
+                                  <span className="sc-adj-meta">
+                                    → {sch.replacedByScheduleCode}
                                   </span>
-                                ) : (
+                                )}
+                              </td>
+                              <td>
+                                <strong>{sch.eventDate}</strong> — {sch.timeSlot}
+                              </td>
+                              <td>{sch.location}</td>
+                              <td>{formatEffectiveTeacher(sch)}</td>
+                              <td>
+                                {sch.myAttendanceStatus ? (
+                                  <span
+                                    className={`rp-status rp-status--${sch.myAttendanceStatus}`}
+                                  >
+                                    Đã điểm danh ({sch.myAttendanceStatus})
+                                  </span>
+                                ) : isAdmin ? (
+                                  sch.sessionStatus === 'cancelled' ||
+                                  sch.sessionStatus === 'rescheduled' ? (
+                                    <span className="rp-muted">
+                                      {formatCheckinClosedReason(sch.checkinClosedReason)}
+                                    </span>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      className="rp-btn rp-btn--primary rp-btn--sm"
+                                      disabled={isCheckingIn}
+                                      onClick={() =>
+                                        void handleCheckIn(sch.id, !sch.effectiveCheckinOpen)
+                                      }
+                                    >
+                                      <CheckSquare size={14} weight="bold" aria-hidden="true" />
+                                      <span>
+                                        {sch.effectiveCheckinOpen
+                                          ? 'Điểm danh hộ (Admin)'
+                                          : 'Điểm danh hộ ngoại lệ'}
+                                      </span>
+                                    </button>
+                                  )
+                                ) : sch.effectiveCheckinOpen ? (
                                   <button
                                     type="button"
                                     className="rp-btn rp-btn--primary rp-btn--sm"
                                     disabled={isCheckingIn}
-                                    onClick={() =>
-                                      void handleCheckIn(sch.id, !sch.effectiveCheckinOpen)
-                                    }
+                                    onClick={() => void handleCheckIn(sch.id, false)}
                                   >
                                     <CheckSquare size={14} weight="bold" aria-hidden="true" />
-                                    <span>
-                                      {sch.effectiveCheckinOpen
-                                        ? 'Điểm danh hộ (Admin)'
-                                        : 'Điểm danh hộ ngoại lệ'}
-                                    </span>
+                                    <span>Tự điểm danh (Check-in)</span>
                                   </button>
-                                )
-                              ) : sch.effectiveCheckinOpen ? (
-                                <button
-                                  type="button"
-                                  className="rp-btn rp-btn--primary rp-btn--sm"
-                                  disabled={isCheckingIn}
-                                  onClick={() => void handleCheckIn(sch.id, false)}
-                                >
-                                  <CheckSquare size={14} weight="bold" aria-hidden="true" />
-                                  <span>Tự điểm danh (Check-in)</span>
-                                </button>
-                              ) : (
-                                <span className="rp-muted">
-                                  {formatCheckinClosedReason(sch.checkinClosedReason)}
-                                </span>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
+                                ) : (
+                                  <span className="rp-muted">
+                                    {formatCheckinClosedReason(sch.checkinClosedReason)}
+                                  </span>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>

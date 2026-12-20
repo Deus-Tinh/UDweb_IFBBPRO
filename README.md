@@ -131,7 +131,7 @@ Mở trình duyệt tại địa chỉ Vite in ra (mặc định `http://localho
    .\backend-py\.venv\Scripts\python.exe -m pip install -r backend-py\requirements.txt
    .\backend-py\.venv\Scripts\python.exe -m pip check
    ```
-3. Tạo database sạch và nạp lược đồ 24 bảng UTF-8 từ `docs/database/schema.sql` (chọn DB đích qua `-D`, vì file SQL không chứa `USE` hay `CREATE DATABASE` cứng):
+3. Tạo database sạch và nạp lược đồ 25 bảng UTF-8 từ `docs/database/schema.sql` (chọn DB đích qua `-D`, vì file SQL không chứa `USE` hay `CREATE DATABASE` cứng):
    ```powershell
    D:\xampp\mysql\bin\mysql.exe --default-character-set=utf8mb4 -u root -e "CREATE DATABASE IF NOT EXISTS ifbbpro_center CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
    D:\xampp\mysql\bin\mysql.exe --default-character-set=utf8mb4 -u root -D ifbbpro_center -e "SOURCE docs/database/schema.sql;"
@@ -181,6 +181,7 @@ Mở trình duyệt tại địa chỉ Vite in ra (mặc định `http://localho
    - `docs/database/migrations/20261219_lh01_rooms.sql`
    - `docs/database/migrations/20261219_lh02_calendar.sql`
    - `docs/database/migrations/20261220_lh04_conflicts.sql` (LH03 dùng lại lược đồ của LH02)
+   - `docs/database/migrations/20261220_lh05_session_adjustments.sql`
 
 Sau khi nâng cấp, Admin vào **Cơ sở & phòng học** để thêm cơ sở, phòng và lịch ngừng sử dụng. Trong **Ca học & ngày nghỉ**, Admin chọn các ngày được học trong tuần, tạo ca và thêm ngày nghỉ. Giáo vụ chọn phòng khi mở lớp và chọn ca khi xếp buổi. Các lớp cũ giữ nguyên địa điểm dạng chữ, chỉ áp dụng ngày nghỉ toàn trung tâm.
 
@@ -189,6 +190,8 @@ Sau khi nâng cấp, Admin vào **Cơ sở & phòng học** để thêm cơ sở
 Trong **Điều kiện xếp lịch**, Admin đặt khóa được dạy và số phút dạy tối đa cho từng giáo viên, thiết bị bắt buộc cho từng khóa và số phút di chuyển cho từng cơ sở. Giáo vụ có quyền xem. Giáo viên tự khai giờ có thể dạy và giờ bận hằng tuần. Khi khai giờ rảnh, cần nhập đủ các khoảng có thể dạy trong tuần.
 
 Hệ thống kiểm tra xung đột khi xếp buổi lẻ, xem trước và lưu cả khóa. Nếu một buổi bị trùng, toàn bộ lần tạo lịch bị chặn kèm ngày, giờ và lý do. Khi xác nhận ghi danh, hệ thống cũng kiểm tra lịch của học viên trước khi lập hóa đơn. Thay đổi điều kiện không tự dời hoặc hủy lịch đã lưu.
+
+Tại **Giáo vụ → Xếp lịch học**, có thể **Dời buổi**, **Dạy thay**, **Hủy buổi**, **Xếp bù** và xem **Lịch sử** liên kết buổi gốc – buổi bù kèm các lần đổi giáo viên. Mọi điều chỉnh đều kiểm tra lại ràng buộc, khóa buổi đã chốt/đã điểm danh và cập nhật ngày kết thúc lớp. Giáo viên dạy thay chỉ được điểm danh và mở check-in trên đúng buổi được giao; học viên thấy tên giáo viên dạy thay nhưng không thấy lý do nội bộ.
 
 #### Chạy bộ kiểm thử QA cô lập
 
