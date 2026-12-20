@@ -8,6 +8,7 @@ import {
   CreditCard,
   Eye,
   GraduationCap,
+  SlidersHorizontal,
   SquaresFour,
   UserCircle,
 } from '@phosphor-icons/react';
@@ -48,6 +49,7 @@ import {
   ClassRoomFields,
   FacilitiesPanel,
   ScheduleGenerator,
+  ScheduleRulesPanel,
   ScheduleSlotField,
 } from '@/features/schedules';
 import { RolePortalShell } from '@/layouts';
@@ -62,6 +64,7 @@ type StaffSection =
   | 'classes'
   | 'facilities'
   | 'calendar'
+  | 'rules'
   | 'schedules'
   | 'tuition';
 
@@ -72,6 +75,7 @@ const VALID_SECTIONS: StaffSection[] = [
   'classes',
   'facilities',
   'calendar',
+  'rules',
   'schedules',
   'tuition',
 ];
@@ -83,6 +87,7 @@ const SECTION_TITLES: Record<StaffSection, string> = {
   classes: 'Mở lớp & Ghi danh',
   facilities: 'Cơ sở & phòng học',
   calendar: 'Ca học & ngày nghỉ',
+  rules: 'Điều kiện xếp lịch',
   schedules: 'Xếp lịch học',
   tuition: 'Thu học phí & Hoàn tiền',
 };
@@ -382,6 +387,11 @@ export function StaffWorkspacePage() {
         icon: <CalendarDots size={17} weight="bold" />,
       },
       {
+        id: 'rules',
+        label: 'Điều kiện xếp lịch',
+        icon: <SlidersHorizontal size={17} weight="bold" />,
+      },
+      {
         id: 'schedules',
         label: 'Xếp lịch học',
         icon: <CalendarCheck size={17} weight="bold" />,
@@ -474,6 +484,7 @@ export function StaffWorkspacePage() {
 
           {activeSection === 'facilities' && <FacilitiesPanel />}
           {activeSection === 'calendar' && <CalendarPanel />}
+          {activeSection === 'rules' && <ScheduleRulesPanel />}
 
           {activeSection === 'classes' && (
             <div className="rp-stack">

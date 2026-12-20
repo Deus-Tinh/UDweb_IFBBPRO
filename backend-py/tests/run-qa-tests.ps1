@@ -139,6 +139,8 @@ try {
     (Join-Path $PSScriptRoot 'test_lh01_facilities_qa.py'),
     (Join-Path $PSScriptRoot 'test_lh02_calendar_qa.py'),
     (Join-Path $PSScriptRoot 'test_lh03_generation_qa.py'),
+    (Join-Path $PSScriptRoot 'test_lh04_conflicts_qa.py'),
+    (Join-Path $PSScriptRoot 'test_lh04_rules_qa.py'),
     (Join-Path $PSScriptRoot 'test_endpoints_smoke.py')
   )
   if (-not $SkipLegacyUpgrade) {

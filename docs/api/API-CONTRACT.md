@@ -156,6 +156,33 @@ Lỗi `400 VALIDATION_ERROR`, `403` sai vai trò, `404 CLASS_NOT_FOUND` hoặc `
 
 ---
 
+### 2.9 Điều kiện xếp lịch (LH04)
+
+| Phương thức và đường dẫn                                        | Phân quyền     | Dữ liệu                                                                                                                         |
+| --------------------------------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /staff/schedule-rules`                                     | Giáo vụ, Admin | Trả `{ teachers, courses, campuses }` kèm cấu hình và lịch rảnh, bận.                                                           |
+| `PATCH /admin/schedule-rules/teachers/:id`                      | Admin          | Gửi đủ `{ courseIds, maxDailyMinutes, maxWeeklyMinutes }`. Danh sách ID không lặp, giới hạn ngày 1–1.440 và tuần 1–10.080 phút. |
+| `PATCH /admin/schedule-rules/courses/:id`                       | Admin          | `{ requiredEquipment }` là chuỗi tối đa 500 ký tự, tên thiết bị phân cách bằng dấu phẩy.                                        |
+| `PATCH /admin/schedule-rules/campuses/:id`                      | Admin          | `{ travelMinutes }` từ 0 đến 1.440 phút.                                                                                        |
+| `GET /teacher/availability`                                     | Giáo viên      | Trả `{ availability }` của chính giáo viên đăng nhập.                                                                           |
+| `POST /teacher/availability`, `PATCH /teacher/availability/:id` | Giáo viên      | Gửi `{ weekday, startTime, endTime, kind }` cho chính mình. Thứ ISO 1–7, giờ `HH:mm` trong cùng ngày, bắt đầu trước kết thúc.   |
+| `DELETE /teacher/availability/:id`                              | Giáo viên      | Xóa một khung giờ của chính mình.                                                                                               |
+
+Mỗi phần tử trong `teachers` gồm `{ id, teacherCode, fullName, specialization, courseIds, maxDailyMinutes, maxWeeklyMinutes, availability }`. Hai danh sách còn lại lần lượt chứa `{ id, courseCode, title, requiredEquipment }` và `{ id, campusCode, name, travelMinutes }`. Mỗi khung giờ có `{ id, teacherId, weekday, startTime, endTime, kind }`, với `kind` là `available` hoặc `unavailable`. Khung cùng loại không được chồng nhau. Nếu khai giờ rảnh thì cả buổi phải nằm trong các khoảng rảnh. Giờ bận luôn được ưu tiên.
+
+Giới hạn `null` nghĩa là chưa đặt, `courseIds: []` cho phép dạy theo phân công của lớp. Chuỗi thiết bị rỗng bỏ yêu cầu thiết bị. Khi đổi cơ sở, thời gian tối thiểu bằng giá trị lớn hơn của hai cơ sở. Các thay đổi chỉ áp dụng khi xếp lịch mới hoặc xác nhận ghi danh.
+
+Ghi thành công trả `{ id }` với HTTP 201 khi tạo, 200 khi sửa hoặc xóa. Lỗi cấu hình gồm `400 VALIDATION_ERROR`, `403` sai quyền, `404 TEACHER_NOT_FOUND`, `COURSE_NOT_FOUND`, `CAMPUS_NOT_FOUND` hoặc `PERIOD_NOT_FOUND`, `409 PERIOD_OVERLAP` và `409 SCHEDULE_BUSY`.
+
+Xếp lẻ, xem trước và lưu cả khóa kiểm tra các buổi `class_session` đang `scheduled` hoặc `ongoing`, kể cả buổi khóa. Hai buổi có thể nối tiếp đúng giờ nếu đủ thời gian di chuyển. Máy chủ trả HTTP 409 cho xung đột đầu tiên và không lưu một phần lịch.
+
+- Trùng giờ có mã `CLASS_CONFLICT`, `ROOM_CONFLICT`, `TEACHER_CONFLICT` hoặc `STUDENT_CONFLICT`. Chuyển cơ sở quá sát giờ có mã `TEACHER_TRAVEL_TIME` hoặc `STUDENT_TRAVEL_TIME`. Xác nhận ghi danh cũng kiểm tra hai lỗi của học viên trước khi lập hóa đơn.
+- Điều kiện phòng và giáo viên gồm các lỗi LH01, `CLASS_NOT_READY`, `EQUIPMENT_MISSING`, `TEACHER_UNQUALIFIED`, `TEACHER_UNAVAILABLE`, `TEACHER_DAILY_LIMIT` và `TEACHER_WEEKLY_LIMIT`.
+- `SCHEDULE_TIME_UNRESOLVED` báo ngày có buổi cũ thiếu giờ hợp lệ chung tài nguyên với buổi đang kiểm tra, ảnh hưởng đến việc di chuyển hoặc tính giới hạn tuần. Cần xác minh lại giờ thực tế của buổi cũ. Lỗi này cũng áp dụng khi duyệt ghi danh.
+- `SCHEDULE_BUSY` báo hết thời gian chờ khóa cơ sở dữ liệu. Có thể thử lại.
+
+---
+
 ## 3. Nhóm Endpoint DỰ KIẾN / CHƯA TRIỂN KHAI
 
 > Các endpoint dưới đây là **đặc tả dự kiến** theo SRS & Lộ trình (KHÔNG coi là API đang hoạt động):
@@ -166,7 +193,7 @@ Lỗi `400 VALIDATION_ERROR`, `403` sai vai trò, `404 CLASS_NOT_FOUND` hoặc `
   - `GET /announcements?featured=1`
   - `POST /consultations` (`consultation_requests`)
 - **AUTH04 (Sprint 1):** Quản lý hàng đợi `student_link_requests` (`GET /staff/student-link-requests`, `POST /staff/student-link-requests/:id/approve`, `POST /staff/student-link-requests/:id/reject`, quy trình đặt mật khẩu mới sau xác minh).
-- **Xếp lịch nâng cao & Điều phối (Sprint 2–7, `LH03`–`LH14`):** CRUD `academic_terms`, `intakes`, `teacher_availability`, `teacher_qualifications`, `session_assignments`, `teacher_leave_requests`, `substitution_requests`, `teacher_timesheets`, `session_logs`, `schedule_versions`, `schedule_generation_jobs`.
+- **Xếp lịch nâng cao & Điều phối (Sprint 2–7, `LH05`–`LH14`):** CRUD `academic_terms`, `intakes`, `session_assignments`, `teacher_leave_requests`, `substitution_requests`, `teacher_timesheets`, `session_logs`, `schedule_versions`, `schedule_generation_jobs`.
 
 ---
 

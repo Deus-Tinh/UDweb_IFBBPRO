@@ -698,6 +698,40 @@ def main() -> int:
             },
             "LH02 rerun preserves edited calendar, global holiday, and original session times",
         )
+
+        conflicts_mig = calendar_mig.with_name("20261220_lh04_conflicts.sql")
+        execute_sql_file_on_db(target_conn, legacy_db, conflicts_mig)
+        with target_conn.cursor() as cursor:
+            cursor.execute(
+                """SELECT t.max_daily_minutes, t.max_weekly_minutes, c.required_equipment,
+                          a.travel_minutes FROM teachers t CROSS JOIN courses c CROSS JOIN campuses a
+                   WHERE t.id=1 AND c.id=1 AND a.campus_code='CS1'"""
+            )
+            defaults = cursor.fetchone()
+            cursor.execute("UPDATE teachers SET max_daily_minutes=360, max_weekly_minutes=1200 WHERE id=1")
+            cursor.execute("UPDATE courses SET required_equipment='TV' WHERE id=1")
+            cursor.execute("UPDATE campuses SET travel_minutes=30 WHERE campus_code='CS1'")
+            cursor.execute("INSERT INTO teacher_qualifications (teacher_id, course_id) VALUES (1,1)")
+            cursor.execute(
+                """INSERT INTO teacher_availability (teacher_id,day_of_week,start_time,end_time,availability_type)
+                   VALUES (1,3,'09:15','10:30','unavailable')"""
+            )
+        execute_sql_file_on_db(target_conn, legacy_db, conflicts_mig)
+        with target_conn.cursor() as cursor:
+            cursor.execute(
+                """SELECT COUNT(*) AS retained FROM teacher_qualifications q
+                   JOIN teachers t ON t.id=q.teacher_id JOIN courses c ON c.id=q.course_id
+                   JOIN teacher_availability v ON v.teacher_id=t.id CROSS JOIN campuses a
+                   WHERE t.id=1 AND c.id=1 AND a.campus_code='CS1' AND a.travel_minutes=30
+                     AND c.required_equipment='TV' AND t.max_daily_minutes=360 AND t.max_weekly_minutes=1200
+                     AND v.day_of_week=3 AND v.availability_type='unavailable'"""
+            )
+            retained = cursor.fetchone()["retained"]
+        t.assert_true(
+            defaults == {"max_daily_minutes": None, "max_weekly_minutes": None,
+                         "required_equipment": "", "travel_minutes": 0} and retained == 1,
+            "LH04 preserves legacy defaults and existing rules when rerun",
+        )
     finally:
         if target_conn is not None:
             target_conn.close()

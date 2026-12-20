@@ -11,10 +11,11 @@ import {
   useAuth,
 } from '@/features/auth';
 import type { AdminOverviewData, UserRole } from '@/features/auth';
-import { CalendarPanel, FacilitiesPanel } from '@/features/schedules';
+import { CalendarPanel, FacilitiesPanel, ScheduleRulesPanel } from '@/features/schedules';
 import { HttpClientError } from '@/shared/services';
 
-type AdminTab = 'users' | 'refunds' | 'classes' | 'facilities' | 'calendar' | 'people' | 'audit';
+type AdminTab =
+  'users' | 'refunds' | 'classes' | 'facilities' | 'calendar' | 'rules' | 'people' | 'audit';
 type AssignableRole = Exclude<UserRole, 'admin'>;
 
 function formatMoney(value: number): string {
@@ -224,6 +225,15 @@ export function AdminWorkspacePage() {
               onClick={() => setActiveTab('calendar')}
             >
               Ca học &amp; ngày nghỉ
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'rules'}
+              className={`rbac-tab${activeTab === 'rules' ? ' is-active' : ''}`}
+              onClick={() => setActiveTab('rules')}
+            >
+              Điều kiện xếp lịch
             </button>
             <button
               type="button"
@@ -572,6 +582,7 @@ export function AdminWorkspacePage() {
 
           {activeTab === 'facilities' && <FacilitiesPanel canEdit />}
           {activeTab === 'calendar' && <CalendarPanel canEdit />}
+          {activeTab === 'rules' && <ScheduleRulesPanel canEdit />}
 
           {activeTab === 'people' && (
             <div className="rbac-two-col">
