@@ -13,6 +13,7 @@ from app.core.audit import record_audit_log, record_audit_log_strict
 from app.core.auth import is_valid_ymd_date, require_auth, require_roles
 from app.core.calendar import list_calendar
 from app.core.facilities import list_facilities, lock_available_room, positive_int
+from app.core.schedule_generation import plan_class_schedule
 from app.core.schedule_helpers import (
     create_class_session,
     enrich_schedule_row,
@@ -110,6 +111,7 @@ def staff_overview(
             """SELECT c.id, c.class_code AS classCode, c.course_id AS courseId, co.title AS courseTitle,
                       c.teacher_id AS teacherId, t.full_name AS teacherName,
                       c.campus, r.campus_id AS campusId, c.room, c.room_id AS roomId, c.start_date AS startDate,
+                      c.end_date AS endDate, co.sessions_count AS sessionsCount,
                       c.max_students AS maxStudents, c.status,
                       (SELECT COUNT(*) FROM enrollments e WHERE e.class_id = c.id AND e.status IN ('confirmed', 'pending')) AS studentCount
                FROM classes c
@@ -301,6 +303,27 @@ def staff_create_class(
         "Đã mở lớp mới và phân công giảng viên.",
         201,
     )
+
+
+@router.post("/schedules/preview")
+def staff_preview_schedule(
+    request: Request,
+    body: dict[str, Any] = Depends(get_json_body),
+    conn: Connection = Depends(get_db),
+) -> JSONResponse:
+    user = _require_staff_or_admin(request, conn)
+    return success_response(plan_class_schedule(conn, user, body, save=False))
+
+
+@router.post("/schedules/generate")
+def staff_generate_schedule(
+    request: Request,
+    body: dict[str, Any] = Depends(get_json_body),
+    conn: Connection = Depends(get_db),
+) -> JSONResponse:
+    user = _require_staff_or_admin(request, conn)
+    result = plan_class_schedule(conn, user, body, save=True)
+    return success_response(result, "Đã lưu lịch học của lớp.", 201)
 
 
 @router.post("/schedules")

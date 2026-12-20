@@ -4,3 +4,4 @@ export { FacilitiesPanel } from './components/FacilitiesPanel';
 export { ClassRoomFields } from './components/ClassRoomFields';
 export { CalendarPanel } from './components/CalendarPanel';
 export { ScheduleSlotField } from './components/ScheduleSlotField';
+export { ScheduleGenerator } from './components/ScheduleGenerator';

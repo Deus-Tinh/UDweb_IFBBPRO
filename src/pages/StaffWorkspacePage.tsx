@@ -47,6 +47,7 @@ import {
   CalendarPanel,
   ClassRoomFields,
   FacilitiesPanel,
+  ScheduleGenerator,
   ScheduleSlotField,
 } from '@/features/schedules';
 import { RolePortalShell } from '@/layouts';
@@ -134,6 +135,7 @@ export function StaffWorkspacePage() {
     classCode: '',
     startDate: '2026-12-20',
   });
+  const [automatic, setAutomatic] = useState(false);
   const [scheduleForm, setScheduleForm] = useState({
     classId: 1,
     title: '',
@@ -664,97 +666,129 @@ export function StaffWorkspacePage() {
           )}
 
           {activeSection === 'schedules' && (
-            <div className="rp-two-col rp-two-col--weighted">
-              <div className="rp-card rp-stack">
-                <h2>Xếp lịch buổi học mới</h2>
-                <form className="rp-form" onSubmit={(e) => void handleCreateSchedule(e)}>
-                  <div className="rp-field">
-                    <label htmlFor="sch-class">Lớp học</label>
-                    <select
-                      id="sch-class"
-                      value={scheduleForm.classId}
-                      onChange={(e) =>
-                        setScheduleForm((prev) => ({
-                          ...prev,
-                          classId: Number(e.target.value),
-                          timeSlot: '',
-                        }))
-                      }
-                    >
-                      {data.classes.map((cls) => (
-                        <option key={cls.id} value={cls.id}>
-                          {cls.classCode} — {cls.courseTitle}
-                          {cls.roomId && ` · ${cls.room} · ${cls.campus}`}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="rp-field">
-                    <label htmlFor="sch-title">Nội dung buổi học</label>
-                    <input
-                      id="sch-title"
-                      value={scheduleForm.title}
-                      onChange={(e) =>
-                        setScheduleForm((prev) => ({ ...prev, title: e.target.value }))
-                      }
-                      placeholder="Buổi 07: Reading Academic"
-                      required
-                    />
-                  </div>
-                  <div className="rp-form-grid">
-                    <div className="rp-field">
-                      <label htmlFor="sch-date">Ngày học</label>
-                      <input
-                        id="sch-date"
-                        type="date"
-                        value={scheduleForm.eventDate}
-                        onChange={(e) =>
-                          setScheduleForm((prev) => ({ ...prev, eventDate: e.target.value }))
-                        }
-                      />
-                    </div>
-                    <ScheduleSlotField
-                      campusId={
-                        data.classes.find((cls) => cls.id === scheduleForm.classId)?.campusId
-                      }
-                      date={scheduleForm.eventDate}
-                      value={scheduleForm.timeSlot}
-                      onChange={(timeSlot) => setScheduleForm((prev) => ({ ...prev, timeSlot }))}
-                    />
-                  </div>
-                  <button type="submit" className="rp-btn rp-btn--primary">
-                    Xếp lịch học
-                  </button>
-                </form>
+            <div className="rp-stack">
+              <div className="sg-mode" role="group" aria-label="Cách xếp lịch">
+                <button
+                  className={`rp-btn rp-btn--${automatic ? 'outline' : 'navy'}`}
+                  aria-pressed={!automatic}
+                  onClick={() => {
+                    setAutomatic(false);
+                    setNotice(null);
+                    setError(null);
+                  }}
+                >
+                  Xếp từng buổi
+                </button>
+                <button
+                  className={`rp-btn rp-btn--${automatic ? 'navy' : 'outline'}`}
+                  aria-pressed={automatic}
+                  onClick={() => {
+                    setAutomatic(true);
+                    setNotice(null);
+                    setError(null);
+                  }}
+                >
+                  Tạo lịch tự động
+                </button>
               </div>
+              {automatic ? (
+                <ScheduleGenerator data={data} onSaved={loadOverview} />
+              ) : (
+                <div className="rp-two-col rp-two-col--weighted">
+                  <div className="rp-card rp-stack">
+                    <h2>Xếp lịch buổi học mới</h2>
+                    <form className="rp-form" onSubmit={(e) => void handleCreateSchedule(e)}>
+                      <div className="rp-field">
+                        <label htmlFor="sch-class">Lớp học</label>
+                        <select
+                          id="sch-class"
+                          value={scheduleForm.classId}
+                          onChange={(e) =>
+                            setScheduleForm((prev) => ({
+                              ...prev,
+                              classId: Number(e.target.value),
+                              timeSlot: '',
+                            }))
+                          }
+                        >
+                          {data.classes.map((cls) => (
+                            <option key={cls.id} value={cls.id}>
+                              {cls.classCode} — {cls.courseTitle}
+                              {cls.roomId && ` · ${cls.room} · ${cls.campus}`}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="rp-field">
+                        <label htmlFor="sch-title">Nội dung buổi học</label>
+                        <input
+                          id="sch-title"
+                          value={scheduleForm.title}
+                          onChange={(e) =>
+                            setScheduleForm((prev) => ({ ...prev, title: e.target.value }))
+                          }
+                          placeholder="Buổi 07: Reading Academic"
+                          required
+                        />
+                      </div>
+                      <div className="rp-form-grid">
+                        <div className="rp-field">
+                          <label htmlFor="sch-date">Ngày học</label>
+                          <input
+                            id="sch-date"
+                            type="date"
+                            value={scheduleForm.eventDate}
+                            onChange={(e) =>
+                              setScheduleForm((prev) => ({ ...prev, eventDate: e.target.value }))
+                            }
+                          />
+                        </div>
+                        <ScheduleSlotField
+                          campusId={
+                            data.classes.find((cls) => cls.id === scheduleForm.classId)?.campusId
+                          }
+                          date={scheduleForm.eventDate}
+                          value={scheduleForm.timeSlot}
+                          onChange={(timeSlot) =>
+                            setScheduleForm((prev) => ({ ...prev, timeSlot }))
+                          }
+                        />
+                      </div>
+                      <button type="submit" className="rp-btn rp-btn--primary">
+                        Xếp lịch học
+                      </button>
+                    </form>
+                  </div>
 
-              <div className="rp-card rp-stack">
-                <h2>Lịch học đã xếp</h2>
-                <div className="rp-table-wrap">
-                  <table className="rp-table">
-                    <thead>
-                      <tr>
-                        <th>Lớp</th>
-                        <th>Nội dung</th>
-                        <th>Ngày</th>
-                        <th>Ca học</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.schedules.map((sch) => (
-                        <tr key={sch.id}>
-                          <td>
-                            <code>{sch.classCode}</code>
-                          </td>
-                          <td>{sch.title}</td>
-                          <td>{sch.eventDate}</td>
-                          <td>{sch.timeSlot}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                  <div className="rp-card rp-stack">
+                    <h2>Lịch học đã xếp</h2>
+                    <div className="rp-table-wrap">
+                      <table className="rp-table">
+                        <thead>
+                          <tr>
+                            <th>Lớp</th>
+                            <th>Nội dung</th>
+                            <th>Ngày</th>
+                            <th>Ca học</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {data.schedules.map((sch) => (
+                            <tr key={sch.id}>
+                              <td>
+                                <code>{sch.classCode}</code>
+                              </td>
+                              <td>{sch.title}</td>
+                              <td>{sch.eventDate}</td>
+                              <td>{sch.timeSlot}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           )}
 

@@ -68,16 +68,20 @@ def list_calendar(conn: Connection) -> dict[str, list[dict[str, Any]]]:
     return {"campuses": campuses, "timeSlots": slots, "holidays": holidays}
 
 
-def update_study_days(
-    conn: Connection, user: dict[str, Any], campus_id: int, days: Any
-) -> None:
+def weekday_mask(days: Any) -> int:
     if (
         not isinstance(days, list) or not 1 <= len(days) <= 7
         or any(type(day) is not int or not 1 <= day <= 7 for day in days)
         or len(set(days)) != len(days)
     ):
         raise ApiError("VALIDATION_ERROR", "Chọn ít nhất một ngày học từ thứ Hai đến Chủ nhật, không lặp.")
-    mask = sum(1 << (day - 1) for day in days)
+    return sum(1 << (day - 1) for day in days)
+
+
+def update_study_days(
+    conn: Connection, user: dict[str, Any], campus_id: int, days: Any
+) -> None:
+    mask = weekday_mask(days)
     with transaction(conn):
         lock_campus(conn, campus_id)
         execute_stmt(conn, "UPDATE campuses SET study_days = %s WHERE id = %s", (mask, campus_id))
