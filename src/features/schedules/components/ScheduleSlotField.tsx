@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { useCatalog } from '../hooks/useCatalog';
 import { fetchCalendar } from '../services/calendar';
 import { campusCalendar, dayWarning, formatSlot } from '../utils/calendar';
@@ -10,6 +11,9 @@ interface Props {
 }
 
 export function ScheduleSlotField({ campusId, date, value, onChange }: Props) {
+  const baseId = useId();
+  const presetId = `${baseId}-preset`;
+  const slotId = `${baseId}-slot`;
   const { data, error, reload } = useCatalog(fetchCalendar);
   const calendar = data && campusCalendar(data, campusId);
   const slots = calendar?.timeSlots.filter((slot) => slot.active) ?? [];
@@ -18,10 +22,10 @@ export function ScheduleSlotField({ campusId, date, value, onChange }: Props) {
 
   return (
     <div className="rp-field">
-      <label htmlFor={slots.length ? 'sch-preset' : 'sch-slot'}>Ca học</label>
+      <label htmlFor={slots.length ? presetId : slotId}>Ca học</label>
       {slots.length > 0 && (
         <select
-          id="sch-preset"
+          id={presetId}
           value={selected ? value : ''}
           onChange={(e) => onChange(e.target.value)}
         >
@@ -35,7 +39,7 @@ export function ScheduleSlotField({ campusId, date, value, onChange }: Props) {
       )}
       {!selected && (
         <input
-          id="sch-slot"
+          id={slotId}
           aria-label="Khung giờ học"
           value={value}
           required

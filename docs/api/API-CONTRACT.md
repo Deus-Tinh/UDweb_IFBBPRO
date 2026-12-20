@@ -198,6 +198,18 @@ Quy tắc chính:
 - Phân quyền giáo viên dạy thay (Quy tắc #12): `GET /teacher/classes` trả thêm lớp có phân công dạy thay (`accessScope: 'substitute'`). `GET /teacher/classes/:id` chỉ trả buổi được phân công, ẩn điểm học viên, đặt `canManageGrades: false`, `canAddSchedules: false`. Điểm danh và bật/tắt check-in kiểm tra theo người thực dạy (`403 SESSION_ACCESS_DENIED` khi sai buổi); nhập điểm và thêm buổi vẫn chỉ cho GV chính hoặc Admin (`403 CLASS_ACCESS_DENIED`).
 - Phía học viên (`GET /student/dashboard`) nhận `teacherName`, `primaryTeacherName`, `isSubstitute`, `makeupForScheduleId`, `makeupForScheduleCode`, `replacedByScheduleId`, `replacedByScheduleCode` và **không** trả trường lý do riêng tư `reason`.
 
+### 2.11 Tra cứu thời khóa biểu trực quan (LH06)
+
+| Phương thức và đường dẫn   | Phân quyền                          | Tham số truy vấn                                                                                                                                                                                                                                         |
+| -------------------------- | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /schedules/timetable` | Admin, Giáo vụ, Giáo viên, Học viên | `view` (`day\|week\|month\|term`, mặc định `week`), `date` (`YYYY-MM-DD`), tùy chọn `fromDate`+`toDate` (tối đa 366 ngày), `campusId`, `roomId`, `classId`, `teacherId`, `status` (`all\|active\|scheduled\|ongoing\|completed\|cancelled\|rescheduled`) |
+
+Trả `{ view, anchorDate, fromDate, toDate, periodLabel, scope, summary, sessions, holidays, options }`:
+
+- `scope = 'all'` (Admin/Giáo vụ): xem toàn trung tâm và lọc đủ cơ sở, phòng, lớp, giáo viên.
+- `scope = 'teacher'` (Giáo viên): chỉ xem buổi mình là giáo viên thực dạy hiệu lực (gồm cả buổi được giao dạy thay, loại buổi đã giao cho người khác); gửi `teacherId` khác bản thân trả `403 FORBIDDEN`.
+- `scope = 'student'` (Học viên): tự động nhận lịch từ các lớp ghi danh `confirmed` (kèm `myAttendanceStatus`); hiển thị tên giáo viên dạy thay nhưng **không** trả lý do riêng tư `reason` hay `summary`.
+
 ---
 
 ## 3. Nhóm Endpoint DỰ KIẾN / CHƯA TRIỂN KHAI
@@ -210,7 +222,7 @@ Quy tắc chính:
   - `GET /announcements?featured=1`
   - `POST /consultations` (`consultation_requests`)
 - **AUTH04 (Sprint 1):** Quản lý hàng đợi `student_link_requests` (`GET /staff/student-link-requests`, `POST /staff/student-link-requests/:id/approve`, `POST /staff/student-link-requests/:id/reject`, quy trình đặt mật khẩu mới sau xác minh).
-- **Xếp lịch nâng cao & Điều phối (Sprint 2–7, `LH06`–`LH14`):** CRUD `academic_terms`, `intakes`, `teacher_leave_requests`, `substitution_requests`, `teacher_timesheets`, `session_logs`, `schedule_versions`, `schedule_generation_jobs`.
+- **Xếp lịch nâng cao & Điều phối (Sprint 2–7, `LH07`–`LH14`):** CRUD `academic_terms`, `intakes`, `teacher_leave_requests`, `substitution_requests`, `teacher_timesheets`, `session_logs`, `schedule_versions`, `schedule_generation_jobs`.
 
 ---
 

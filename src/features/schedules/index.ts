@@ -8,6 +8,7 @@ export { ScheduleGenerator } from './components/ScheduleGenerator';
 export { ScheduleRulesPanel } from './components/ScheduleRulesPanel';
 export { TeachingAvailability } from './components/TeachingAvailability';
 export { SessionAdjustmentsTable } from './components/SessionAdjustmentsTable';
+export { TimetablePanel } from './components/TimetablePanel';
 export {
   canAssignSubstitute,
   canCreateMakeup,

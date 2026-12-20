@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  CalendarBlank,
   CalendarCheck,
   CheckSquare,
   CreditCard,
@@ -36,7 +37,7 @@ import {
   StudentPromoView,
   StudentRegisterView,
 } from '@/features/students';
-import { formatEffectiveTeacher } from '@/features/schedules';
+import { formatEffectiveTeacher, TimetablePanel } from '@/features/schedules';
 import { RolePortalShell } from '@/layouts';
 import type { RolePortalNavItem, RolePortalSwitchLink } from '@/layouts';
 import { ROUTES } from '@/shared/constants';
@@ -49,6 +50,7 @@ type StudentSection =
   | 'mock-test'
   | 'tuition'
   | 'promotions'
+  | 'timetable'
   | 'schedules'
   | 'attendance'
   | 'grades';
@@ -60,6 +62,7 @@ const VALID_SECTIONS: StudentSection[] = [
   'mock-test',
   'tuition',
   'promotions',
+  'timetable',
   'schedules',
   'attendance',
   'grades',
@@ -72,6 +75,7 @@ const SECTION_TITLES: Record<StudentSection, string> = {
   'mock-test': 'Thi thử',
   tuition: 'Thanh toán',
   promotions: 'Ưu đãi học phí',
+  timetable: 'Thời khóa biểu',
   schedules: 'Lịch học & thi',
   attendance: 'Chuyên cần',
   grades: 'Điểm số',
@@ -267,6 +271,11 @@ export function StudentWorkspacePage() {
         badgeTone: 'hot',
       },
       {
+        id: 'timetable',
+        label: 'Thời khóa biểu',
+        icon: <CalendarBlank size={17} weight="bold" />,
+      },
+      {
         id: 'schedules',
         label: 'Lịch học & thi',
         icon: <CalendarCheck size={17} weight="bold" />,
@@ -365,6 +374,8 @@ export function StudentWorkspacePage() {
         <ProfilePanel onProfileUpdated={setProfile} />
       ) : activeSection === 'mock-test' ? (
         <StudentMockTestView />
+      ) : activeSection === 'timetable' ? (
+        <TimetablePanel role="student" />
       ) : loading ? (
         <div className="rp-card" role="status">
           Đang tải thông tin học tập...

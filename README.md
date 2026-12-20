@@ -193,6 +193,8 @@ Hệ thống kiểm tra xung đột khi xếp buổi lẻ, xem trước và lưu
 
 Tại **Giáo vụ → Xếp lịch học**, có thể **Dời buổi**, **Dạy thay**, **Hủy buổi**, **Xếp bù** và xem **Lịch sử** liên kết buổi gốc – buổi bù kèm các lần đổi giáo viên. Mọi điều chỉnh đều kiểm tra lại ràng buộc, khóa buổi đã chốt/đã điểm danh và cập nhật ngày kết thúc lớp. Giáo viên dạy thay chỉ được điểm danh và mở check-in trên đúng buổi được giao; học viên thấy tên giáo viên dạy thay nhưng không thấy lý do nội bộ.
 
+Mục **Thời khóa biểu** có mặt trên cả 4 cổng (`Admin`, `Giáo vụ`, `Giáo viên`, `Học viên`) để tra cứu trực quan theo **Ngày**, **Tuần**, **Tháng** và **Kỳ** (lọc theo cơ sở, phòng, lớp, giáo viên, trạng thái và hiển thị ngày nghỉ lễ). Giáo viên chỉ xem lịch thực dạy của mình; học viên tự nhận lịch từ các lớp ghi danh `confirmed`.
+
 #### Chạy bộ kiểm thử QA cô lập
 
 Runner QA mặc định tự tạo DB tạm riêng cho từng lần chạy (`ifbbpro_qa_<8hex>_qa`, và `ifbbpro_legacy_<8hex>_qa` cho suite nâng cấp legacy) rồi tự dọn khi kết thúc — không ghi lên `ifbbpro_center` và không tự xóa DB dùng chung:

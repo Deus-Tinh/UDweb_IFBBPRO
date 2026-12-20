@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
+  CalendarBlank,
   CalendarCheck,
   ChalkboardTeacher,
   CheckSquare,
@@ -40,6 +41,7 @@ import {
   formatEffectiveTeacher,
   formatSessionStatusVi,
   TeachingAvailability,
+  TimetablePanel,
 } from '@/features/schedules';
 import { RolePortalShell } from '@/layouts';
 import type { RolePortalNavItem, RolePortalSwitchLink } from '@/layouts';
@@ -47,12 +49,20 @@ import { ROUTES } from '@/shared/constants';
 import { HttpClientError } from '@/shared/services';
 
 type TeacherSection =
-  'overview' | 'profile' | 'classes' | 'schedules' | 'availability' | 'attendance' | 'grades';
+  | 'overview'
+  | 'profile'
+  | 'classes'
+  | 'timetable'
+  | 'schedules'
+  | 'availability'
+  | 'attendance'
+  | 'grades';
 
 const VALID_SECTIONS: TeacherSection[] = [
   'overview',
   'profile',
   'classes',
+  'timetable',
   'schedules',
   'availability',
   'attendance',
@@ -63,6 +73,7 @@ const SECTION_TITLES: Record<TeacherSection, string> = {
   overview: 'Tổng quan',
   profile: 'Hồ sơ cá nhân',
   classes: 'Lớp giảng dạy',
+  timetable: 'Thời khóa biểu',
   schedules: 'Lịch dạy & Check-in',
   availability: 'Giờ rảnh và bận',
   attendance: 'Điểm danh lớp',
@@ -372,6 +383,11 @@ export function TeacherWorkspacePage() {
         badge: classes.length || undefined,
       },
       {
+        id: 'timetable',
+        label: 'Thời khóa biểu',
+        icon: <CalendarBlank size={17} weight="bold" />,
+      },
+      {
         id: 'schedules',
         label: isStaff ? 'Lịch học lớp' : 'Lịch dạy & Check-in',
         icon: <CalendarCheck size={17} weight="bold" />,
@@ -481,6 +497,8 @@ export function TeacherWorkspacePage() {
         <ProfilePanel onProfileUpdated={setProfile} />
       ) : activeSection === 'availability' ? (
         <TeachingAvailability />
+      ) : activeSection === 'timetable' ? (
+        <TimetablePanel role="teacher" />
       ) : loading ? (
         <div className="rp-card" role="status">
           Đang tải danh sách lớp giảng dạy...
