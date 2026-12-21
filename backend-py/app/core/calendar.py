@@ -91,7 +91,7 @@ def update_study_days(
         )
 
 
-def _clock(value: Any) -> str:
+def validate_clock(value: Any) -> str:
     if not isinstance(value, str) or not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", value):
         raise ApiError("VALIDATION_ERROR", "Giờ học phải đúng định dạng HH:mm.")
     return value
@@ -102,8 +102,8 @@ def save_time_slot(
 ) -> int:
     campus_id = positive_int(body.get("campusId"), "ID cơ sở")
     code = validate_code(body.get("slotCode"), "Mã ca")
-    start = _clock(body.get("startTime"))
-    end = _clock(body.get("endTime"))
+    start = validate_clock(body.get("startTime"))
+    end = validate_clock(body.get("endTime"))
     active = validate_active(body.get("active"))
     if start >= end:
         raise ApiError("VALIDATION_ERROR", "Giờ kết thúc phải sau giờ bắt đầu.")

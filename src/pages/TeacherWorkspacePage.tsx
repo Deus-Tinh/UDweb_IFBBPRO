@@ -4,6 +4,7 @@ import {
   CalendarCheck,
   ChalkboardTeacher,
   CheckSquare,
+  Clock,
   GraduationCap,
   SquaresFour,
   UserCircle,
@@ -35,18 +36,21 @@ import type {
   UserRole,
 } from '@/features/auth';
 import { TeacherOverviewView } from '@/features/teachers';
+import { TeachingAvailability } from '@/features/schedules';
 import { RolePortalShell } from '@/layouts';
 import type { RolePortalNavItem, RolePortalSwitchLink } from '@/layouts';
 import { ROUTES } from '@/shared/constants';
 import { HttpClientError } from '@/shared/services';
 
-type TeacherSection = 'overview' | 'profile' | 'classes' | 'schedules' | 'attendance' | 'grades';
+type TeacherSection =
+  'overview' | 'profile' | 'classes' | 'schedules' | 'availability' | 'attendance' | 'grades';
 
 const VALID_SECTIONS: TeacherSection[] = [
   'overview',
   'profile',
   'classes',
   'schedules',
+  'availability',
   'attendance',
   'grades',
 ];
@@ -56,6 +60,7 @@ const SECTION_TITLES: Record<TeacherSection, string> = {
   profile: 'Hồ sơ cá nhân',
   classes: 'Lớp giảng dạy',
   schedules: 'Lịch dạy & Check-in',
+  availability: 'Giờ rảnh và bận',
   attendance: 'Điểm danh lớp',
   grades: 'Nhập điểm',
 };
@@ -94,7 +99,9 @@ export function TeacherWorkspacePage() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const activeSection = parseTeacherSection(searchParams.get('section'));
+  const requestedSection = parseTeacherSection(searchParams.get('section'));
+  const activeSection =
+    requestedSection === 'availability' && user?.role !== 'teacher' ? 'overview' : requestedSection;
 
   const [classes, setClasses] = useState<ClassOverviewRow[]>([]);
   const [profile, setProfile] = useState<UserProfileData | null>(null);
@@ -358,6 +365,15 @@ export function TeacherWorkspacePage() {
         icon: <CalendarCheck size={17} weight="bold" />,
         badge: detail?.schedules.length || undefined,
       },
+      ...(user?.role === 'teacher'
+        ? [
+            {
+              id: 'availability',
+              label: 'Giờ rảnh và bận',
+              icon: <Clock size={17} weight="bold" />,
+            },
+          ]
+        : []),
       {
         id: 'attendance',
         label: isStaff ? 'Tình hình điểm danh' : 'Điểm danh lớp',
@@ -369,7 +385,7 @@ export function TeacherWorkspacePage() {
         icon: <GraduationCap size={17} weight="bold" />,
       },
     ],
-    [classes.length, detail?.schedules.length, isStaff],
+    [classes.length, detail?.schedules.length, isStaff, user?.role],
   );
 
   const switchLinks: RolePortalSwitchLink[] = useMemo(() => {
@@ -445,6 +461,8 @@ export function TeacherWorkspacePage() {
 
       {activeSection === 'profile' ? (
         <ProfilePanel onProfileUpdated={setProfile} />
+      ) : activeSection === 'availability' ? (
+        <TeachingAvailability />
       ) : loading ? (
         <div className="rp-card" role="status">
           Đang tải danh sách lớp giảng dạy...

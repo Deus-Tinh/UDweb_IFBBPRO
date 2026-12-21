@@ -1,10 +1,10 @@
 # Từ điển Dữ liệu (Data Dictionary) — IFBBPRO (`ifbbpro_center`)
 
-Tài liệu liệt kê chi tiết khóa chính, khóa ngoại, chỉ mục, trạng thái, quy tắc toàn vẹn và các lỗi đã ghi nhận cho **22 bảng đã triển khai**, cùng đặc tả tóm tắt cho **nhóm bảng mở rộng dự kiến (CHƯA triển khai)**.
+Tài liệu liệt kê chi tiết khóa chính, khóa ngoại, chỉ mục, trạng thái, quy tắc toàn vẹn và các lỗi đã ghi nhận cho **24 bảng đã triển khai**, cùng đặc tả tóm tắt cho **nhóm bảng mở rộng dự kiến (CHƯA triển khai)**.
 
 ---
 
-## 1. 22 Bảng ĐÃ TRIỂN KHAI
+## 1. 24 Bảng ĐÃ TRIỂN KHAI
 
 | Bảng                        | Mục đích                                                    | PK & FK (`ON DELETE`)                                                                                                                                      | Quan hệ & `UNIQUE`                                                                               | Index chính                                                                                                                   | Enum trạng thái & Quy tắc Nullable                                                                                                                                                                      | Transaction, Locking & Lỗi đã ghi nhận                                                                                                                                                                           |
 | :-------------------------- | :---------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -42,14 +42,20 @@ Tài liệu liệt kê chi tiết khóa chính, khóa ngoại, chỉ mục, tr�
 - `schedules.time_slot_id` tham chiếu `time_slots.id` (RESTRICT), có thể NULL. `time_slot`, `start_at`, `end_at` giữ giờ thực tế đã xếp ngay cả khi danh mục ca thay đổi.
 - `holidays` có PK `id`, FK `campus_id → campuses.id` (CASCADE), `holiday_date`, `title`. NULL là nghỉ toàn trung tâm. Cột ảo `campus_scope = COALESCE(campus_id, 0)` bảo đảm khóa duy nhất `(holiday_date, campus_scope)` áp dụng cho cả nghỉ chung.
 
+### Điều kiện xếp lịch (LH04)
+
+- `teacher_qualifications` có PK `id`, FK `teacher_id → teachers.id` (CASCADE) và `course_id → courses.id` (RESTRICT). Khóa duy nhất `uq_teacher_course` trên cặp `(teacher_id, course_id)`. Chưa có dòng nào cho giáo viên thì dùng phân công của lớp.
+- `teacher_availability` có PK `id` và FK `teacher_id → teachers.id` (CASCADE). Khóa duy nhất `uq_teacher_availability` gồm giáo viên, `day_of_week` (thứ ISO 1–7), `start_time`, `end_time` và `availability_type` (`available` hoặc `unavailable`). Giờ bắt đầu trước giờ kết thúc trong cùng ngày. Lưu giờ cụ thể để khai báo được cả một phần ca.
+- `teachers.max_daily_minutes` và `teachers.max_weekly_minutes` là `SMALLINT UNSIGNED` nhận 1–1.440 và 1–10.080. Giá trị NULL bỏ giới hạn tương ứng.
+- `courses.required_equipment` là `VARCHAR(500)` mặc định rỗng. Mỗi tên thiết bị phân cách bằng dấu phẩy phải có trong `rooms.equipment`, bỏ khoảng trắng đầu cuối và không phân biệt hoa thường.
+- `campuses.travel_minutes` là `SMALLINT UNSIGNED` nhận 0–1.440, mặc định 0. Khi đổi cơ sở lấy số phút lớn hơn giữa nơi đi và nơi đến.
+
 ## 2. Bảng đề xuất mở rộng (CHƯA TRIỂN KHAI)
 
 | Ưu tiên | Bảng đề xuất               | Mục đích                                    | Khóa & Ràng buộc chính dự kiến                                                       | Kế hoạch   |
 | :------ | :------------------------- | :------------------------------------------ | :----------------------------------------------------------------------------------- | :--------- |
 | **P0**  | `academic_terms`           | Năm học / học kỳ                            | `PK: id`, `UNIQUE(term_code)`, `start_date < end_date`                               | Sprint 0/2 |
 | **P0**  | `intakes`                  | Đợt khai giảng thuộc học kỳ                 | `PK: id`, `FK: term_id -> academic_terms.id (RESTRICT)`, `UNIQUE(intake_code)`       | Sprint 2   |
-| **P0**  | `teacher_availability`     | Khung giờ rảnh/bận ưu tiên của GV           | `PK: id`, `FK: teacher_id`, `time_slot_id`                                           | Sprint 1–2 |
-| **P0**  | `teacher_qualifications`   | Chuyên môn & khóa học GV được phép dạy      | `PK: id`, `UNIQUE(teacher_id, course_id)`                                            | Sprint 1   |
 | **P0**  | `session_assignments`      | GV được phân công / thực dạy theo từng buổi | `PK: id`, `FK: schedule_id`, `teacher_id`, `assignment_role` (`primary\|substitute`) | Sprint 0/3 |
 | **P1**  | `teacher_leave_requests`   | Đơn xin nghỉ dạy của GV                     | `PK: id`, `FK: teacher_id`, `approved_by_user_id`                                    | Sprint 5   |
 | **P1**  | `substitution_requests`    | Đề xuất & xác nhận GV dạy thay              | `PK: id`, `FK: leave_request_id`, `schedule_id`, `substitute_teacher_id`             | Sprint 5   |

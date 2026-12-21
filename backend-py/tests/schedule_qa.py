@@ -46,7 +46,10 @@ class ScheduleQA(TestTracker):
 
     def cleanup(self) -> None:
         try:
-            for table in ("schedules", "classes", "time_slots", "holidays", "room_closures", "rooms", "campuses"):
+            for table in (
+                "schedules", "classes", "time_slots", "holidays", "room_closures", "rooms",
+                "campuses", "teachers", "courses", "students",
+            ):
                 for target, target_id in self.created:
                     if table == target:
                         execute_stmt(self.conn, f"DELETE FROM {table} WHERE id = %s", (target_id,))

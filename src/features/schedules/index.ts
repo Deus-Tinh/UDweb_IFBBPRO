@@ -5,3 +5,5 @@ export { ClassRoomFields } from './components/ClassRoomFields';
 export { CalendarPanel } from './components/CalendarPanel';
 export { ScheduleSlotField } from './components/ScheduleSlotField';
 export { ScheduleGenerator } from './components/ScheduleGenerator';
+export { ScheduleRulesPanel } from './components/ScheduleRulesPanel';
+export { TeachingAvailability } from './components/TeachingAvailability';

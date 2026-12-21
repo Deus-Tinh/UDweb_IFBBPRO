@@ -9,6 +9,7 @@ from app.core.audit import record_audit_log_strict
 from app.core.auth import is_valid_ymd_date
 from app.core.calendar import weekday_mask
 from app.core.facilities import lock_available_room, positive_int
+from app.core.schedule_conflicts import schedule_mutex, validate_sessions
 from app.core.schedule_helpers import insert_class_session
 from app.db import execute_stmt, query_all, query_one, query_scalar, transaction
 from app.responses import ApiError
@@ -37,7 +38,8 @@ def _lock_class(conn: Connection, class_id: int) -> dict[str, Any]:
     if query_scalar(
         conn,
         """SELECT id FROM schedules WHERE class_id = %s AND schedule_type = 'class_session'
-           AND (session_status NOT IN ('cancelled','rescheduled') OR is_locked = 1) LIMIT 1""",
+           AND (session_status NOT IN ('cancelled','rescheduled') OR is_locked = 1)
+           LIMIT 1 LOCK IN SHARE MODE""",
         (class_id,),
     ):
         raise ApiError(
@@ -137,7 +139,7 @@ def plan_class_schedule(
                  or not isinstance(body.get("expectedTimeSlot"), str)):
         raise ApiError("VALIDATION_ERROR", "Vui lòng xem trước lịch trước khi lưu.")
 
-    with transaction(conn):
+    with schedule_mutex(conn), transaction(conn):
         cls = _lock_class(conn, class_id)
         campus, room = lock_available_room(conn, cls["room_id"], cls["max_students"])
         if days & ~campus["study_days"]:
@@ -147,6 +149,10 @@ def plan_class_schedule(
         location = f"{room} - {campus['name']}"
         sessions, skipped = _build_sessions(
             conn, cls, campus["id"], start_date, days, count, start, end
+        )
+        dates = [date.fromisoformat(session["eventDate"]) for session in sessions]
+        validate_sessions(
+            conn, class_id, [(datetime.combine(day, start), datetime.combine(day, end)) for day in dates]
         )
         end_date = sessions[-1]["eventDate"]
         result = {

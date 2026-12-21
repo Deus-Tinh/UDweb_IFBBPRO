@@ -68,8 +68,11 @@ def main() -> int:
             "Sunday allowed, inactive slot not linked",
         )
         check("admin", "PATCH", slot_path, 200, {**slot, "endTime": "09:15"})
-        alt = check("staff", "POST", staff_path, 201, {**booking, "classId": other_cls})["id"]
-        old = check("staff", "POST", staff_path, 201, {**booking, "classId": legacy})["id"]
+        # The three classes use one teacher. Keep the same holiday date but distinct intervals.
+        alt = check("staff", "POST", staff_path, 201,
+                    {**booking, "classId": other_cls, "timeSlot": "09:00 - 10:30"})["id"]
+        old = check("staff", "POST", staff_path, 201,
+                    {**booking, "classId": legacy, "timeSlot": "10:30 - 12:00"})["id"]
         execute_stmt(conn, "UPDATE schedules SET session_status = 'ongoing' WHERE id = %s", (alt,))
         for state in ("cancelled", "rescheduled", "completed"):
             excluded = check("staff", "POST", staff_path, 201, {**booking, "timeSlot": "13:00 - 15:00"})["id"]
@@ -117,7 +120,7 @@ def main() -> int:
             "Slot edits and holidays leave published session snapshots unchanged",
         )
         check("admin", "PATCH", global_path, 200, {**global_holiday, "holidayDate": "2040-05-14"})
-        check("staff", "POST", staff_path, 201, {**booking, "classId": legacy})
+        check("staff", "POST", staff_path, 201, {**booking, "classId": legacy, "timeSlot": "12:00 - 13:00"})
         check("staff", "DELETE", global_path, 403)
         check("admin", "DELETE", global_path, 200)
         check("admin", "DELETE", global_path, 404)

@@ -13,6 +13,7 @@ from app.core.audit import record_audit_log, record_audit_log_strict
 from app.core.auth import is_valid_ymd_date, require_auth, require_roles
 from app.core.calendar import list_calendar
 from app.core.facilities import list_facilities, lock_available_room, positive_int
+from app.core.schedule_conflicts import schedule_mutex, validate_enrollment
 from app.core.schedule_generation import plan_class_schedule
 from app.core.schedule_helpers import (
     create_class_session,
@@ -624,6 +625,13 @@ def staff_decide_enrollment(
             400,
         )
 
+    with schedule_mutex(conn):
+        return _decide_enrollment(conn, user, enrollment_id, decision)
+
+
+def _decide_enrollment(
+    conn: Connection, user: dict[str, Any], enrollment_id: int, decision: str
+) -> JSONResponse:
     begin_tx(conn)
     try:
         enr = query_one(
@@ -708,6 +716,7 @@ def staff_decide_enrollment(
             )
 
         # decision == 'confirmed': freeze fee, confirm enrollment, create strictly 1 invoice
+        validate_enrollment(conn, enr["class_id"], enr["student_id"])
         fee = (
             int(enr["quoted_fee"])
             if enr["quoted_fee"] is not None

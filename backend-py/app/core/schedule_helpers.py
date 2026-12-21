@@ -12,6 +12,7 @@ from app.config import load_app_config
 from app.core.audit import record_audit_log_strict
 from app.core.calendar import resolve_session_slot
 from app.core.facilities import lock_available_room
+from app.core.schedule_conflicts import schedule_mutex, validate_sessions
 from app.db import execute_stmt, query_one, serialize_row, transaction
 from app.responses import ApiError
 
@@ -128,7 +129,7 @@ def create_class_session(
     checkin_open: int = 0,
 ) -> tuple[int, str]:
     """Staff and teacher flows must enforce the same room rules at write time."""
-    with transaction(conn):
+    with schedule_mutex(conn), transaction(conn):
         cls = query_one(
             conn,
             "SELECT room_id, max_students FROM classes WHERE id = %s FOR UPDATE",
@@ -142,6 +143,9 @@ def create_class_session(
             campus, room = lock_available_room(conn, room_id, cls["max_students"], bounds)
             location = f"{room} - {campus['name']}"
         slot_id = resolve_session_slot(conn, campus, event_date, bounds)
+        validate_sessions(
+            conn, class_id, [(datetime.fromisoformat(bounds["startAt"]), datetime.fromisoformat(bounds["endAt"]))]
+        )
 
         summary = (
             "Buổi học được cập nhật từ khu vực giảng dạy."
