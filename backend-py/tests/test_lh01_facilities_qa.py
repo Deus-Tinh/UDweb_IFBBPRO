@@ -1,48 +1,18 @@
 from __future__ import annotations
 
 import secrets
-from typing import Any
 
-from qa_helpers import TestTracker, enforce_isolated_qa_env, http_json, parallel_post
+from schedule_qa import ScheduleQA
+from qa_helpers import parallel_post
 
-from app.core.auth import issue_access_token
-from app.db import create_connection, execute_stmt, query_one, query_scalar
+from app.db import query_one, query_scalar
 
 
 def main() -> int:
-    api = enforce_isolated_qa_env("test_lh01_facilities_qa.py")
-    t = TestTracker()
-    conn = create_connection()
+    t = ScheduleQA("test_lh01_facilities_qa.py")
+    check, conn = t.check, t.conn
     tag = "LH01-" + secrets.token_hex(5).upper()
-    tokens: dict[str, str] = {}
-    created: set[tuple[str, int]] = set()
-
-    def check(
-        role: str, method: str, path: str, status: int, body: dict[str, Any] | None = None,
-        code: str | None = None,
-    ) -> dict[str, Any]:
-        response = http_json(api, method, path, body, tokens.get(role))
-        payload = response["body"]
-        ok = response["status"] == status and (code is None or payload.get("code") == code)
-        label = f"{role} {method} {path} -> {status} {code or ''}"
-        t.assert_true(ok, label if ok else f"{label} (got {response['status']} {payload.get('code')})")
-        data = payload.get("data", {})
-        if method == "POST" and response["status"] == 201:
-            created.add((path.rsplit("/", 1)[-1].replace("-", "_"), data["id"]))
-        return data
-
     try:
-        for role in ("admin", "staff", "teacher", "student"):
-            row = query_one(
-                conn,
-                """SELECT id, email, role, session_version FROM users
-                   WHERE role = %s AND is_active = 1 ORDER BY id LIMIT 1""",
-                (role,),
-            )
-            assert row
-            tokens[role] = issue_access_token(row)
-            if role == "teacher":
-                teacher_id = query_scalar(conn, "SELECT id FROM teachers WHERE user_id = %s", (row["id"],))
 
         campus = {"campusCode": tag.lower(), "name": "Cơ sở 1", "active": True}
         check("anon", "GET", "/staff/facilities", 401)
@@ -70,7 +40,7 @@ def main() -> int:
         check("staff", "PATCH", room_path, 403, room)
         check("admin", "PATCH", room_path, 200, {**room, "active": False})
 
-        cls = {"courseId": 1, "classCode": tag, "teacherId": teacher_id, "roomId": room_id,
+        cls = {"courseId": 1, "classCode": tag, "teacherId": t.teacher_id, "roomId": room_id,
                "room": "ignore", "startDate": "2030-01-01"}
         check("staff", "POST", "/staff/classes", 409, cls, "ROOM_INACTIVE")
         check("admin", "PATCH", room_path, 200, room)
@@ -94,10 +64,10 @@ def main() -> int:
         check("admin", "POST", closures, 400, {**closure, "endAt": closure["startAt"]})
         check("admin", "POST", closures, 400, {**closure, "startAt": "2030-01-02T08:00Z"})
         check("admin", "POST", closures, 400, {**closure, "reason": " "})
-        race = parallel_post(api, closures, closure, tokens["admin"])
+        race = parallel_post(t.api, closures, closure, t.tokens["admin"])
         t.assert_true(sorted(r["status"] for r in race) == [201, 409], "Concurrent overlap rejected")
         closure_id = next(r["body"]["data"]["id"] for r in race if r["status"] == 201)
-        created.add(("room_closures", closure_id))
+        t.created.add(("room_closures", closure_id))
         closure_path = f"{closures}/{closure_id}"
         check("admin", "PATCH", closure_path, 400, {**closure, "roomId": other["id"]})
         check("admin", "PATCH", closure_path, 200, {**closure, "reason": "Thay loa"})
@@ -139,13 +109,7 @@ def main() -> int:
             "Only successful closure create, edit and delete are audited",
         )
     finally:
-        for table in ("schedules", "classes", "room_closures", "rooms", "campuses"):
-            for target, target_id in created:
-                if table == target:
-                    execute_stmt(conn, f"DELETE FROM {table} WHERE id = %s", (target_id,))
-                    execute_stmt(conn, "DELETE FROM audit_logs WHERE target_table = %s AND target_id = %s",
-                                 (table, target_id))
-        conn.close()
+        t.cleanup()
     print(f"Summary: passed={t.passed}, failed={t.failed}")
     return 0 if not t.failed else 1
 

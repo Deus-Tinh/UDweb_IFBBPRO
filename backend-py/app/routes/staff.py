@@ -11,6 +11,7 @@ from pymysql.connections import Connection
 
 from app.core.audit import record_audit_log, record_audit_log_strict
 from app.core.auth import is_valid_ymd_date, require_auth, require_roles
+from app.core.calendar import list_calendar
 from app.core.facilities import list_facilities, lock_available_room, positive_int
 from app.core.schedule_helpers import (
     create_class_session,
@@ -69,6 +70,15 @@ def staff_list_facilities(
     return success_response(list_facilities(conn))
 
 
+@router.get("/calendar")
+def staff_calendar(
+    request: Request,
+    conn: Connection = Depends(get_db),
+) -> JSONResponse:
+    _require_staff_or_admin(request, conn)
+    return success_response(list_calendar(conn))
+
+
 @router.get("/overview")
 def staff_overview(
     request: Request,
@@ -99,12 +109,13 @@ def staff_overview(
             conn,
             """SELECT c.id, c.class_code AS classCode, c.course_id AS courseId, co.title AS courseTitle,
                       c.teacher_id AS teacherId, t.full_name AS teacherName,
-                      c.campus, c.room, c.room_id AS roomId, c.start_date AS startDate,
+                      c.campus, r.campus_id AS campusId, c.room, c.room_id AS roomId, c.start_date AS startDate,
                       c.max_students AS maxStudents, c.status,
                       (SELECT COUNT(*) FROM enrollments e WHERE e.class_id = c.id AND e.status IN ('confirmed', 'pending')) AS studentCount
                FROM classes c
                JOIN courses co ON co.id = c.course_id
                LEFT JOIN teachers t ON t.id = c.teacher_id
+               LEFT JOIN rooms r ON r.id = c.room_id
                ORDER BY c.id DESC""",
         )
     )
@@ -270,7 +281,8 @@ def staff_create_class(
 
     with transaction(conn):
         if room_id is not None:
-            campus, room = lock_available_room(conn, room_id, max_students)
+            campus_row, room = lock_available_room(conn, room_id, max_students)
+            campus = campus_row["name"]
         new_id, _ = execute_stmt(
             conn,
             """INSERT INTO classes

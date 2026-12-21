@@ -11,14 +11,14 @@ from app.db import execute_stmt, query_all, query_one, transaction
 from app.responses import ApiError, parse_strict_int
 
 
-def _text(value: Any, label: str, limit: int, *, required: bool = True) -> str:
+def validate_text(value: Any, label: str, limit: int, *, required: bool = True) -> str:
     if not isinstance(value, str) or (required and not value.strip()) or len(value.strip()) > limit:
         raise ApiError("VALIDATION_ERROR", f"{label} không hợp lệ (tối đa {limit} ký tự).")
     return value.strip()
 
 
-def _code(value: Any, label: str) -> str:
-    code = _text(value, label, 32)
+def validate_code(value: Any, label: str) -> str:
+    code = validate_text(value, label, 32)
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", code):
         raise ApiError(
             "VALIDATION_ERROR",
@@ -27,7 +27,7 @@ def _code(value: Any, label: str) -> str:
     return code.upper()
 
 
-def _active(value: Any) -> bool:
+def validate_active(value: Any) -> bool:
     if not isinstance(value, bool):
         raise ApiError("VALIDATION_ERROR", "Trạng thái hoạt động không hợp lệ.")
     return value
@@ -74,7 +74,7 @@ def list_facilities(conn: Connection) -> dict[str, list[dict[str, Any]]]:
     return {"campuses": campuses, "rooms": rooms, "closures": closures}
 
 
-def _lock_campus(conn: Connection, campus_id: int) -> dict[str, Any]:
+def lock_campus(conn: Connection, campus_id: int) -> dict[str, Any]:
     campus = query_one(
         conn, "SELECT * FROM campuses WHERE id = %s FOR UPDATE", (campus_id,)
     )
@@ -102,9 +102,9 @@ def _lock_closure(conn: Connection, closure_id: int) -> dict[str, Any]:
 def save_campus(
     conn: Connection, user: dict[str, Any], body: dict[str, Any], campus_id: int | None = None
 ) -> int:
-    code = _code(body.get("campusCode"), "Mã cơ sở")
-    name = _text(body.get("name"), "Tên cơ sở", 120)
-    active = _active(body.get("active"))
+    code = validate_code(body.get("campusCode"), "Mã cơ sở")
+    name = validate_text(body.get("name"), "Tên cơ sở", 120)
+    active = validate_active(body.get("active"))
     with transaction(conn):
         if campus_id is None:
             action = "CREATE_CAMPUS"
@@ -114,7 +114,7 @@ def save_campus(
             )
         else:
             action = "UPDATE_CAMPUS"
-            campus = _lock_campus(conn, campus_id)
+            campus = lock_campus(conn, campus_id)
             if campus["campus_code"] != code:
                 raise ApiError("VALIDATION_ERROR", "Không thể đổi mã cơ sở.")
             execute_stmt(
@@ -132,14 +132,14 @@ def save_room(
     conn: Connection, user: dict[str, Any], body: dict[str, Any], room_id: int | None = None
 ) -> int:
     campus_id = positive_int(body.get("campusId"), "ID cơ sở")
-    code = _code(body.get("roomCode"), "Mã phòng")
+    code = validate_code(body.get("roomCode"), "Mã phòng")
     capacity = positive_int(body.get("capacity"), "Sức chứa", 65535)
-    equipment = _text(body.get("equipment", ""), "Thiết bị", 500, required=False)
-    active = _active(body.get("active"))
+    equipment = validate_text(body.get("equipment", ""), "Thiết bị", 500, required=False)
+    active = validate_active(body.get("active"))
     with transaction(conn):
         if room_id is None:
             action = "CREATE_ROOM"
-            _lock_campus(conn, campus_id)
+            lock_campus(conn, campus_id)
             room_id, _ = execute_stmt(
                 conn,
                 """INSERT INTO rooms (campus_id, room_code, capacity, equipment, is_active)
@@ -191,7 +191,7 @@ def save_closure(
 ) -> int:
     room_id = positive_int(body.get("roomId"), "ID phòng")
     start, end = _local_time(body.get("startAt")), _local_time(body.get("endAt"))
-    reason = _text(body.get("reason"), "Lý do ngừng sử dụng", 255)
+    reason = validate_text(body.get("reason"), "Lý do ngừng sử dụng", 255)
     if start >= end:
         raise ApiError("VALIDATION_ERROR", "Giờ kết thúc phải sau giờ bắt đầu.")
     with transaction(conn):
@@ -249,10 +249,10 @@ def delete_closure(conn: Connection, user: dict[str, Any], closure_id: int) -> N
 
 def lock_available_room(
     conn: Connection, room_id: int, max_students: int, bounds: dict[str, str] | None = None
-) -> tuple[str, str]:
+) -> tuple[dict[str, Any], str]:
     """Called inside the class/session transaction before writing its room snapshot."""
     room = _lock_room(conn, room_id)
-    campus = _lock_campus(conn, room["campus_id"])
+    campus = lock_campus(conn, room["campus_id"])
     if not room["is_active"] or not campus["is_active"]:
         raise ApiError("ROOM_INACTIVE", "Phòng học hoặc cơ sở đã ngừng hoạt động.", 409)
     if max_students > room["capacity"]:
@@ -261,4 +261,4 @@ def lock_available_room(
         )
     if bounds and _has_closure(conn, room_id, bounds["startAt"], bounds["endAt"]):
         raise ApiError("ROOM_CLOSED", "Phòng ngừng sử dụng trong thời gian này.", 409)
-    return campus["name"], room["room_code"]
+    return campus, room["room_code"]

@@ -671,6 +671,33 @@ def main() -> int:
             and original == {"room": "P101", "room_id": None, "location": "CS1 - P101", "session_room_id": None},
             "LH01 rerun preserves facilities and legacy locations without assuming room identity",
         )
+
+        calendar_mig = facilities_mig.with_name("20261219_lh02_calendar.sql")
+        execute_sql_file_on_db(target_conn, legacy_db, calendar_mig)
+        with target_conn.cursor() as cursor:
+            cursor.execute("SELECT study_days FROM campuses WHERE campus_code='CS1'")
+            default_days = cursor.fetchone()["study_days"]
+            cursor.execute("UPDATE campuses SET study_days=31 WHERE campus_code='CS1'")
+            cursor.execute(
+                """INSERT INTO time_slots (campus_id, slot_code, start_time, end_time)
+                   SELECT id, 'EVENING', '18:30', '20:30' FROM campuses WHERE campus_code='CS1'"""
+            )
+            cursor.execute("INSERT INTO holidays (holiday_date, title) VALUES ('2030-01-01','Test')")
+        execute_sql_file_on_db(target_conn, legacy_db, calendar_mig)
+        with target_conn.cursor() as cursor:
+            cursor.execute(
+                """SELECT c.study_days, h.campus_scope, s.time_slot, s.time_slot_id
+                   FROM campuses c JOIN time_slots t ON t.campus_id = c.id
+                   CROSS JOIN holidays h CROSS JOIN schedules s
+                   WHERE c.campus_code='CS1' AND t.slot_code='EVENING' AND s.id=1"""
+            )
+            after_rerun = cursor.fetchone()
+        t.assert_true(
+            default_days == 127 and after_rerun == {
+                "study_days": 31, "campus_scope": 0, "time_slot": "18:30 - 20:30", "time_slot_id": None
+            },
+            "LH02 rerun preserves edited calendar, global holiday, and original session times",
+        )
     finally:
         if target_conn is not None:
             target_conn.close()

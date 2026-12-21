@@ -75,3 +75,21 @@ export function CatalogDialog({
     </dialog>
   );
 }
+
+export function CodeField({ label, code }: { label: string; code?: string }) {
+  return (
+    <div className="rbac-field">
+      <label htmlFor="facility-code">{label}</label>
+      <input
+        id="facility-code"
+        name="code"
+        required
+        readOnly={!!code}
+        defaultValue={code}
+        maxLength={32}
+        pattern="[A-Za-z0-9][A-Za-z0-9._\-]*"
+        title="Bắt đầu bằng chữ hoặc số. Chỉ dùng chữ không dấu, số, dấu chấm, gạch dưới và gạch ngang."
+      />
+    </div>
+  );
+}
