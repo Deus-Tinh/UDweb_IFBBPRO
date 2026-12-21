@@ -13,6 +13,7 @@ from app.core.audit import record_audit_log, record_audit_log_strict
 from app.core.auth import is_valid_ymd_date, require_auth, require_roles
 from app.core.calendar import list_calendar
 from app.core.facilities import list_facilities, lock_available_room, positive_int
+from app.core.schedule_approval import create_single_draft, get_versions, list_reviews, review_schedule
 from app.core.schedule_conflicts import schedule_mutex, validate_enrollment
 from app.core.schedule_generation import plan_class_schedule
 from app.core.schedule_helpers import (
@@ -343,7 +344,43 @@ def staff_generate_schedule(
 ) -> JSONResponse:
     user = _require_staff_or_admin(request, conn)
     result = plan_class_schedule(conn, user, body, save=True)
-    return success_response(result, "Đã lưu lịch học của lớp.", 201)
+    return success_response(result, "Đã lưu bản nháp lịch cả khóa.", 201)
+
+
+@router.post("/schedules/drafts")
+def staff_draft_lesson(
+    body: dict[str, Any] = Depends(get_json_body),
+    user: dict[str, Any] = Depends(_require_staff_or_admin),
+    conn: Connection = Depends(get_db),
+) -> JSONResponse:
+    return success_response(create_single_draft(conn, user, body), "Đã lưu bản nháp buổi học.", 201)
+
+
+@router.get("/schedule-versions")
+def staff_list_reviews(
+    _: dict[str, Any] = Depends(_require_staff_or_admin),
+    conn: Connection = Depends(get_db),
+) -> JSONResponse:
+    return success_response({"reviews": list_reviews(conn)})
+
+
+@router.get("/classes/{class_id}/schedule-versions")
+def staff_schedule_versions(
+    class_id: int,
+    _: dict[str, Any] = Depends(_require_staff_or_admin),
+    conn: Connection = Depends(get_db),
+) -> JSONResponse:
+    return success_response({"versions": get_versions(conn, class_id)})
+
+
+@router.post("/classes/{class_id}/schedule-versions")
+def staff_review_schedule(
+    class_id: int,
+    body: dict[str, Any] = Depends(get_json_body),
+    user: dict[str, Any] = Depends(_require_staff_or_admin),
+    conn: Connection = Depends(get_db),
+) -> JSONResponse:
+    return success_response(review_schedule(conn, user, class_id, body))
 
 
 @router.post("/schedules")

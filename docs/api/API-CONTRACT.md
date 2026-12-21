@@ -141,7 +141,7 @@ Danh sách ảnh hưởng chỉ lấy `class_session` có trạng thái `schedul
 
 ### 2.8 Tạo lịch cả khóa (LH03)
 
-Giáo vụ và Admin dùng `POST /staff/schedules/preview` để xem trước (200, không ghi dữ liệu) và `POST /staff/schedules/generate` để lưu (201). `GET /staff/overview` bổ sung `classes[].sessionsCount` theo khóa học và `classes[].endDate` có thể null.
+Giáo vụ và Admin dùng `POST /staff/schedules/preview` để xem trước (200, không ghi dữ liệu) và `POST /staff/schedules/generate` để lưu **bản nháp** (201, từ LH07). `GET /staff/overview` bổ sung `classes[].sessionsCount` theo khóa học và `classes[].endDate` có thể null.
 
 | Trường                                  | Quy tắc                                                                                                                                        |
 | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -150,7 +150,7 @@ Giáo vụ và Admin dùng `POST /staff/schedules/preview` để xem trước (2
 | `startDate`, `sessionCount`, `weekdays` | Ngày khai giảng `YYYY-MM-DD`, 1–366 buổi, các thứ ISO 1–7 không trùng và thuộc các ngày học của cơ sở.                                         |
 | `expectedDates`, `expectedTimeSlot`     | Chỉ khi lưu, gửi danh sách `eventDate` đúng thứ tự và giờ học thực tế `HH:mm - HH:mm` của bản xem trước.                                       |
 
-Hai API đều trả `{ classId, startDate, endDate, timeSlot, location, sessions: [{ eventDate, title }], skipped: [{ eventDate, reason }] }`. Máy chủ tìm tối đa 3.660 ngày kể từ ngày khai giảng. Bỏ ngày nghỉ chung, ngày nghỉ của cơ sở và khoảng ngừng sử dụng giao với giờ học. Khi lưu, máy chủ tính lại, so sánh với bản xem trước rồi ghi các buổi, ngày khai giảng, ngày kết thúc thực tế và nhật ký trong cùng giao dịch.
+Hai API đều trả `{ classId, startDate, endDate, timeSlot, location, sessions: [{ eventDate, title }], skipped: [{ eventDate, reason }] }`. Máy chủ tìm tối đa 3.660 ngày kể từ ngày khai giảng. Bỏ ngày nghỉ chung, ngày nghỉ của cơ sở và khoảng ngừng sử dụng giao với giờ học. Khi lưu, máy chủ tính lại, so sánh với bản xem trước rồi ghi phiên bản nháp. `generate` trả thêm `{ id, version, status: 'draft' }`. Chỉ khi công bố ở mục 2.12 mới ghi các buổi và cập nhật ngày khai giảng, ngày kết thúc thực tế của lớp.
 
 Lỗi `400 VALIDATION_ERROR`, `403` sai vai trò, `404 CLASS_NOT_FOUND` hoặc `TIME_SLOT_NOT_FOUND`. Các lỗi `409` gồm `CLASS_NOT_READY`, `CLASS_HAS_SESSIONS`, `NON_STUDY_DAY`, `TIME_SLOT_UNAVAILABLE`, `ROOM_INACTIVE`, `ROOM_CAPACITY_EXCEEDED`, `SCHEDULE_LIMIT_REACHED` và `PREVIEW_CHANGED`.
 
@@ -212,6 +212,27 @@ Trả `{ view, anchorDate, fromDate, toDate, periodLabel, scope, summary, sessio
 
 ---
 
+### 2.12 Duyệt, công bố và khóa lịch (LH07)
+
+Giáo vụ và Admin dùng các API dưới đây. Chỉ Admin có quyền mở khóa. Giáo viên và học viên không có quyền đọc bản nháp, lịch sử duyệt hay lý do nội bộ.
+
+| Endpoint                                         | Dữ liệu và kết quả                                                                                                                     |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /staff/schedules/drafts`                   | `{ classId, title, eventDate, timeSlot }`. Tạo bản nháp một buổi theo phòng và giáo viên của lớp, trả 201.                             |
+| `GET /staff/schedule-versions`                   | `{ reviews: [{ classId, classCode, version, status, createdAt }] }`. Mỗi lớp có lịch sử trả phiên bản mới nhất, ưu tiên lớp chờ xử lý. |
+| `GET /staff/classes/:classId/schedule-versions`  | `{ versions: [{ version, status, actorId, actorName, reason, createdAt, snapshot }] }`, mới nhất trước.                                |
+| `POST /staff/classes/:classId/schedule-versions` | `{ action, expectedVersion, reason }`. Khi `action = 'edit'` thêm `{ lessonNumber, title, eventDate, timeSlot }`. Trả 200.             |
+| `PATCH /staff/schedules/:id/lock`                | `{ locked: boolean, reason }`. Trả `{ id, isLocked, checkinOpen: false }`. Khóa/mở khóa đều đóng check-in và ghi nhật ký buổi học.     |
+
+- Tạo và chuyển trạng thái trả `{ id, classId, version, status }`. `id` là ID dòng trong `schedule_versions`. `version` tăng từ 1 theo từng lớp. `expectedVersion` phải bằng phiên bản mới nhất. `reason` dài 1–255 ký tự (1–220 khi khóa hoặc mở khóa). Lúc tạo, hệ thống ghi nguồn lập lịch.
+- `snapshot` chứa `wholeCourse, startDate?, roomId, location, teacherId, teacherName, sessions[]`. Mỗi buổi có `title` (1–180 ký tự), `eventDate` (YYYY-MM-DD), `timeSlot` (HH:mm - HH:mm), `timeSlotId` có thể null. Bản công bố có thêm `scheduleId, scheduleCode`. `lessonNumber` tính từ 1 theo thứ tự thời gian của phiên bản đang xem.
+- `approve` chuyển `draft → approved`, `publish` chuyển `approved → published`. `edit` trên bản nháp hoặc bản đã duyệt luôn tạo phiên bản `draft`. `discard` chuyển hai trạng thái này sang `discarded`. Không sửa trực tiếp bản đã công bố hay đã bỏ. Người duyệt là tác giả của phiên bản `approved` ngay trước bản công bố.
+- Bản nháp không giữ chỗ. Kiểm tra lại lớp, giáo viên, phòng, ca, lịch nghỉ và ràng buộc LH04 khi sửa, duyệt và công bố. Khi công bố, dùng dữ liệu đã duyệt trên máy chủ, ghi cả đợt cùng phiên bản và nhật ký trong một giao dịch dưới `schedule_mutex`. Thời khóa biểu, điểm danh và danh sách ảnh hưởng ngày nghỉ chỉ đọc các buổi đã công bố trong `schedules`.
+- Tương thích với các luồng thêm buổi trực tiếp ở mục 2.3 và 2.4. Hai API cũ vẫn tạo buổi có hiệu lực ngay khi lớp không có phiên bản chờ xử lý. Giao diện xếp lịch của Giáo vụ dùng `drafts` hoặc `generate`. Các điều chỉnh trên buổi đã công bố dùng LH05.
+- Lỗi ngoài các mã LH01–LH05 gồm `404 VERSION_NOT_FOUND`, `409 REVIEW_PENDING`, `VERSION_CHANGED` (tải lại), `CLASS_CHANGED` (lập lại lịch), `INVALID_REVIEW_STATE` và `LOCK_STATE_CHANGED`. Không khóa buổi đã hủy hoặc dời. Mở khóa sai quyền trả `403 FORBIDDEN`. Quy tắc ngoại lệ điểm danh của Admin ở mục 2.4 vẫn áp dụng.
+
+---
+
 ## 3. Nhóm Endpoint DỰ KIẾN / CHƯA TRIỂN KHAI
 
 > Các endpoint dưới đây là **đặc tả dự kiến** theo SRS & Lộ trình (KHÔNG coi là API đang hoạt động):
@@ -222,7 +243,7 @@ Trả `{ view, anchorDate, fromDate, toDate, periodLabel, scope, summary, sessio
   - `GET /announcements?featured=1`
   - `POST /consultations` (`consultation_requests`)
 - **AUTH04 (Sprint 1):** Quản lý hàng đợi `student_link_requests` (`GET /staff/student-link-requests`, `POST /staff/student-link-requests/:id/approve`, `POST /staff/student-link-requests/:id/reject`, quy trình đặt mật khẩu mới sau xác minh).
-- **Xếp lịch nâng cao & Điều phối (Sprint 2–7, `LH07`–`LH14`):** CRUD `academic_terms`, `intakes`, `teacher_leave_requests`, `substitution_requests`, `teacher_timesheets`, `session_logs`, `schedule_versions`, `schedule_generation_jobs`.
+- **Xếp lịch nâng cao & Điều phối (Sprint 2–7, `LH08`–`LH14`):** CRUD `academic_terms`, `intakes`, `teacher_leave_requests`, `substitution_requests`, `teacher_timesheets`, `session_logs`, `schedule_generation_jobs`.
 
 ---
 

@@ -116,6 +116,21 @@ def insert_class_session(
     return session_id, code
 
 
+def last_closed_version(conn: Connection, class_id: int) -> int:
+    """The caller holds the class lock and schedule_mutex. Never bypass a pending review."""
+    latest = query_one(
+        conn,
+        """SELECT version_no, status FROM schedule_versions
+           WHERE class_id = %s ORDER BY version_no DESC LIMIT 1 FOR UPDATE""",
+        (class_id,),
+    )
+    if latest and latest["status"] in ("draft", "approved"):
+        raise ApiError(
+            "REVIEW_PENDING", "Lớp có lịch chờ xử lý. Hãy công bố hoặc bỏ bản nháp trước.", 409
+        )
+    return latest["version_no"] if latest else 0
+
+
 def create_class_session(
     conn: Connection,
     user: dict[str, Any],
@@ -137,6 +152,7 @@ def create_class_session(
         )
         if not cls:
             raise ApiError("CLASS_NOT_FOUND", "Không tìm thấy lớp học.", 404)
+        last_closed_version(conn, class_id)
         room_id = cls["room_id"]
         campus = None
         if room_id is not None:

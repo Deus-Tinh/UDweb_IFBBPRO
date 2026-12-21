@@ -25,7 +25,7 @@ export function canAssignSubstitute(sch: ScheduleOverviewRow): boolean {
 }
 
 export function canCreateMakeup(sch: ScheduleOverviewRow): boolean {
-  return sch.sessionStatus === 'cancelled' && !sch.replacedByScheduleId;
+  return sch.sessionStatus === 'cancelled' && !sch.replacedByScheduleId && !sch.isLocked;
 }
 
 export function formatSessionStatusVi(status?: SessionStatus): string {

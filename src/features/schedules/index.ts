@@ -9,6 +9,9 @@ export { ScheduleRulesPanel } from './components/ScheduleRulesPanel';
 export { TeachingAvailability } from './components/TeachingAvailability';
 export { SessionAdjustmentsTable } from './components/SessionAdjustmentsTable';
 export { TimetablePanel } from './components/TimetablePanel';
+export { SessionLockButton } from './components/SessionLockButton';
+export { ScheduleReviewPanel } from './components/ScheduleReviewPanel';
+export { draftLesson } from './services/approval';
 export {
   canAssignSubstitute,
   canCreateMakeup,

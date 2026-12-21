@@ -16,6 +16,7 @@ import {
   CalendarPanel,
   FacilitiesPanel,
   ScheduleRulesPanel,
+  SessionLockButton,
   TimetablePanel,
 } from '@/features/schedules';
 import { HttpClientError } from '@/shared/services';
@@ -583,6 +584,7 @@ export function AdminWorkspacePage() {
                         <th>Ngày</th>
                         <th>Khung giờ</th>
                         <th>Cổng Check-in</th>
+                        <th>Khóa lịch</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -596,6 +598,10 @@ export function AdminWorkspacePage() {
                           <td>{sch.eventDate}</td>
                           <td>{sch.timeSlot}</td>
                           <td>{sch.effectiveCheckinOpen ? 'Đang mở' : 'Đóng'}</td>
+                          <td>
+                            {Boolean(sch.isLocked) && <span className="rbac-tag">Đã khóa</span>}{' '}
+                            <SessionLockButton schedule={sch} canUnlock onUpdated={loadOverview} />
+                          </td>
                         </tr>
                       ))}
                     </tbody>

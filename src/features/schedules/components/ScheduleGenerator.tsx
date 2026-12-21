@@ -9,13 +9,13 @@ import './generation.css';
 
 interface Props {
   data: Pick<StaffOverviewData, 'classes' | 'schedules'>;
-  onSaved: () => Promise<void>;
+  onSaved: (classId: number) => void;
 }
 
 export function ScheduleGenerator({ data, onSaved }: Props) {
   const calendar = useCatalog(fetchCalendar);
   const generation = useGeneration(onSaved);
-  const { busy, saved, plan, error, clearPreview } = generation;
+  const { busy, plan, error, clearPreview } = generation;
   const options = generationOptions(data.classes, data.schedules);
   const [classId, setClassId] = useState(
     () => (options.find((option) => !option.reason) ?? options[0])?.cls.id,
@@ -91,11 +91,7 @@ export function ScheduleGenerator({ data, onSaved }: Props) {
             {cls.teacherName ?? 'Chưa có giáo viên'} · {cls.room} · {cls.campus}
           </p>
         </div>
-        {saved ? (
-          <p className="rp-alert rp-alert--success" role="status">
-            Đã lưu {plan?.sessions.length} buổi cho lớp {cls.classCode}.
-          </p>
-        ) : reason ? (
+        {reason ? (
           <p className="rp-alert rp-alert--info">{reason}</p>
         ) : (
           <form key={classId} onSubmit={preview} onChange={clearPreview}>
@@ -182,7 +178,7 @@ export function ScheduleGenerator({ data, onSaved }: Props) {
         )}
       </div>
       <div className="rp-card rp-stack" aria-live="polite">
-        <h2>{saved ? 'Lịch đã lưu' : 'Lịch dự kiến'}</h2>
+        <h2>Lịch dự kiến</h2>
         {!plan ? (
           <p className="rp-muted">
             Chọn các thứ học và bấm Xem trước lịch. Ngày nghỉ và khoảng phòng ngừng sử dụng sẽ được
@@ -226,20 +222,17 @@ export function ScheduleGenerator({ data, onSaved }: Props) {
                 </tbody>
               </table>
             </div>
-            {!saved && (
-              <>
-                <p className="rp-muted">
-                  Lịch đã lưu sẽ hiển thị cho giáo viên và học viên đã ghi danh chính thức.
-                </p>
-                <button
-                  className="rp-btn rp-btn--primary"
-                  disabled={busy}
-                  onClick={() => void generation.confirm()}
-                >
-                  {busy ? 'Đang lưu…' : `Xác nhận lưu ${plan.sessions.length} buổi`}
-                </button>
-              </>
-            )}
+            <p className="rp-muted">
+              Bản nháp chỉ hiển thị cho Giáo vụ và Admin. Duyệt và công bố để đưa lịch lên thời khóa
+              biểu.
+            </p>
+            <button
+              className="rp-btn rp-btn--primary"
+              disabled={busy}
+              onClick={() => void generation.confirm()}
+            >
+              {busy ? 'Đang lưu…' : `Lưu bản nháp ${plan.sessions.length} buổi`}
+            </button>
           </>
         )}
       </div>

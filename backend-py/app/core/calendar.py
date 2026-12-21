@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
 from pymysql.connections import Connection
@@ -198,6 +198,30 @@ def delete_holiday(conn: Connection, user: dict[str, Any], holiday_id: int) -> N
             conn, user, "DELETE_HOLIDAY", "holidays", holiday_id,
             f"Xóa ngày nghỉ {row['holiday_date']} ({row['title']})",
         )
+
+
+def schedule_exclusions(
+    conn: Connection, campus_id: int | None, room_id: int | None, first: datetime, last: datetime,
+) -> tuple[dict[date, str], list[dict[str, Any]]]:
+    """Read and lock a whole planning window before generating or reviewing a batch."""
+    holidays = {
+        row["holiday_date"]: row["title"]
+        for row in query_all(
+            conn,
+            """SELECT holiday_date, title FROM holidays
+               WHERE holiday_date BETWEEN %s AND %s AND campus_scope IN (0, %s)
+               ORDER BY holiday_date, campus_scope LOCK IN SHARE MODE""",
+            (first.date(), last.date(), campus_id or 0),
+        )
+    }
+    closures = query_all(
+        conn,
+        """SELECT start_at, end_at, reason FROM room_closures
+           WHERE room_id = %s AND start_at < %s AND end_at > %s
+           ORDER BY start_at LOCK IN SHARE MODE""",
+        (room_id, last, first),
+    ) if room_id else []
+    return holidays, closures
 
 
 def resolve_session_slot(

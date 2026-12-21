@@ -18,7 +18,6 @@ import {
   collectTuitionPayment,
   createRefundRequest,
   createStaffClass,
-  createStaffSchedule,
   createStaffStudent,
   decideStaffEnrollment,
   fetchProfileRequest,
@@ -49,7 +48,9 @@ import {
   CalendarPanel,
   ClassRoomFields,
   FacilitiesPanel,
+  draftLesson,
   ScheduleGenerator,
+  ScheduleReviewPanel,
   ScheduleRulesPanel,
   ScheduleSlotField,
   SessionAdjustmentsTable,
@@ -146,13 +147,20 @@ export function StaffWorkspacePage() {
     classCode: '',
     startDate: '2026-12-20',
   });
-  const [automatic, setAutomatic] = useState(false);
+  const [scheduleMode, setScheduleMode] = useState<'manual' | 'automatic' | 'review'>('manual');
+  const [reviewClass, setReviewClass] = useState<number>();
+  const [savingDraft, setSavingDraft] = useState(false);
+
+  function showDraft(classId: number) {
+    setReviewClass(classId);
+    setScheduleMode('review');
+    setNotice(null);
+  }
   const [scheduleForm, setScheduleForm] = useState({
     classId: 1,
     title: '',
     eventDate: '2026-12-22',
     timeSlot: '18:30 - 20:30',
-    location: 'P.204 - Cơ sở 1',
   });
   const [refundForm, setRefundForm] = useState<{
     invoiceId: number;
@@ -308,13 +316,16 @@ export function StaffWorkspacePage() {
     e.preventDefault();
     setNotice(null);
     setError(null);
+    if (savingDraft) return;
     try {
-      const msg = await createStaffSchedule(scheduleForm);
-      setNotice(msg);
+      setSavingDraft(true);
+      await draftLesson(scheduleForm);
+      showDraft(scheduleForm.classId);
       setScheduleForm((prev) => ({ ...prev, title: '' }));
-      await loadOverview();
     } catch (err) {
-      setError(err instanceof HttpClientError ? err.message : 'Xếp lịch thất bại.');
+      setError(err instanceof HttpClientError ? err.message : 'Không lưu được bản nháp.');
+    } finally {
+      setSavingDraft(false);
     }
   };
 
@@ -692,31 +703,35 @@ export function StaffWorkspacePage() {
           {activeSection === 'schedules' && (
             <div className="rp-stack">
               <div className="sg-mode" role="group" aria-label="Cách xếp lịch">
-                <button
-                  className={`rp-btn rp-btn--${automatic ? 'outline' : 'navy'}`}
-                  aria-pressed={!automatic}
-                  onClick={() => {
-                    setAutomatic(false);
-                    setNotice(null);
-                    setError(null);
-                  }}
-                >
-                  Xếp từng buổi
-                </button>
-                <button
-                  className={`rp-btn rp-btn--${automatic ? 'navy' : 'outline'}`}
-                  aria-pressed={automatic}
-                  onClick={() => {
-                    setAutomatic(true);
-                    setNotice(null);
-                    setError(null);
-                  }}
-                >
-                  Tạo lịch tự động
-                </button>
+                {(
+                  [
+                    ['manual', 'Xếp từng buổi'],
+                    ['automatic', 'Tạo lịch tự động'],
+                    ['review', 'Duyệt và công bố'],
+                  ] as const
+                ).map(([mode, label]) => (
+                  <button
+                    key={mode}
+                    className={`rp-btn rp-btn--${scheduleMode === mode ? 'navy' : 'outline'}`}
+                    aria-pressed={scheduleMode === mode}
+                    onClick={() => {
+                      setScheduleMode(mode);
+                      setNotice(null);
+                      setError(null);
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
-              {automatic ? (
-                <ScheduleGenerator data={data} onSaved={loadOverview} />
+              {scheduleMode === 'review' ? (
+                <ScheduleReviewPanel
+                  classes={data.classes}
+                  initialClassId={reviewClass}
+                  onPublished={loadOverview}
+                />
+              ) : scheduleMode === 'automatic' ? (
+                <ScheduleGenerator data={data} onSaved={showDraft} />
               ) : (
                 <div className="rp-stack">
                   <div className="rp-card rp-stack">
@@ -748,6 +763,7 @@ export function StaffWorkspacePage() {
                           <label htmlFor="sch-title">Nội dung buổi học</label>
                           <input
                             id="sch-title"
+                            maxLength={180}
                             value={scheduleForm.title}
                             onChange={(e) =>
                               setScheduleForm((prev) => ({ ...prev, title: e.target.value }))
@@ -762,6 +778,7 @@ export function StaffWorkspacePage() {
                           <label htmlFor="sch-date">Ngày học</label>
                           <input
                             id="sch-date"
+                            required
                             type="date"
                             value={scheduleForm.eventDate}
                             onChange={(e) =>
@@ -781,8 +798,12 @@ export function StaffWorkspacePage() {
                         />
                       </div>
                       <div>
-                        <button type="submit" className="rp-btn rp-btn--primary">
-                          Xếp lịch học
+                        <button
+                          type="submit"
+                          className="rp-btn rp-btn--primary"
+                          disabled={savingDraft}
+                        >
+                          {savingDraft ? 'Đang lưu…' : 'Lưu bản nháp'}
                         </button>
                       </div>
                     </form>

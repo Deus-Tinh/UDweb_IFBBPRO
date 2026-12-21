@@ -131,7 +131,7 @@ Mở trình duyệt tại địa chỉ Vite in ra (mặc định `http://localho
    .\backend-py\.venv\Scripts\python.exe -m pip install -r backend-py\requirements.txt
    .\backend-py\.venv\Scripts\python.exe -m pip check
    ```
-3. Tạo database sạch và nạp lược đồ 25 bảng UTF-8 từ `docs/database/schema.sql` (chọn DB đích qua `-D`, vì file SQL không chứa `USE` hay `CREATE DATABASE` cứng):
+3. Tạo database sạch và nạp lược đồ 26 bảng UTF-8 từ `docs/database/schema.sql` (chọn DB đích qua `-D`, vì file SQL không chứa `USE` hay `CREATE DATABASE` cứng):
    ```powershell
    D:\xampp\mysql\bin\mysql.exe --default-character-set=utf8mb4 -u root -e "CREATE DATABASE IF NOT EXISTS ifbbpro_center CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
    D:\xampp\mysql\bin\mysql.exe --default-character-set=utf8mb4 -u root -D ifbbpro_center -e "SOURCE docs/database/schema.sql;"
@@ -182,10 +182,15 @@ Mở trình duyệt tại địa chỉ Vite in ra (mặc định `http://localho
    - `docs/database/migrations/20261219_lh02_calendar.sql`
    - `docs/database/migrations/20261220_lh04_conflicts.sql` (LH03 dùng lại lược đồ của LH02)
    - `docs/database/migrations/20261220_lh05_session_adjustments.sql`
+   - `docs/database/migrations/20261221_lh07_schedule_versions.sql` (chỉ tạo bảng phiên bản, chạy trước khi dùng API lịch LH07)
 
 Sau khi nâng cấp, Admin vào **Cơ sở & phòng học** để thêm cơ sở, phòng và lịch ngừng sử dụng. Trong **Ca học & ngày nghỉ**, Admin chọn các ngày được học trong tuần, tạo ca và thêm ngày nghỉ. Giáo vụ chọn phòng khi mở lớp và chọn ca khi xếp buổi. Các lớp cũ giữ nguyên địa điểm dạng chữ, chỉ áp dụng ngày nghỉ toàn trung tâm.
 
-Để tạo lịch cả khóa, vào **Giáo vụ → Xếp lịch học → Tạo lịch tự động**. Chọn lớp có phòng và giáo viên, nhập ngày khai giảng, số buổi, ca, số phút và các thứ học. Xem trước các buổi, ngày bị bỏ qua và ngày kết thúc rồi xác nhận lưu. Lớp đã có lịch có thể bổ sung từng buổi.
+Để tạo lịch cả khóa, vào **Giáo vụ → Xếp lịch học → Tạo lịch tự động**. Chọn lớp có phòng và giáo viên, nhập ngày khai giảng, số buổi, ca, số phút và các thứ học. Xem trước các buổi, ngày bị bỏ qua và ngày kết thúc rồi chọn **Lưu bản nháp**. Để bổ sung một buổi, chọn **Xếp từng buổi** và lưu bản nháp.
+
+Trong **Duyệt và công bố**, kiểm tra lớp và phiên bản, sửa nội dung, ngày hoặc giờ từng buổi nếu cần. Chọn **Duyệt lịch**, sau đó **Công bố lịch** và ghi lý do ở từng bước. Sửa lịch đã duyệt sẽ tạo bản nháp mới cần duyệt lại. Mỗi lớp chỉ có một bản chờ xử lý. Bản nháp chưa giữ phòng, chưa cập nhật ngày kết thúc lớp và chưa xuất hiện trên thời khóa biểu. Khi công bố, hệ thống kiểm tra lại toàn bộ lịch. Nếu có xung đột, sửa bản nháp hoặc bỏ bản nháp và lập lại.
+
+Sau khi chốt điểm danh, Giáo vụ chọn **Xếp từng buổi → Khóa buổi**. Thao tác này đóng check-in và chặn giáo viên điểm danh, dời, hủy hoặc đổi giáo viên. Chỉ Admin mở lại tại **Tất cả lớp & lịch học → Mở khóa**. Lý do, người thực hiện và thời điểm được lưu trong **Lịch sử**. Mở khóa không tự mở cổng check-in.
 
 Trong **Điều kiện xếp lịch**, Admin đặt khóa được dạy và số phút dạy tối đa cho từng giáo viên, thiết bị bắt buộc cho từng khóa và số phút di chuyển cho từng cơ sở. Giáo vụ có quyền xem. Giáo viên tự khai giờ có thể dạy và giờ bận hằng tuần. Khi khai giờ rảnh, cần nhập đủ các khoảng có thể dạy trong tuần.
 

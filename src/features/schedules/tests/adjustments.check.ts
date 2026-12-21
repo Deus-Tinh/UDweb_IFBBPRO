@@ -69,6 +69,7 @@ export function verifyAdjustments() {
   if (
     !canCreateMakeup({ ...base, sessionStatus: 'cancelled', replacedByScheduleId: null }) ||
     canCreateMakeup({ ...base, sessionStatus: 'cancelled', replacedByScheduleId: 2 }) ||
+    canCreateMakeup({ ...base, sessionStatus: 'cancelled', isLocked: true }) ||
     canCreateMakeup({ ...base, sessionStatus: 'scheduled' }) ||
     canCreateMakeup({ ...base, sessionStatus: 'rescheduled' })
   ) {

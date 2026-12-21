@@ -8,7 +8,7 @@ from pymysql.connections import Connection
 from app.core.audit import record_audit_log_strict
 from app.core.auth import is_valid_ymd_date
 from app.core.calendar import resolve_session_slot
-from app.core.facilities import lock_available_room, positive_int
+from app.core.facilities import lock_available_room, positive_int, validate_text
 from app.core.schedule_conflicts import (
     resolve_session_interval,
     schedule_mutex,
@@ -410,6 +410,8 @@ def create_makeup_session(
 
     with schedule_mutex(conn), transaction(conn):
         orig, cls, _ = _load_class_session_for_update(conn, schedule_id)
+        if orig["is_locked"]:
+            raise ApiError("SESSION_LOCKED", "Buổi học đã bị khóa, không thể xếp bù.", 403)
         if orig["session_status"] != "cancelled":
             raise ApiError(
                 "SESSION_NOT_MODIFIABLE",
@@ -505,6 +507,32 @@ def create_makeup_session(
         "isSubstitute": is_substitute,
         "endDate": end_date,
     }
+
+
+def set_session_lock(
+    conn: Connection, user: dict[str, Any], schedule_id: int, body: dict[str, Any]
+) -> dict[str, Any]:
+    locked = body.get("locked")
+    if not isinstance(locked, bool):
+        raise ApiError("VALIDATION_ERROR", "Trạng thái khóa phải là true hoặc false.")
+    if not locked and user["role"] != "admin":
+        raise ApiError("FORBIDDEN", "Chỉ Quản trị viên được mở khóa buổi học.", 403)
+    reason = validate_text(body.get("reason"), "Lý do", 220)
+    with schedule_mutex(conn), transaction(conn):
+        session, _, _ = _load_class_session_for_update(conn, schedule_id)
+        if bool(session["is_locked"]) == locked:
+            raise ApiError("LOCK_STATE_CHANGED", "Trạng thái khóa đã thay đổi. Hãy tải lại lịch.", 409)
+        if locked and session["session_status"] in ("cancelled", "rescheduled"):
+            raise ApiError("SESSION_NOT_MODIFIABLE", "Không khóa buổi đã hủy hoặc dời.", 409)
+        execute_stmt(
+            conn, "UPDATE schedules SET is_locked = %s, checkin_open = 0 WHERE id = %s",
+            (locked, schedule_id),
+        )
+        record_audit_log_strict(
+            conn, user, "LOCK_SESSION" if locked else "UNLOCK_SESSION",
+            "schedules", schedule_id, f"{'Khóa' if locked else 'Mở khóa'} buổi học. Lý do: {reason}",
+        )
+    return {"id": schedule_id, "isLocked": locked, "checkinOpen": False}
 
 
 def _fetch_chain_node(conn: Connection, schedule_id: int) -> dict[str, Any] | None:
