@@ -1,6 +1,6 @@
 # LH07 — Duyệt và khóa lịch
 
-- **Phụ trách:** Tran Dinh Tinh (Deus-Tinh)
+- **Phụ trách:** Trần Đình Tình
 - **Nhánh:** `feat/LH07-schedule-approval` từ `origin/develop@c2fdd95`, kế thừa sáu commit LH01–LH06 đến `1ce9a96`.
 - **Worktree:** Thư mục làm việc chính
 - **Trạng thái:** In Review (chờ nghiệm thu)
@@ -8,7 +8,7 @@
 
 ## 1. Mục tiêu
 
-Giáo vụ xem, sửa, duyệt và công bố lịch. Lưu phiên bản, người thực hiện, lý do và thời điểm. Khóa từng buổi đã chốt, chỉ Admin mở khóa có lý do. [Master Plan, dòng 43](https://docs.google.com/spreadsheets/d/1GJ9gFG3_NC-c2vDFVSfrBf9gmbZjo8zwCpQEYmU-nlc/edit#gid=1585360531&range=D43:I43) chưa gán người lúc kiểm tra. Chưa có PR LH07.
+Giáo vụ xem, sửa, duyệt và công bố lịch. Lưu phiên bản, người thực hiện, lý do và thời điểm. Khóa từng buổi đã chốt, chỉ Admin mở khóa có lý do. [Master Plan, dòng 43](https://docs.google.com/spreadsheets/d/1GJ9gFG3_NC-c2vDFVSfrBf9gmbZjo8zwCpQEYmU-nlc/edit#gid=1585360531&range=D43:I43) đã ghi nhận người phụ trách và trạng thái **Đã xử lý**.
 
 ## 2. Phạm vi
 
@@ -56,4 +56,4 @@ Mỗi lớp xử lý một lịch nháp tại một thời điểm. Các API th�
 
 ## 10. Bàn giao
 
-Review sau [PR LH06 #16](https://github.com/Deus-Tinh/UDweb_IFBBPRO/pull/16). Kiểm tra **Giáo vụ → Xếp lịch học → Duyệt và công bố** và **Admin → Tất cả lớp & lịch học**. Sao lưu trước khi nâng cấp DB đang dùng và triển khai đồng bộ backend, frontend. Nhánh LH07 giữ cục bộ.
+Review sau [PR LH06 #16](https://github.com/Deus-Tinh/UDweb_IFBBPRO/pull/16). Kiểm tra **Giáo vụ → Xếp lịch học → Duyệt và công bố** và **Admin → Tất cả lớp & lịch học**. Sao lưu trước khi nâng cấp DB đang dùng và triển khai đồng bộ backend, frontend. Theo dõi [PR LH07 #17 vào develop](https://github.com/Deus-Tinh/UDweb_IFBBPRO/pull/17).
