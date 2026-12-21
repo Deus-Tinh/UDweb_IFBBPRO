@@ -139,6 +139,23 @@ Danh sách ảnh hưởng chỉ lấy `class_session` có trạng thái `schedul
 
 ---
 
+### 2.8 Tạo lịch cả khóa (LH03)
+
+Giáo vụ và Admin dùng `POST /staff/schedules/preview` để xem trước (200, không ghi dữ liệu) và `POST /staff/schedules/generate` để lưu (201). `GET /staff/overview` bổ sung `classes[].sessionsCount` theo khóa học và `classes[].endDate` có thể null.
+
+| Trường                                  | Quy tắc                                                                                                                                        |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `classId`                               | Lớp mở hoặc đang học, có giáo viên hoạt động, phòng và cơ sở hoạt động, đủ sức chứa. Chưa có buổi nào ngoài buổi đã hủy hoặc dời và chưa khóa. |
+| `timeSlotId`, `durationMinutes`         | Ca hoạt động thuộc cơ sở của lớp. Học từ đầu ca, số phút nguyên từ 1 đến hết ca.                                                               |
+| `startDate`, `sessionCount`, `weekdays` | Ngày khai giảng `YYYY-MM-DD`, 1–366 buổi, các thứ ISO 1–7 không trùng và thuộc các ngày học của cơ sở.                                         |
+| `expectedDates`, `expectedTimeSlot`     | Chỉ khi lưu, gửi danh sách `eventDate` đúng thứ tự và giờ học thực tế `HH:mm - HH:mm` của bản xem trước.                                       |
+
+Hai API đều trả `{ classId, startDate, endDate, timeSlot, location, sessions: [{ eventDate, title }], skipped: [{ eventDate, reason }] }`. Máy chủ tìm tối đa 3.660 ngày kể từ ngày khai giảng. Bỏ ngày nghỉ chung, ngày nghỉ của cơ sở và khoảng ngừng sử dụng giao với giờ học. Khi lưu, máy chủ tính lại, so sánh với bản xem trước rồi ghi các buổi, ngày khai giảng, ngày kết thúc thực tế và nhật ký trong cùng giao dịch.
+
+Lỗi `400 VALIDATION_ERROR`, `403` sai vai trò, `404 CLASS_NOT_FOUND` hoặc `TIME_SLOT_NOT_FOUND`. Các lỗi `409` gồm `CLASS_NOT_READY`, `CLASS_HAS_SESSIONS`, `NON_STUDY_DAY`, `TIME_SLOT_UNAVAILABLE`, `ROOM_INACTIVE`, `ROOM_CAPACITY_EXCEEDED`, `SCHEDULE_LIMIT_REACHED` và `PREVIEW_CHANGED`.
+
+---
+
 ## 3. Nhóm Endpoint DỰ KIẾN / CHƯA TRIỂN KHAI
 
 > Các endpoint dưới đây là **đặc tả dự kiến** theo SRS & Lộ trình (KHÔNG coi là API đang hoạt động):

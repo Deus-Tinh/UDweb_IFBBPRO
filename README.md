@@ -183,6 +183,8 @@ Mở trình duyệt tại địa chỉ Vite in ra (mặc định `http://localho
 
 Sau khi nâng cấp, Admin vào **Cơ sở & phòng học** để thêm cơ sở, phòng và lịch ngừng sử dụng. Trong **Ca học & ngày nghỉ**, Admin chọn các ngày được học trong tuần, tạo ca và thêm ngày nghỉ. Giáo vụ chọn phòng khi mở lớp và chọn ca khi xếp buổi. Các lớp cũ giữ nguyên địa điểm dạng chữ, chỉ áp dụng ngày nghỉ toàn trung tâm.
 
+Để tạo lịch cả khóa, vào **Giáo vụ → Xếp lịch học → Tạo lịch tự động**. Chọn lớp có phòng và giáo viên, nhập ngày khai giảng, số buổi, ca, số phút và các thứ học. Xem trước các buổi, ngày bị bỏ qua và ngày kết thúc rồi xác nhận lưu. Lớp đã có lịch có thể bổ sung từng buổi.
+
 #### Chạy bộ kiểm thử QA cô lập
 
 Runner QA mặc định tự tạo DB tạm riêng cho từng lần chạy (`ifbbpro_qa_<8hex>_qa`, và `ifbbpro_legacy_<8hex>_qa` cho suite nâng cấp legacy) rồi tự dọn khi kết thúc — không ghi lên `ifbbpro_center` và không tự xóa DB dùng chung:

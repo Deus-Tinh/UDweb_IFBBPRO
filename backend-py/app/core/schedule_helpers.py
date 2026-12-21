@@ -87,6 +87,34 @@ def parse_time_slot_bounds(event_date: str, time_slot: str) -> dict[str, str] | 
     }
 
 
+def insert_class_session(
+    conn: Connection,
+    class_id: int,
+    room_id: int | None,
+    slot_id: int | None,
+    title: str,
+    event_date: str,
+    bounds: dict[str, str],
+    location: str,
+    summary: str,
+    checkin_open: int = 0,
+) -> tuple[int, str]:
+    """Write a validated session inside the caller's transaction."""
+    code = "SCH-" + secrets.token_hex(10).upper()
+    session_id, _ = execute_stmt(
+        conn,
+        """INSERT INTO schedules
+           (class_id, room_id, schedule_type, schedule_code, title, event_date, time_slot, time_slot_id,
+            start_at, end_at, location, registration_status, session_status, checkin_open,
+            is_locked, summary)
+           VALUES (%s, %s, 'class_session', %s, %s, %s, %s, %s, %s, %s, %s,
+                   'open', 'scheduled', %s, 0, %s)""",
+        (class_id, room_id, code, title, event_date, bounds["normalizedSlot"], slot_id,
+         bounds["startAt"], bounds["endAt"], location, checkin_open, summary),
+    )
+    return session_id, code
+
+
 def create_class_session(
     conn: Connection,
     user: dict[str, Any],
@@ -100,7 +128,6 @@ def create_class_session(
     checkin_open: int = 0,
 ) -> tuple[int, str]:
     """Staff and teacher flows must enforce the same room rules at write time."""
-    code = "SCH-" + secrets.token_hex(3).upper()[:5]
     with transaction(conn):
         cls = query_one(
             conn,
@@ -120,16 +147,8 @@ def create_class_session(
             "Buổi học được cập nhật từ khu vực giảng dạy."
             if from_teacher else "Buổi học do phòng Giáo vụ xếp lịch."
         )
-        session_id, _ = execute_stmt(
-            conn,
-            """INSERT INTO schedules
-               (class_id, room_id, schedule_type, schedule_code, title, event_date, time_slot, time_slot_id,
-                start_at, end_at, location, registration_status, session_status, checkin_open,
-                is_locked, summary)
-               VALUES (%s, %s, 'class_session', %s, %s, %s, %s, %s, %s, %s, %s,
-                       'open', 'scheduled', %s, 0, %s)""",
-            (class_id, room_id, code, title, event_date, bounds["normalizedSlot"], slot_id,
-             bounds["startAt"], bounds["endAt"], location, checkin_open, summary),
+        session_id, code = insert_class_session(
+            conn, class_id, room_id, slot_id, title, event_date, bounds, location, summary, checkin_open
         )
         record_audit_log_strict(
             conn, user, "ADD_CLASS_SCHEDULE" if from_teacher else "CREATE_SCHEDULE",

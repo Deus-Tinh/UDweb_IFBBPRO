@@ -138,6 +138,7 @@ try {
     (Join-Path $PSScriptRoot 'test_auth05_profiles_and_enrollment_qa.py'),
     (Join-Path $PSScriptRoot 'test_lh01_facilities_qa.py'),
     (Join-Path $PSScriptRoot 'test_lh02_calendar_qa.py'),
+    (Join-Path $PSScriptRoot 'test_lh03_generation_qa.py'),
     (Join-Path $PSScriptRoot 'test_endpoints_smoke.py')
   )
   if (-not $SkipLegacyUpgrade) {
