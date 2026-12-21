@@ -6,6 +6,8 @@
   "description": "Web Quản lý Trung tâm Ngoại ngữ — IFBBPRO (React + TypeScript + Vite)",
   "scripts": {
     "dev": "vite",
+    "dev:all": "powershell -NoProfile -ExecutionPolicy Bypass -File start-local.ps1",
+    "dev:stop": "powershell -NoProfile -ExecutionPolicy Bypass -File start-local.ps1 -Stop",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -b --noEmit",
