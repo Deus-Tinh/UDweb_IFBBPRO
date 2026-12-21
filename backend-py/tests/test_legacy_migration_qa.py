@@ -641,6 +641,36 @@ def main() -> int:
             and uq_exists > 0,
             "AUTH05 migration runs twice idempotently, keeps 17 tables, preserves legacy consultations, and adds uq_consultation_student_exam",
         )
+
+        facilities_mig = auth05_mig.with_name("20261219_lh01_rooms.sql")
+        execute_sql_file_on_db(target_conn, legacy_db, facilities_mig)
+        with target_conn.cursor() as cursor:
+            cursor.execute("INSERT INTO campuses (campus_code, name) VALUES ('CS1', 'Test')")
+            cursor.execute(
+                "INSERT INTO rooms (campus_id, room_code, capacity) VALUES (%s, 'P101', 18)",
+                (cursor.lastrowid,),
+            )
+        execute_sql_file_on_db(target_conn, legacy_db, facilities_mig)
+        with target_conn.cursor() as cursor:
+            cursor.execute(
+                """SELECT c.room, c.room_id, s.location, s.room_id AS session_room_id
+                   FROM classes c JOIN schedules s ON s.class_id = c.id WHERE s.id = 1"""
+            )
+            original = cursor.fetchone()
+            cursor.execute("SELECT COUNT(*) AS cnt FROM rooms WHERE room_code = 'P101'")
+            retained = cursor.fetchone()["cnt"]
+            cursor.execute(
+                """SELECT COUNT(*) AS cnt FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE
+                   WHERE TABLE_SCHEMA = %s AND REFERENCED_TABLE_NAME = 'rooms'
+                     AND TABLE_NAME IN ('classes', 'schedules', 'room_closures')""",
+                (legacy_db,),
+            )
+            room_fks = cursor.fetchone()["cnt"]
+        t.assert_true(
+            retained == 1 and room_fks == 3
+            and original == {"room": "P101", "room_id": None, "location": "CS1 - P101", "session_room_id": None},
+            "LH01 rerun preserves facilities and legacy locations without assuming room identity",
+        )
     finally:
         if target_conn is not None:
             target_conn.close()

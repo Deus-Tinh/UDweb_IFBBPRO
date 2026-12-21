@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 from pymysql.connections import Connection
 
+from app.core import facilities
 from app.core.audit import record_audit_log_strict
 from app.core.auth import (
     cleanup_inactive_pending_registrations,
@@ -49,6 +50,79 @@ def _require_admin(request: Request, conn: Connection = Depends(get_db)) -> dict
     user = require_auth(conn, request)
     require_roles(user, ("admin",))
     return user
+
+
+@router.post("/campuses")
+def admin_create_campus(
+    body: dict[str, Any] = Depends(get_json_body),
+    user: dict[str, Any] = Depends(_require_admin),
+    conn: Connection = Depends(get_db),
+) -> JSONResponse:
+    new_id = facilities.save_campus(conn, user, body)
+    return success_response({"id": new_id}, status_code=201)
+
+
+@router.patch("/campuses/{campus_id}")
+def admin_update_campus(
+    campus_id: int,
+    body: dict[str, Any] = Depends(get_json_body),
+    user: dict[str, Any] = Depends(_require_admin),
+    conn: Connection = Depends(get_db),
+) -> JSONResponse:
+    campus_id = facilities.save_campus(conn, user, body, campus_id)
+    return success_response({"id": campus_id})
+
+
+@router.post("/rooms")
+def admin_create_room(
+    body: dict[str, Any] = Depends(get_json_body),
+    user: dict[str, Any] = Depends(_require_admin),
+    conn: Connection = Depends(get_db),
+) -> JSONResponse:
+    new_id = facilities.save_room(conn, user, body)
+    return success_response({"id": new_id}, status_code=201)
+
+
+@router.patch("/rooms/{room_id}")
+def admin_update_room(
+    room_id: int,
+    body: dict[str, Any] = Depends(get_json_body),
+    user: dict[str, Any] = Depends(_require_admin),
+    conn: Connection = Depends(get_db),
+) -> JSONResponse:
+    room_id = facilities.save_room(conn, user, body, room_id)
+    return success_response({"id": room_id})
+
+
+@router.post("/room-closures")
+def admin_create_closure(
+    body: dict[str, Any] = Depends(get_json_body),
+    user: dict[str, Any] = Depends(_require_admin),
+    conn: Connection = Depends(get_db),
+) -> JSONResponse:
+    new_id = facilities.save_closure(conn, user, body)
+    return success_response({"id": new_id}, status_code=201)
+
+
+@router.patch("/room-closures/{closure_id}")
+def admin_update_closure(
+    closure_id: int,
+    body: dict[str, Any] = Depends(get_json_body),
+    user: dict[str, Any] = Depends(_require_admin),
+    conn: Connection = Depends(get_db),
+) -> JSONResponse:
+    closure_id = facilities.save_closure(conn, user, body, closure_id)
+    return success_response({"id": closure_id})
+
+
+@router.delete("/room-closures/{closure_id}")
+def admin_delete_closure(
+    closure_id: int,
+    user: dict[str, Any] = Depends(_require_admin),
+    conn: Connection = Depends(get_db),
+) -> JSONResponse:
+    facilities.delete_closure(conn, user, closure_id)
+    return success_response({"id": closure_id})
 
 
 @router.get("/overview")

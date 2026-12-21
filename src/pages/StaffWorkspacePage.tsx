@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
+  Buildings,
   CalendarCheck,
   ChalkboardTeacher,
   CreditCard,
@@ -41,18 +42,21 @@ import type {
   UserProfileData,
 } from '@/features/auth';
 import { PendingEnrollmentsCard, StaffOverviewView } from '@/features/enrollments';
+import { ClassRoomFields, FacilitiesPanel } from '@/features/schedules';
 import { RolePortalShell } from '@/layouts';
 import type { RolePortalNavItem, RolePortalSwitchLink } from '@/layouts';
 import { ROUTES } from '@/shared/constants';
 import { HttpClientError } from '@/shared/services';
 
-type StaffSection = 'overview' | 'profile' | 'students' | 'classes' | 'schedules' | 'tuition';
+type StaffSection =
+  'overview' | 'profile' | 'students' | 'classes' | 'facilities' | 'schedules' | 'tuition';
 
 const VALID_SECTIONS: StaffSection[] = [
   'overview',
   'profile',
   'students',
   'classes',
+  'facilities',
   'schedules',
   'tuition',
 ];
@@ -62,6 +66,7 @@ const SECTION_TITLES: Record<StaffSection, string> = {
   profile: 'Hồ sơ cá nhân',
   students: 'Hồ sơ học viên',
   classes: 'Mở lớp & Ghi danh',
+  facilities: 'Cơ sở & phòng học',
   schedules: 'Xếp lịch học',
   tuition: 'Thu học phí & Hoàn tiền',
 };
@@ -112,7 +117,6 @@ export function StaffWorkspacePage() {
     courseId: 1,
     teacherId: 1,
     classCode: '',
-    room: 'P.205',
     startDate: '2026-12-20',
   });
   const [scheduleForm, setScheduleForm] = useState({
@@ -232,12 +236,19 @@ export function StaffWorkspacePage() {
     }
   };
 
-  const handleCreateClass = async (e: FormEvent) => {
+  const handleCreateClass = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setNotice(null);
     setError(null);
     try {
-      const msg = await createStaffClass(classForm);
+      const fields = new FormData(e.currentTarget);
+      const msg = await createStaffClass({
+        ...classForm,
+        maxStudents: Number(fields.get('maxStudents')),
+        ...(fields.has('roomId')
+          ? { roomId: Number(fields.get('roomId')) }
+          : { room: String(fields.get('room')).trim() }),
+      });
       setNotice(msg);
       setClassForm((prev) => ({ ...prev, classCode: '' }));
       await loadOverview();
@@ -347,6 +358,7 @@ export function StaffWorkspacePage() {
         icon: <ChalkboardTeacher size={17} weight="bold" />,
         badge: (data?.classes.length ?? 0) || undefined,
       },
+      { id: 'facilities', label: 'Cơ sở & phòng học', icon: <Buildings size={17} weight="bold" /> },
       {
         id: 'schedules',
         label: 'Xếp lịch học',
@@ -438,6 +450,8 @@ export function StaffWorkspacePage() {
             />
           )}
 
+          {activeSection === 'facilities' && <FacilitiesPanel />}
+
           {activeSection === 'classes' && (
             <div className="rp-stack">
               <PendingEnrollmentsCard
@@ -495,16 +509,7 @@ export function StaffWorkspacePage() {
                       </select>
                     </div>
                     <div className="rp-form-grid">
-                      <div className="rp-field">
-                        <label htmlFor="cls-room">Phòng</label>
-                        <input
-                          id="cls-room"
-                          value={classForm.room}
-                          onChange={(e) =>
-                            setClassForm((prev) => ({ ...prev, room: e.target.value }))
-                          }
-                        />
-                      </div>
+                      <ClassRoomFields />
                       <div className="rp-field">
                         <label htmlFor="cls-start">Ngày khai giảng</label>
                         <input
@@ -544,8 +549,12 @@ export function StaffWorkspacePage() {
                             </td>
                             <td>{cls.courseTitle}</td>
                             <td>{cls.teacherName ?? 'Chưa phân công'}</td>
-                            <td>{cls.room}</td>
-                            <td>{cls.studentCount}</td>
+                            <td>
+                              {cls.room} · {cls.campus}
+                            </td>
+                            <td>
+                              {cls.studentCount} / {cls.maxStudents}
+                            </td>
                           </tr>
                         ))}
                       </tbody>
@@ -650,6 +659,7 @@ export function StaffWorkspacePage() {
                       {data.classes.map((cls) => (
                         <option key={cls.id} value={cls.id}>
                           {cls.classCode} — {cls.courseTitle}
+                          {cls.roomId && ` · ${cls.room} · ${cls.campus}`}
                         </option>
                       ))}
                     </select>

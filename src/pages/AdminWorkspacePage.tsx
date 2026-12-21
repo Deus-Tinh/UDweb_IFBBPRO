@@ -11,9 +11,10 @@ import {
   useAuth,
 } from '@/features/auth';
 import type { AdminOverviewData, UserRole } from '@/features/auth';
+import { FacilitiesPanel } from '@/features/schedules';
 import { HttpClientError } from '@/shared/services';
 
-type AdminTab = 'users' | 'refunds' | 'classes' | 'people' | 'audit';
+type AdminTab = 'users' | 'refunds' | 'classes' | 'facilities' | 'people' | 'audit';
 type AssignableRole = Exclude<UserRole, 'admin'>;
 
 function formatMoney(value: number): string {
@@ -205,6 +206,15 @@ export function AdminWorkspacePage() {
               onClick={() => setActiveTab('classes')}
             >
               Tất cả lớp &amp; lịch học
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'facilities'}
+              className={`rbac-tab${activeTab === 'facilities' ? ' is-active' : ''}`}
+              onClick={() => setActiveTab('facilities')}
+            >
+              Cơ sở &amp; phòng học
             </button>
             <button
               type="button"
@@ -550,6 +560,8 @@ export function AdminWorkspacePage() {
               </div>
             </div>
           )}
+
+          {activeTab === 'facilities' && <FacilitiesPanel canEdit />}
 
           {activeTab === 'people' && (
             <div className="rbac-two-col">

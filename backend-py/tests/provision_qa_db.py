@@ -220,15 +220,15 @@ def provision_fresh(target_db: str, *, allow_reset: bool = False) -> None:
         with conn2.cursor() as cur:
             cur.execute("SHOW TABLES")
             tables = cur.fetchall()
-            if len(tables) != 17:
+            if len(tables) != 20:
                 raise RuntimeError(
-                    f"Expected 17 tables on '{target_db}', found {len(tables)}"
+                    f"Expected 20 tables on '{target_db}', found {len(tables)}"
                 )
     finally:
         conn2.close()
 
     print(
-        f"[PROVISION] Fresh QA database '{target_db}' created with 17 tables, bootstrapped Admin, and dev_seed.sql."
+        f"[PROVISION] Fresh QA database '{target_db}' created with 20 tables, bootstrapped Admin, and dev_seed.sql."
     )
 
 

@@ -100,7 +100,9 @@ export async function createStaffClass(payload: {
   courseId: number;
   teacherId: number;
   classCode: string;
-  room: string;
+  room?: string;
+  roomId?: number;
+  maxStudents?: number;
   startDate: string;
 }): Promise<string> {
   const res = await httpRequest<ApiResponse<{ id: number; classCode: string }>>('/staff/classes', {

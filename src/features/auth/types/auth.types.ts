@@ -252,6 +252,7 @@ export interface PendingEnrollmentRow {
 
 export interface ClassOverviewRow {
   id: number;
+  roomId?: number | null;
   classCode: string;
   courseTitle: string;
   teacherName: string | null;

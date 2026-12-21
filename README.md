@@ -131,7 +131,7 @@ Mở trình duyệt tại địa chỉ Vite in ra (mặc định `http://localho
    .\backend-py\.venv\Scripts\python.exe -m pip install -r backend-py\requirements.txt
    .\backend-py\.venv\Scripts\python.exe -m pip check
    ```
-3. Tạo database sạch và nạp lược đồ 17 bảng UTF-8 từ `docs/database/schema.sql` (chọn DB đích qua `-D`, vì file SQL không chứa `USE` hay `CREATE DATABASE` cứng):
+3. Tạo database sạch và nạp lược đồ 20 bảng UTF-8 từ `docs/database/schema.sql` (chọn DB đích qua `-D`, vì file SQL không chứa `USE` hay `CREATE DATABASE` cứng):
    ```powershell
    D:\xampp\mysql\bin\mysql.exe --default-character-set=utf8mb4 -u root -e "CREATE DATABASE IF NOT EXISTS ifbbpro_center CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
    D:\xampp\mysql\bin\mysql.exe --default-character-set=utf8mb4 -u root -D ifbbpro_center -e "SOURCE docs/database/schema.sql;"
@@ -173,10 +173,14 @@ Mở trình duyệt tại địa chỉ Vite in ra (mặc định `http://localho
    D:\xampp\mysql\bin\mysql.exe --default-character-set=utf8mb4 -u root -D ifbbpro_center -e "SOURCE docs/database/migrations/20261218_bug01_attendance_remediation_check.sql;"
    D:\xampp\mysql\bin\mysql.exe --default-character-set=utf8mb4 -u root -D ifbbpro_center -e "SOURCE docs/database/migrations/20261218_bug05_tuition_reconciliation_check.sql;"
    ```
-3. Chạy lần lượt 3 file migration bằng `SOURCE` qua `-D ifbbpro_center` (tránh pipe `Get-Content | mysql.exe` trên PowerShell 5.1 làm sai encoding UTF-8):
+3. Chạy lần lượt các file migration bằng `SOURCE` qua `-D ifbbpro_center` (tránh pipe `Get-Content | mysql.exe` trên PowerShell 5.1 làm sai encoding UTF-8):
    - `docs/database/migrations/20261217_auth03_register_security.sql`
    - `docs/database/migrations/20261218_sprint0_schedules_attendance_profiles.sql`
    - `docs/database/migrations/20261218_sprint0_tuition_partial_refund.sql`
+   - `docs/database/migrations/20261219_auth05_profiles_and_registrations.sql`
+   - `docs/database/migrations/20261219_lh01_rooms.sql`
+
+Sau khi nâng cấp, Admin vào **Cơ sở & phòng học** để thêm cơ sở, phòng và lịch ngừng sử dụng. Giáo vụ chọn phòng khi mở lớp. Các lớp cũ giữ nguyên địa điểm dạng chữ.
 
 #### Chạy bộ kiểm thử QA cô lập
 

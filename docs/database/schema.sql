@@ -92,6 +92,41 @@ CREATE TABLE IF NOT EXISTS `courses` (
   KEY `idx_courses_group_featured` (`language_group`, `is_featured`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- LH01. Co so, phong hoc va khoang ngung su dung
+CREATE TABLE IF NOT EXISTS `campuses` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `campus_code` VARCHAR(32) NOT NULL,
+  `name` VARCHAR(120) NOT NULL,
+  `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_campuses_code` (`campus_code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `rooms` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `campus_id` INT UNSIGNED NOT NULL,
+  `room_code` VARCHAR(32) NOT NULL,
+  `capacity` SMALLINT UNSIGNED NOT NULL,
+  `equipment` VARCHAR(500) NOT NULL DEFAULT '',
+  `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_rooms_campus_code` (`campus_id`, `room_code`),
+  CONSTRAINT `chk_rooms_capacity` CHECK (`capacity` > 0),
+  CONSTRAINT `fk_rooms_campus` FOREIGN KEY (`campus_id`) REFERENCES `campuses` (`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `room_closures` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `room_id` INT UNSIGNED NOT NULL,
+  `start_at` DATETIME NOT NULL,
+  `end_at` DATETIME NOT NULL,
+  `reason` VARCHAR(255) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_room_closures_range` (`room_id`, `start_at`, `end_at`),
+  CONSTRAINT `chk_room_closures_range` CHECK (`start_at` < `end_at`),
+  CONSTRAINT `fk_room_closures_room` FOREIGN KEY (`room_id`) REFERENCES `rooms` (`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- 5. Lop hoc (feature: classes)
 CREATE TABLE IF NOT EXISTS `classes` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -100,6 +135,7 @@ CREATE TABLE IF NOT EXISTS `classes` (
   `class_code` VARCHAR(32) NOT NULL,
   `campus` VARCHAR(120) NOT NULL,
   `room` VARCHAR(64) NOT NULL,
+  `room_id` INT UNSIGNED NULL,
   `start_date` DATE NOT NULL,
   `end_date` DATE NULL,
   `max_students` SMALLINT UNSIGNED NOT NULL DEFAULT 20,
@@ -108,6 +144,8 @@ CREATE TABLE IF NOT EXISTS `classes` (
   UNIQUE KEY `uq_classes_code` (`class_code`),
   KEY `idx_classes_course` (`course_id`),
   KEY `idx_classes_teacher` (`teacher_id`),
+  KEY `idx_classes_room` (`room_id`),
+  CONSTRAINT `fk_classes_room` FOREIGN KEY (`room_id`) REFERENCES `rooms` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_classes_course` FOREIGN KEY (`course_id`) REFERENCES `courses` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_classes_teacher` FOREIGN KEY (`teacher_id`) REFERENCES `teachers` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -116,6 +154,7 @@ CREATE TABLE IF NOT EXISTS `classes` (
 CREATE TABLE IF NOT EXISTS `schedules` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `class_id` INT UNSIGNED NULL,
+  `room_id` INT UNSIGNED NULL,
   `schedule_type` ENUM('class_session', 'exam') NOT NULL DEFAULT 'class_session',
   `schedule_code` VARCHAR(32) NOT NULL,
   `title` VARCHAR(180) NOT NULL,
@@ -136,6 +175,8 @@ CREATE TABLE IF NOT EXISTS `schedules` (
   KEY `idx_schedules_type_date` (`schedule_type`, `event_date`),
   KEY `idx_schedules_class` (`class_id`),
   KEY `idx_schedules_class_start` (`class_id`, `start_at`),
+  KEY `idx_schedules_room_start` (`room_id`, `start_at`),
+  CONSTRAINT `fk_schedules_room` FOREIGN KEY (`room_id`) REFERENCES `rooms` (`id`) ON DELETE RESTRICT,
   KEY `idx_schedules_status` (`session_status`),
   KEY `idx_schedules_makeup` (`makeup_for_schedule_id`),
   CONSTRAINT `fk_schedules_class` FOREIGN KEY (`class_id`) REFERENCES `classes` (`id`) ON DELETE SET NULL,
