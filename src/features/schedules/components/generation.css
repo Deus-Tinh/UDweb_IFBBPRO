@@ -1,3 +1,6 @@
+.sg-review,
+.sg-review .rp-field,
+.sg-review select,
 .sg-layout .rp-card,
 .sg-layout .rp-field,
 .sg-fields {
@@ -71,4 +74,48 @@
 .sg-sessions th {
   position: sticky;
   top: 0;
+}
+
+.rp-stack.sg-review {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.sg-review > :not(.rp-field) {
+  grid-column: 1 / -1;
+}
+.sg-review .sg-sessions {
+  max-height: 30rem;
+}
+
+@media (max-width: 760px) {
+  .rp-stack.sg-review {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sg-review .rp-table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .sg-review .rp-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    border-top: 1px solid var(--rp-border);
+    padding: 0.65rem 0;
+  }
+  .sg-review .rp-table td {
+    border: 0;
+    grid-column: 1;
+    padding: 0.2rem;
+  }
+  .sg-review .rp-table td:first-child {
+    font-weight: 600;
+    grid-column: 1 / -1;
+  }
+  .sg-review .rp-table td:nth-child(4) {
+    grid-column: 2;
+    grid-row: 2 / 4;
+  }
 }

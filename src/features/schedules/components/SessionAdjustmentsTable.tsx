@@ -20,6 +20,7 @@ import {
 import { selectableRooms } from '../utils/rooms';
 import { CatalogDialog } from './CatalogDialog';
 import { ScheduleSlotField } from './ScheduleSlotField';
+import { SessionLockButton } from './SessionLockButton';
 import './catalog.css';
 
 interface Props {
@@ -486,6 +487,7 @@ export function SessionAdjustmentsTable({ data, onUpdated }: Props) {
                     </td>
                     <td>
                       <div className="sc-adj-actions">
+                        <SessionLockButton schedule={sch} onUpdated={onUpdated} />
                         {allowEdit && (
                           <button
                             type="button"

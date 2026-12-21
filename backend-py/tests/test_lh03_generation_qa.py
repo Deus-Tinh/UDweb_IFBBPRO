@@ -84,9 +84,10 @@ def main() -> int:
             **confirm, "expectedDates": [s["eventDate"] for s in before["sessions"]]
         }, "PREVIEW_CHANGED")
         check("staff", "POST", generate, 409, {**confirm, "expectedTimeSlot": "18:30 - 20:30"}, "PREVIEW_CHANGED")
-        with patch("app.core.schedule_generation.record_audit_log_strict", side_effect=RuntimeError("QA audit")):
+        with patch("app.core.schedule_approval.record_audit_log_strict", side_effect=RuntimeError("QA audit")):
             try:
-                plan_class_schedule(conn, {}, confirm, save=True)
+                actor = query_one(conn, "SELECT id, full_name AS fullName FROM users WHERE role='staff' LIMIT 1")
+                plan_class_schedule(conn, actor, confirm, save=True)
             except RuntimeError as exc:
                 assert str(exc) == "QA audit"
             else:
@@ -98,12 +99,18 @@ def main() -> int:
             "Previews, stale confirmations and failed audit leave the entire class unchanged",
         )
         race = parallel_post(t.api, generate, confirm, t.tokens["staff"])
+        draft = next(r["body"]["data"] for r in race if r["status"] == 201)
         t.assert_true(
             sorted(r["status"] for r in race) == [201, 409]
-            and next(r["body"]["data"] for r in race if r["status"] == 201) == plan
-            and next(r["body"]["code"] for r in race if r["status"] == 409) == "CLASS_HAS_SESSIONS",
-            "Concurrent confirmations create the exact preview once",
+            and {k: draft[k] for k in plan} == plan
+            and draft["version"] == 1 and draft["status"] == "draft"
+            and next(r["body"]["code"] for r in race if r["status"] == 409) == "REVIEW_PENDING"
+            and not query_scalar(conn, "SELECT COUNT(*) FROM schedules WHERE class_id=%s", (class_id,)),
+            "Concurrent confirmations create the exact preview once as a private draft",
         )
+        versions = f"/staff/classes/{class_id}/schedule-versions"
+        check("staff", "POST", versions, 200, {"action": "approve", "expectedVersion": 1, "reason": tag})
+        check("staff", "POST", versions, 200, {"action": "publish", "expectedVersion": 2, "reason": tag})
         check("admin", "POST", preview, 409, spec, "CLASS_HAS_SESSIONS")
         rows = query_all(
             conn, """SELECT event_date, room_id, time_slot_id, start_at, end_at, checkin_open

@@ -52,6 +52,13 @@ class ScheduleQA(TestTracker):
             ):
                 for target, target_id in self.created:
                     if table == target:
+                        if table == "classes":
+                            execute_stmt(
+                                self.conn, """DELETE a FROM audit_logs a JOIN schedule_versions v
+                                              ON a.target_id = v.id AND a.target_table = 'schedule_versions'
+                                              WHERE v.class_id = %s""", (target_id,),
+                            )
+                            execute_stmt(self.conn, "DELETE FROM schedule_versions WHERE class_id=%s", (target_id,))
                         execute_stmt(self.conn, f"DELETE FROM {table} WHERE id = %s", (target_id,))
                         execute_stmt(
                             self.conn, "DELETE FROM audit_logs WHERE target_table = %s AND target_id = %s",

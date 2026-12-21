@@ -5,47 +5,16 @@ from typing import Any
 
 from pymysql.connections import Connection
 
-from app.core.audit import record_audit_log_strict
 from app.core.auth import is_valid_ymd_date
-from app.core.calendar import weekday_mask
+from app.core.calendar import schedule_exclusions, weekday_mask
 from app.core.facilities import lock_available_room, positive_int
+from app.core.schedule_approval import lock_schedule_class, require_ready_class, save_draft
 from app.core.schedule_conflicts import schedule_mutex, validate_sessions
-from app.core.schedule_helpers import insert_class_session
-from app.db import execute_stmt, query_all, query_one, query_scalar, transaction
+from app.db import query_one, transaction
 from app.responses import ApiError
 
 MAX_SESSIONS = 366
 MAX_SEARCH_DAYS = 3660
-
-
-def _lock_class(conn: Connection, class_id: int) -> dict[str, Any]:
-    # Manual creation and generation serialize on the same class before reading sessions.
-    cls = query_one(
-        conn,
-        """SELECT id, class_code, room_id, max_students, teacher_id, status
-           FROM classes WHERE id = %s FOR UPDATE""",
-        (class_id,),
-    )
-    if not cls:
-        raise ApiError("CLASS_NOT_FOUND", "Không tìm thấy lớp học.", 404)
-    if cls["status"] not in ("open", "ongoing") or not cls["room_id"]:
-        raise ApiError("CLASS_NOT_READY", "Chọn lớp đang mở hoặc đang học đã gắn phòng.", 409)
-    if not cls["teacher_id"] or not query_scalar(
-        conn, "SELECT is_active FROM teachers WHERE id = %s LOCK IN SHARE MODE",
-        (cls["teacher_id"],),
-    ):
-        raise ApiError("CLASS_NOT_READY", "Lớp cần có giáo viên đang hoạt động.", 409)
-    if query_scalar(
-        conn,
-        """SELECT id FROM schedules WHERE class_id = %s AND schedule_type = 'class_session'
-           AND (session_status NOT IN ('cancelled','rescheduled') OR is_locked = 1)
-           LIMIT 1 LOCK IN SHARE MODE""",
-        (class_id,),
-    ):
-        raise ApiError(
-            "CLASS_HAS_SESSIONS", "Lớp đã có buổi học. Không thể tạo lại lịch tự động.", 409
-        )
-    return cls
 
 
 def _session_hours(
@@ -76,22 +45,8 @@ def _build_sessions(
     # Read two bounded ranges once, not one holiday/closure query per candidate.
     span = min(MAX_SEARCH_DAYS, (date.max - start_date).days + 1)
     last_date = start_date + timedelta(days=span - 1)
-    holidays = {
-        row["holiday_date"]: row["title"]
-        for row in query_all(
-            conn,
-            """SELECT holiday_date, title FROM holidays
-               WHERE holiday_date BETWEEN %s AND %s AND campus_scope IN (0, %s)
-               ORDER BY holiday_date, campus_scope LOCK IN SHARE MODE""",
-            (start_date, last_date, campus_id),
-        )
-    }
-    closures = query_all(
-        conn,
-        """SELECT start_at, end_at, reason FROM room_closures
-           WHERE room_id = %s AND start_at < %s AND end_at > %s
-           ORDER BY start_at LOCK IN SHARE MODE""",
-        (cls["room_id"], datetime.combine(last_date, end), datetime.combine(start_date, start)),
+    holidays, closures = schedule_exclusions(
+        conn, campus_id, cls["room_id"], datetime.combine(start_date, start), datetime.combine(last_date, end),
     )
     sessions, skipped = [], []
     index = 0
@@ -140,7 +95,8 @@ def plan_class_schedule(
         raise ApiError("VALIDATION_ERROR", "Vui lòng xem trước lịch trước khi lưu.")
 
     with schedule_mutex(conn), transaction(conn):
-        cls = _lock_class(conn, class_id)
+        cls = lock_schedule_class(conn, class_id)
+        require_ready_class(conn, cls, whole_course=True)
         campus, room = lock_available_room(conn, cls["room_id"], cls["max_students"])
         if days & ~campus["study_days"]:
             raise ApiError("NON_STUDY_DAY", "Có thứ đã chọn nằm ngoài ngày học của cơ sở.", 409)
@@ -166,20 +122,13 @@ def plan_class_schedule(
         ]:
             raise ApiError("PREVIEW_CHANGED", "Lịch học đã thay đổi. Vui lòng xem trước lại.", 409)
 
-        for session in sessions:
-            day = session["eventDate"]
-            bounds = {"startAt": f"{day} {start}", "endAt": f"{day} {end}", "normalizedSlot": slot}
-            insert_class_session(
-                conn, class_id, cls["room_id"], slot_id, session["title"], day, bounds,
-                location, "Buổi học được tạo tự động từ lịch lớp.",
-            )
-        execute_stmt(
-            conn, "UPDATE classes SET start_date = %s, end_date = %s WHERE id = %s",
-            (raw_date, end_date, class_id),
+        snapshot = {
+            "wholeCourse": True, "startDate": raw_date, "location": location,
+            "sessions": [{**s, "timeSlot": slot, "timeSlotId": slot_id} for s in sessions],
+        }
+        draft = save_draft(
+            conn, user, cls, snapshot,
+            f"Tạo lịch tự động theo ca #{slot_id}, thứ ISO {sorted(body['weekdays'])}, "
+            f"bỏ qua {len(skipped)} ngày.",
         )
-        record_audit_log_strict(
-            conn, user, "GENERATE_SCHEDULE", "classes", class_id,
-            f"Tạo {count} buổi lớp {cls['class_code']} từ {raw_date} đến {end_date}, "
-            f"ca #{slot_id} ({slot}), thứ ISO {sorted(body['weekdays'])}, bỏ qua {len(skipped)} ngày.",
-        )
-        return result
+        return {**result, **draft}

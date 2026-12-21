@@ -767,6 +767,28 @@ def main() -> int:
             and sch1 == {"session_status": "scheduled", "makeup_for_schedule_id": None},
             "LH05 migration runs twice idempotently, reaches 25 tables, adds uq_schedules_makeup_parent, and preserves assignments and schedules",
         )
+
+        versions_mig = adjustments_mig.with_name("20261221_lh07_schedule_versions.sql")
+        execute_sql_file_on_db(target_conn, legacy_db, versions_mig)
+        with target_conn.cursor() as cursor:
+            cursor.execute("SELECT COUNT(*) AS n FROM schedules")
+            published = cursor.fetchone()["n"]
+            cursor.execute(
+                """INSERT INTO schedule_versions
+                   (class_id, version_no, status, snapshot, actor_user_id, actor_name, reason)
+                   SELECT c.id, 1, 'draft', '{}', u.id, u.full_name, 'QA'
+                   FROM classes c CROSS JOIN users u LIMIT 1"""
+            )
+        execute_sql_file_on_db(target_conn, legacy_db, versions_mig)
+        with target_conn.cursor() as cursor:
+            cursor.execute("""SELECT (SELECT COUNT(*) FROM schedule_versions) AS versions,
+                                     (SELECT COUNT(*) FROM schedules) AS sessions,
+                                     (SELECT COUNT(*) FROM information_schema.tables
+                                      WHERE table_schema=DATABASE()) AS tables_count""")
+            t.assert_true(
+                cursor.fetchone() == {"versions": 1, "sessions": published, "tables_count": 26},
+                "LH07 rerun keeps both existing published lessons and the new version",
+            )
     finally:
         if target_conn is not None:
             target_conn.close()

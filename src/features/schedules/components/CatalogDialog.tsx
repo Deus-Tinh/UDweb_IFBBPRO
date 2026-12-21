@@ -6,6 +6,7 @@ interface CatalogDialogProps {
   title: string;
   children: ReactNode;
   confirmLabel?: string;
+  submitLabel?: string;
   onCancel: () => void;
   onSave: (form: FormData) => Promise<void>;
 }
@@ -14,6 +15,7 @@ export function CatalogDialog({
   title,
   children,
   confirmLabel,
+  submitLabel,
   onCancel,
   onSave,
 }: CatalogDialogProps) {
@@ -67,7 +69,7 @@ export function CatalogDialog({
               type="submit"
               className={`rbac-btn rbac-btn--${confirmLabel ? 'danger' : 'primary'}`}
             >
-              {saving ? 'Đang lưu…' : (confirmLabel ?? 'Lưu')}
+              {saving ? 'Đang lưu…' : (confirmLabel ?? submitLabel ?? 'Lưu')}
             </button>
           </div>
         </fieldset>
