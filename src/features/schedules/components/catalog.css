@@ -126,6 +126,123 @@
   margin-top: 0.35rem;
 }
 
+.sc-adj-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: flex-end;
+}
+
+.sc-adj-filters .rp-field {
+  min-width: min(14rem, 100%);
+  flex: 1 1 14rem;
+}
+
+.sc-adj-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin-top: 0.25rem;
+}
+
+.sc-adj-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.42rem;
+  border-radius: 0.25rem;
+  font-size: 0.69rem;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+
+.sc-adj-badge--substitute {
+  background: #fef3c7;
+  color: #92400e;
+  border-color: #f59e0b;
+}
+
+.sc-adj-badge--makeup {
+  background: #e0f2fe;
+  color: #075985;
+  border-color: #38bdf8;
+}
+
+.sc-adj-badge--rescheduled {
+  background: #f3e8ff;
+  color: #6b21a8;
+  border-color: #c084fc;
+}
+
+.sc-adj-badge--locked {
+  background: #f1f5f9;
+  color: #475569;
+  border-color: #cbd5e1;
+}
+
+.sc-adj-meta {
+  display: block;
+  margin-top: 0.2rem;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.sc-adj-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.sc-dialog--wide {
+  width: min(44rem, 94vw);
+}
+
+.sc-history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.sc-history-section {
+  display: grid;
+  gap: 0.5rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
+.sc-history-section h3 {
+  margin: 0;
+  font-size: 0.92rem;
+}
+
+.sc-history-list {
+  display: grid;
+  gap: 0.55rem;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.sc-history-item {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.65rem 0.8rem;
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.84rem;
+}
+
+.sc-history-item__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
 @media (max-width: 640px) {
   .sc-catalog {
     padding: 0.85rem;

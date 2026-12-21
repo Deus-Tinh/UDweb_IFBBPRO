@@ -128,13 +128,32 @@ def staff_overview(
         """SELECT s.id, s.schedule_code AS scheduleCode, s.class_id AS classId, c.class_code AS classCode,
                   s.title, s.event_date AS eventDate, s.time_slot AS timeSlot,
                   s.start_at AS startAt, s.end_at AS endAt, s.location,
-                  s.session_status AS sessionStatus, s.checkin_open AS checkinOpen, s.is_locked AS isLocked
+                  s.room_id AS roomId, r.campus_id AS campusId,
+                  s.session_status AS sessionStatus, s.checkin_open AS checkinOpen, s.is_locked AS isLocked,
+                  c.teacher_id AS primaryTeacherId, pt.full_name AS primaryTeacherName,
+                  COALESCE(sa.teacher_id, c.teacher_id) AS teacherId,
+                  COALESCE(st.full_name, pt.full_name) AS teacherName,
+                  sa.assignment_role AS assignmentRole,
+                  (sa.assignment_role = 'substitute') AS isSubstitute,
+                  s.makeup_for_schedule_id AS makeupForScheduleId,
+                  prev.schedule_code AS makeupForScheduleCode,
+                  nxt.id AS replacedByScheduleId,
+                  nxt.schedule_code AS replacedByScheduleCode
            FROM schedules s
            JOIN classes c ON c.id = s.class_id
+           LEFT JOIN rooms r ON r.id = COALESCE(s.room_id, c.room_id)
+           LEFT JOIN session_assignments sa ON sa.schedule_id = s.id AND sa.status = 'active'
+           LEFT JOIN teachers pt ON pt.id = c.teacher_id
+           LEFT JOIN teachers st ON st.id = sa.teacher_id
+           LEFT JOIN schedules prev ON prev.id = s.makeup_for_schedule_id
+           LEFT JOIN schedules nxt ON nxt.makeup_for_schedule_id = s.id
            WHERE s.schedule_type = 'class_session'
            ORDER BY COALESCE(s.start_at, CONCAT(s.event_date, ' 00:00:00')) ASC, s.id ASC""",
     )
-    schedules = [enrich_schedule_row(r) for r in raw_schedules]
+    schedules = [
+        {**enrich_schedule_row(r), "isSubstitute": bool(r.get("isSubstitute"))}
+        for r in raw_schedules
+    ]
 
     raw_invoices = serialize_rows(
         query_all(

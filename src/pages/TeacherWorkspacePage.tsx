@@ -36,7 +36,11 @@ import type {
   UserRole,
 } from '@/features/auth';
 import { TeacherOverviewView } from '@/features/teachers';
-import { TeachingAvailability } from '@/features/schedules';
+import {
+  formatEffectiveTeacher,
+  formatSessionStatusVi,
+  TeachingAvailability,
+} from '@/features/schedules';
 import { RolePortalShell } from '@/layouts';
 import type { RolePortalNavItem, RolePortalSwitchLink } from '@/layouts';
 import { ROUTES } from '@/shared/constants';
@@ -126,6 +130,9 @@ export function TeacherWorkspacePage() {
   const [gradeDrafts, setGradeDrafts] = useState<Partial<Record<number, GradeDraft>>>({});
 
   const canWrite = detail?.canWrite ?? false;
+  const isSubstituteScope = detail?.accessScope === 'substitute';
+  const canManageGrades = detail ? (detail.canManageGrades ?? canWrite) : false;
+  const canAddSchedules = detail ? (detail.canAddSchedules ?? canWrite) : false;
   const isAdmin = user?.role === 'admin';
   const isStaff = user?.role === 'staff';
 
@@ -240,7 +247,7 @@ export function TeacherWorkspacePage() {
 
   const handleCreateSchedule = async (e: FormEvent) => {
     e.preventDefault();
-    if (!selectedClassId || !canWrite) return;
+    if (!selectedClassId || !canAddSchedules) return;
     setNotice(null);
     setError(null);
     try {
@@ -255,12 +262,12 @@ export function TeacherWorkspacePage() {
     }
   };
 
-  const handleToggleCheckin = async (scheduleId: number) => {
-    if (!selectedClassId || !canWrite) return;
+  const handleToggleCheckin = async (schedule: ScheduleOverviewRow) => {
+    if (!selectedClassId || !canWrite || schedule.canManageSession === false) return;
     setNotice(null);
     setError(null);
     try {
-      const msg = await toggleScheduleCheckin(scheduleId);
+      const msg = await toggleScheduleCheckin(schedule.id);
       if (activeClassId.current !== selectedClassId) return;
       setNotice(msg);
       await loadClassDetail(selectedClassId);
@@ -287,6 +294,7 @@ export function TeacherWorkspacePage() {
   const canMarkSelectedSchedule = Boolean(
     canWrite &&
     selectedSchedule &&
+    selectedSchedule.canManageSession !== false &&
     !isSelectedInactive &&
     (selectedSchedule.canTeacherMarkAttendance || isAdmin),
   );
@@ -295,6 +303,10 @@ export function TeacherWorkspacePage() {
     if (!selectedClassId || !canWrite) return;
     if (!selectedSchedule) {
       setError('Vui lòng chọn buổi học hợp lệ trước khi chấm điểm danh.');
+      return;
+    }
+    if (selectedSchedule.canManageSession === false) {
+      setError('Buổi học này không thuộc phạm vi phân công dạy của bạn.');
       return;
     }
     if (requiresAdminOverride && adminOverrideReason.trim() === '') {
@@ -323,7 +335,7 @@ export function TeacherWorkspacePage() {
   };
 
   const handleSaveGrade = async (enrollmentId: number, draft: GradeDraft) => {
-    if (!selectedClassId || !canWrite) return;
+    if (!selectedClassId || !canManageGrades) return;
     setNotice(null);
     setError(null);
     try {
@@ -448,6 +460,12 @@ export function TeacherWorkspacePage() {
           vụ không thể sửa lịch dạy, bật/tắt check-in, chấm điểm danh hay sửa điểm.
         </p>
       )}
+      {isSubstituteScope && activeSection !== 'profile' && (
+        <p className="rp-alert rp-alert--info" role="status">
+          Phạm vi dạy thay: Bạn chỉ được phân công dạy thay một số buổi cụ thể trong lớp này nên
+          không thể thêm buổi học mới hoặc chỉnh sửa bảng điểm của lớp.
+        </p>
+      )}
       {error && (
         <p className="rp-alert rp-alert--error" role="alert">
           {error}
@@ -512,7 +530,12 @@ export function TeacherWorkspacePage() {
                     <div className="rp-stack" style={{ gap: '0.4rem' }}>
                       <div className="rp-course-card__head">
                         <code>{cls.classCode}</code>
-                        <span className="rp-status rp-status--ok">{cls.status}</span>
+                        <div className="sc-adj-badges" style={{ marginTop: 0 }}>
+                          {cls.accessScope === 'substitute' && (
+                            <span className="sc-adj-badge sc-adj-badge--substitute">Dạy thay</span>
+                          )}
+                          <span className="rp-status rp-status--ok">{cls.status}</span>
+                        </div>
                       </div>
                       <h3>{cls.courseTitle}</h3>
                       <p className="rp-muted">
@@ -582,8 +605,10 @@ export function TeacherWorkspacePage() {
                     <option value="">-- Chọn buổi học cụ thể --</option>
                     {detail.schedules.map((sch) => (
                       <option key={sch.id} value={sch.id}>
-                        {sch.eventDate} • {sch.timeSlot} • {sch.title} ({sch.location}) [
-                        {formatSessionStatusLabel(sch.sessionStatus)}]
+                        {sch.eventDate} • {sch.timeSlot} • {sch.title} ({sch.location}) •{' '}
+                        {formatEffectiveTeacher(sch)} [{formatSessionStatusLabel(sch.sessionStatus)}
+                        ]{sch.isSubstitute ? ' [Dạy thay]' : ''}
+                        {sch.makeupForScheduleCode || sch.makeupForScheduleId ? ' [Học bù]' : ''}
                       </option>
                     ))}
                   </select>
@@ -592,9 +617,13 @@ export function TeacherWorkspacePage() {
                 {selectedSchedule ? (
                   <p className="rp-alert rp-alert--info" role="status">
                     <strong>Buổi đang chọn:</strong> {selectedSchedule.eventDate} (
-                    {selectedSchedule.timeSlot}) — {selectedSchedule.location} • Trạng thái:{' '}
+                    {selectedSchedule.timeSlot}) — {selectedSchedule.location} • GV thực dạy:{' '}
+                    <strong>{formatEffectiveTeacher(selectedSchedule)}</strong> • Trạng thái:{' '}
                     <strong>{formatSessionStatusLabel(selectedSchedule.sessionStatus)}</strong>
-                    {!selectedSchedule.canTeacherMarkAttendance &&
+                    {selectedSchedule.canManageSession === false &&
+                      ' • Buổi này không thuộc phân công dạy của bạn'}
+                    {selectedSchedule.canManageSession !== false &&
+                      !selectedSchedule.canTeacherMarkAttendance &&
                       !isSelectedInactive &&
                       ' • Chưa tới thời gian điểm danh hoặc buổi đã khóa'}
                   </p>
@@ -746,8 +775,8 @@ export function TeacherWorkspacePage() {
           )}
 
           {detail && activeSection === 'schedules' && (
-            <div className={canWrite ? 'rp-two-col rp-two-col--weighted' : 'rp-stack'}>
-              {canWrite && (
+            <div className={canAddSchedules ? 'rp-two-col rp-two-col--weighted' : 'rp-stack'}>
+              {canAddSchedules && (
                 <div className="rp-card rp-stack">
                   <h2>Thêm buổi học cho lớp {detail.classInfo.classCode}</h2>
                   <form className="rp-form" onSubmit={(e) => void handleCreateSchedule(e)}>
@@ -815,47 +844,103 @@ export function TeacherWorkspacePage() {
                       <tr>
                         <th>Ngày / Giờ</th>
                         <th>Nội dung</th>
+                        <th>Giáo viên thực dạy</th>
+                        <th>Trạng thái</th>
                         <th>Cổng HV check-in</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {detail.schedules.map((sch) => (
-                        <tr key={sch.id}>
-                          <td>
-                            <strong>{sch.eventDate}</strong>
-                            <div className="rp-muted">{sch.timeSlot}</div>
-                          </td>
-                          <td>{sch.title}</td>
-                          <td>
-                            {canWrite ? (
-                              <button
-                                type="button"
-                                className={`rp-btn rp-btn--sm ${
-                                  sch.checkinOpen ? 'rp-btn--primary' : 'rp-btn--outline'
-                                }`}
-                                disabled={!sch.checkinOpen && !sch.canTeacherOpenCheckin}
-                                onClick={() => void handleToggleCheckin(sch.id)}
-                              >
-                                {sch.checkinOpen
-                                  ? sch.effectiveCheckinOpen
-                                    ? 'Đang mở — Nhấn để đóng'
-                                    : 'Đã quá hạn — Nhấn để đóng'
-                                  : sch.canTeacherOpenCheckin
-                                    ? 'Đang đóng — Mở ngay'
-                                    : 'Ngoài khung giờ mở'}
-                              </button>
-                            ) : (
+                      {detail.schedules.map((sch) => {
+                        const isMakeup = Boolean(
+                          sch.makeupForScheduleCode || sch.makeupForScheduleId,
+                        );
+                        const isRescheduled = sch.sessionStatus === 'rescheduled';
+                        const canManageThisSession = sch.canManageSession !== false;
+                        return (
+                          <tr key={sch.id}>
+                            <td>
+                              <strong>{sch.eventDate}</strong>
+                              <div className="rp-muted">{sch.timeSlot}</div>
+                            </td>
+                            <td>
+                              <div>{sch.title}</div>
+                              {(sch.isSubstitute || isMakeup || isRescheduled) && (
+                                <div className="sc-adj-badges">
+                                  {sch.isSubstitute && (
+                                    <span className="sc-adj-badge sc-adj-badge--substitute">
+                                      Dạy thay
+                                    </span>
+                                  )}
+                                  {isMakeup && (
+                                    <span className="sc-adj-badge sc-adj-badge--makeup">
+                                      Học bù
+                                    </span>
+                                  )}
+                                  {isRescheduled && (
+                                    <span className="sc-adj-badge sc-adj-badge--rescheduled">
+                                      Đã dời
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                              {isRescheduled && sch.replacedByScheduleCode && (
+                                <span className="sc-adj-meta">→ {sch.replacedByScheduleCode}</span>
+                              )}
+                            </td>
+                            <td>{formatEffectiveTeacher(sch)}</td>
+                            <td>
                               <span
                                 className={`rp-status ${
-                                  sch.effectiveCheckinOpen ? 'rp-status--ok' : 'rp-status--warn'
+                                  sch.sessionStatus === 'completed'
+                                    ? 'rp-status--ok'
+                                    : sch.sessionStatus === 'ongoing'
+                                      ? 'rp-status--warn'
+                                      : sch.sessionStatus === 'cancelled'
+                                        ? 'rp-status--cancelled'
+                                        : 'rp-status--info'
                                 }`}
                               >
-                                {sch.effectiveCheckinOpen ? 'Đang mở' : 'Đang đóng'}
+                                {formatSessionStatusVi(sch.sessionStatus)}
                               </span>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
+                            </td>
+                            <td>
+                              {canWrite ? (
+                                <button
+                                  type="button"
+                                  className={`rp-btn rp-btn--sm ${
+                                    sch.checkinOpen && canManageThisSession
+                                      ? 'rp-btn--primary'
+                                      : 'rp-btn--outline'
+                                  }`}
+                                  disabled={
+                                    !canManageThisSession ||
+                                    (!sch.checkinOpen && !sch.canTeacherOpenCheckin)
+                                  }
+                                  onClick={() => void handleToggleCheckin(sch)}
+                                >
+                                  {!canManageThisSession
+                                    ? 'Ngoài phân công'
+                                    : sch.checkinOpen
+                                      ? sch.effectiveCheckinOpen
+                                        ? 'Đang mở — Nhấn để đóng'
+                                        : 'Đã quá hạn — Nhấn để đóng'
+                                      : sch.canTeacherOpenCheckin
+                                        ? 'Đang đóng — Mở ngay'
+                                        : 'Ngoài khung giờ mở'}
+                                </button>
+                              ) : (
+                                <span
+                                  className={`rp-status ${
+                                    sch.effectiveCheckinOpen ? 'rp-status--ok' : 'rp-status--warn'
+                                  }`}
+                                >
+                                  {sch.effectiveCheckinOpen ? 'Đang mở' : 'Đang đóng'}
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -866,9 +951,15 @@ export function TeacherWorkspacePage() {
           {detail && activeSection === 'grades' && (
             <div className="rp-card rp-stack">
               <h2>
-                {canWrite ? 'Nhập điểm học viên' : 'Bảng điểm học viên'} — Lớp{' '}
+                {canManageGrades ? 'Nhập điểm học viên' : 'Bảng điểm học viên'} — Lớp{' '}
                 {detail.classInfo.classCode}
               </h2>
+              {isSubstituteScope && !canManageGrades && (
+                <p className="rp-alert rp-alert--info" role="status">
+                  Chế độ chỉ xem: Giáo viên dạy thay không có quyền nhập hoặc chỉnh sửa bảng điểm
+                  của lớp.
+                </p>
+              )}
               <div className="rp-table-wrap">
                 <table className="rp-table">
                   <thead>
@@ -878,7 +969,7 @@ export function TeacherWorkspacePage() {
                       <th>Cuối kỳ (60%)</th>
                       <th>Tổng kết</th>
                       <th>Xếp loại</th>
-                      {canWrite && <th>Lưu</th>}
+                      {canManageGrades && <th>Lưu</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -890,7 +981,7 @@ export function TeacherWorkspacePage() {
                             <code>{st.studentCode}</code> — {st.fullName}
                           </td>
                           <td>
-                            {canWrite ? (
+                            {canManageGrades ? (
                               <input
                                 aria-label={`Điểm giữa kỳ ${st.fullName}`}
                                 type="number"
@@ -911,7 +1002,7 @@ export function TeacherWorkspacePage() {
                             )}
                           </td>
                           <td>
-                            {canWrite ? (
+                            {canManageGrades ? (
                               <input
                                 aria-label={`Điểm cuối kỳ ${st.fullName}`}
                                 type="number"
@@ -935,7 +1026,7 @@ export function TeacherWorkspacePage() {
                             <strong>{st.overallScore ?? '—'}</strong>
                           </td>
                           <td>
-                            {canWrite ? (
+                            {canManageGrades ? (
                               <input
                                 aria-label={`Kết quả ${st.fullName}`}
                                 className="rp-input-sm"
@@ -952,7 +1043,7 @@ export function TeacherWorkspacePage() {
                               (st.resultLabel ?? 'Đang học')
                             )}
                           </td>
-                          {canWrite && (
+                          {canManageGrades && (
                             <td>
                               <button
                                 type="button"

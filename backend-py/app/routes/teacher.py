@@ -11,11 +11,12 @@ from pymysql.connections import Connection
 
 from app.core.audit import record_audit_log, record_audit_log_strict
 from app.core.auth import (
-    assert_can_view_teacher_class,
     assert_can_write_teacher_class,
+    assert_can_write_teacher_session,
     is_valid_ymd_date,
     require_auth,
     require_roles,
+    resolve_teacher_class_access,
 )
 from app.core.schedule_helpers import (
     create_class_session,
@@ -99,12 +100,14 @@ def teacher_list_classes(
                 conn,
                 """SELECT c.id, c.class_code AS classCode, co.title AS courseTitle, t.full_name AS teacherName,
                           c.campus, c.room, c.start_date AS startDate, c.end_date AS endDate, c.status,
+                          %s AS accessScope,
                           (SELECT COUNT(*) FROM enrollments e WHERE e.class_id = c.id AND e.status IN ('confirmed', 'pending')) AS studentCount,
                           (SELECT COUNT(*) FROM enrollments e WHERE e.class_id = c.id AND e.status = 'confirmed') AS confirmedStudentCount
                    FROM classes c
                    JOIN courses co ON co.id = c.course_id
                    LEFT JOIN teachers t ON t.id = c.teacher_id
                    ORDER BY c.id ASC""",
+                ("primary" if user["role"] == "admin" else "readonly",),
             )
         )
         return success_response(
@@ -121,14 +124,20 @@ def teacher_list_classes(
             conn,
             """SELECT c.id, c.class_code AS classCode, co.title AS courseTitle, t.full_name AS teacherName,
                       c.campus, c.room, c.start_date AS startDate, c.end_date AS endDate, c.status,
+                      CASE WHEN c.teacher_id = %s THEN 'primary' ELSE 'substitute' END AS accessScope,
                       (SELECT COUNT(*) FROM enrollments e WHERE e.class_id = c.id AND e.status IN ('confirmed', 'pending')) AS studentCount,
                       (SELECT COUNT(*) FROM enrollments e WHERE e.class_id = c.id AND e.status = 'confirmed') AS confirmedStudentCount
                FROM classes c
                JOIN courses co ON co.id = c.course_id
                LEFT JOIN teachers t ON t.id = c.teacher_id
                WHERE c.teacher_id = %s
+                  OR EXISTS (
+                      SELECT 1 FROM schedules s
+                      JOIN session_assignments sa ON sa.schedule_id = s.id AND sa.status = 'active'
+                      WHERE s.class_id = c.id AND s.schedule_type = 'class_session' AND sa.teacher_id = %s
+                  )
                ORDER BY c.id ASC""",
-            (user["teacherId"],),
+            (user["teacherId"], user["teacherId"], user["teacherId"]),
         )
     )
     return success_response({"classes": classes, "canWrite": True})
@@ -141,7 +150,11 @@ def teacher_class_detail(
     conn: Connection = Depends(get_db),
 ) -> JSONResponse:
     user = _require_teacher_view(request, conn)
-    assert_can_view_teacher_class(conn, user, class_id)
+    raw_scope = resolve_teacher_class_access(conn, user, class_id)
+    is_substitute_scope = raw_scope == "substitute"
+    can_manage_grades = raw_scope in {"admin", "primary"}
+    can_add_schedules = raw_scope in {"admin", "primary"}
+    access_scope = "readonly" if raw_scope == "staff" else ("primary" if raw_scope == "admin" else raw_scope)
 
     class_info = serialize_row(
         query_one(
@@ -156,49 +169,109 @@ def teacher_class_detail(
         )
     )
 
-    raw_schedules = query_all(
-        conn,
-        """SELECT id, schedule_code AS scheduleCode, title, event_date AS eventDate, time_slot AS timeSlot,
-                  start_at AS startAt, end_at AS endAt, location, session_status AS sessionStatus,
-                  checkin_open AS checkinOpen, is_locked AS isLocked, summary
-           FROM schedules
-           WHERE class_id = %s AND schedule_type = 'class_session'
-           ORDER BY COALESCE(start_at, CONCAT(event_date, ' 00:00:00')) ASC, id ASC""",
-        (class_id,),
-    )
-    schedules = [enrich_schedule_row(r) for r in raw_schedules]
+    sch_sql = """SELECT s.id, s.class_id AS classId, s.schedule_code AS scheduleCode, s.title,
+                        s.event_date AS eventDate, s.time_slot AS timeSlot,
+                        s.start_at AS startAt, s.end_at AS endAt, s.location,
+                        s.session_status AS sessionStatus, s.checkin_open AS checkinOpen,
+                        s.is_locked AS isLocked, s.summary,
+                        c.teacher_id AS primaryTeacherId, pt.full_name AS primaryTeacherName,
+                        COALESCE(sa.teacher_id, c.teacher_id) AS teacherId,
+                        COALESCE(st.full_name, pt.full_name) AS teacherName,
+                        sa.assignment_role AS assignmentRole,
+                        (sa.assignment_role = 'substitute') AS isSubstitute,
+                        s.makeup_for_schedule_id AS makeupForScheduleId,
+                        prev.schedule_code AS makeupForScheduleCode,
+                        nxt.id AS replacedByScheduleId,
+                        nxt.schedule_code AS replacedByScheduleCode
+                 FROM schedules s
+                 JOIN classes c ON c.id = s.class_id
+                 LEFT JOIN session_assignments sa ON sa.schedule_id = s.id AND sa.status = 'active'
+                 LEFT JOIN teachers pt ON pt.id = c.teacher_id
+                 LEFT JOIN teachers st ON st.id = sa.teacher_id
+                 LEFT JOIN schedules prev ON prev.id = s.makeup_for_schedule_id
+                 LEFT JOIN schedules nxt ON nxt.makeup_for_schedule_id = s.id
+                 WHERE s.class_id = %s AND s.schedule_type = 'class_session'"""
+    sch_params: list[Any] = [class_id]
+    if is_substitute_scope:
+        sch_sql += " AND sa.teacher_id = %s"
+        sch_params.append(user["teacherId"])
+    sch_sql += " ORDER BY COALESCE(s.start_at, CONCAT(s.event_date, ' 00:00:00')) ASC, s.id ASC"
+    raw_schedules = query_all(conn, sch_sql, tuple(sch_params))
 
-    students = serialize_rows(
-        query_all(
-            conn,
-            """SELECT e.id AS enrollmentId, s.id AS studentId, s.student_code AS studentCode,
-                      s.full_name AS fullName, s.phone, s.email,
-                      g.midterm_score AS midtermScore, g.final_score AS finalScore,
-                      g.overall_score AS overallScore, g.result_label AS resultLabel
-               FROM enrollments e
-               JOIN students s ON s.id = e.student_id
-               LEFT JOIN grades g ON g.enrollment_id = e.id
-               WHERE e.class_id = %s AND e.status = 'confirmed'
-               ORDER BY s.student_code ASC""",
-            (class_id,),
+    schedules = []
+    for r in raw_schedules:
+        enriched = enrich_schedule_row(r)
+        enriched["isSubstitute"] = bool(r.get("isSubstitute"))
+        enriched["canManageSession"] = raw_scope == "admin" or (
+            user["role"] == "teacher" and r.get("teacherId") == user["teacherId"]
         )
-    )
+        schedules.append(enriched)
 
-    attendance = serialize_rows(
-        query_all(
-            conn,
-            """SELECT a.id, a.schedule_id AS scheduleId, sch.title AS scheduleTitle, sch.time_slot AS timeSlot,
-                      a.student_id AS studentId, s.student_code AS studentCode,
-                      s.full_name AS fullName, a.session_date AS sessionDate, a.status,
-                      a.marked_by_role AS markedByRole, a.checked_in_at AS checkedInAt, a.note
-               FROM attendance a
-               JOIN students s ON s.id = a.student_id
-               LEFT JOIN schedules sch ON sch.id = a.schedule_id
-               WHERE a.class_id = %s
-               ORDER BY a.session_date DESC, a.id DESC""",
-            (class_id,),
+    if is_substitute_scope:
+        students = serialize_rows(
+            query_all(
+                conn,
+                """SELECT e.id AS enrollmentId, s.id AS studentId, s.student_code AS studentCode,
+                          s.full_name AS fullName, s.phone, s.email,
+                          NULL AS midtermScore, NULL AS finalScore,
+                          NULL AS overallScore, NULL AS resultLabel
+                   FROM enrollments e
+                   JOIN students s ON s.id = e.student_id
+                   WHERE e.class_id = %s AND e.status = 'confirmed'
+                   ORDER BY s.student_code ASC""",
+                (class_id,),
+            )
         )
-    )
+        allowed_ids = [int(s["id"]) for s in schedules]
+        if allowed_ids:
+            attendance = serialize_rows(
+                query_all(
+                    conn,
+                    """SELECT a.id, a.schedule_id AS scheduleId, sch.title AS scheduleTitle, sch.time_slot AS timeSlot,
+                              a.student_id AS studentId, s.student_code AS studentCode,
+                              s.full_name AS fullName, a.session_date AS sessionDate, a.status,
+                              a.marked_by_role AS markedByRole, a.checked_in_at AS checkedInAt, a.note
+                       FROM attendance a
+                       JOIN students s ON s.id = a.student_id
+                       LEFT JOIN schedules sch ON sch.id = a.schedule_id
+                       WHERE a.class_id = %s AND a.schedule_id IN %s
+                       ORDER BY a.session_date DESC, a.id DESC""",
+                    (class_id, tuple(allowed_ids)),
+                )
+            )
+        else:
+            attendance = []
+    else:
+        students = serialize_rows(
+            query_all(
+                conn,
+                """SELECT e.id AS enrollmentId, s.id AS studentId, s.student_code AS studentCode,
+                          s.full_name AS fullName, s.phone, s.email,
+                          g.midterm_score AS midtermScore, g.final_score AS finalScore,
+                          g.overall_score AS overallScore, g.result_label AS resultLabel
+                   FROM enrollments e
+                   JOIN students s ON s.id = e.student_id
+                   LEFT JOIN grades g ON g.enrollment_id = e.id
+                   WHERE e.class_id = %s AND e.status = 'confirmed'
+                   ORDER BY s.student_code ASC""",
+                (class_id,),
+            )
+        )
+        attendance = serialize_rows(
+            query_all(
+                conn,
+                """SELECT a.id, a.schedule_id AS scheduleId, sch.title AS scheduleTitle, sch.time_slot AS timeSlot,
+                          a.student_id AS studentId, s.student_code AS studentCode,
+                          s.full_name AS fullName, a.session_date AS sessionDate, a.status,
+                          a.marked_by_role AS markedByRole, a.checked_in_at AS checkedInAt, a.note
+                   FROM attendance a
+                   JOIN students s ON s.id = a.student_id
+                   LEFT JOIN schedules sch ON sch.id = a.schedule_id
+                   WHERE a.class_id = %s
+                   ORDER BY a.session_date DESC, a.id DESC""",
+                (class_id,),
+            )
+        )
 
     return success_response(
         {
@@ -207,6 +280,9 @@ def teacher_class_detail(
             "students": students,
             "attendance": attendance,
             "canWrite": user["role"] != "staff",
+            "accessScope": access_scope,
+            "canManageGrades": can_manage_grades,
+            "canAddSchedules": can_add_schedules,
         }
     )
 
@@ -301,7 +377,7 @@ def teacher_toggle_checkin(
             rollback_tx(conn)
             raise ApiError("NOT_FOUND", "Không tìm thấy buổi học.", 404)
 
-        assert_can_write_teacher_class(conn, user, int(sch["class_id"]))
+        assert_can_write_teacher_session(conn, user, schedule_id)
 
         next_open = 0 if bool(sch["checkin_open"]) else 1
         if next_open == 1:
@@ -381,7 +457,7 @@ def teacher_mark_attendance(
 ) -> JSONResponse:
     user = _require_teacher_view(request, conn)
     require_roles(user, ("admin", "teacher"))
-    assert_can_write_teacher_class(conn, user, class_id)
+    resolve_teacher_class_access(conn, user, class_id)
 
     student_id = parse_strict_int(body.get("studentId")) or 0
     schedule_id = parse_strict_int(body.get("scheduleId")) or 0
@@ -423,6 +499,8 @@ def teacher_mark_attendance(
             raise ApiError(
                 "SESSION_NOT_IN_CLASS", "Buổi học không thuộc lớp đang thao tác.", 403
             )
+
+        assert_can_write_teacher_session(conn, user, schedule_id, expected_class_id=class_id)
 
         raw_event_date = sch["event_date"]
         actual_date = (

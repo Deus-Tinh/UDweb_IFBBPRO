@@ -181,6 +181,23 @@ Xếp lẻ, xem trước và lưu cả khóa kiểm tra các buổi `class_sessi
 - `SCHEDULE_TIME_UNRESOLVED` báo ngày có buổi cũ thiếu giờ hợp lệ chung tài nguyên với buổi đang kiểm tra, ảnh hưởng đến việc di chuyển hoặc tính giới hạn tuần. Cần xác minh lại giờ thực tế của buổi cũ. Lỗi này cũng áp dụng khi duyệt ghi danh.
 - `SCHEDULE_BUSY` báo hết thời gian chờ khóa cơ sở dữ liệu. Có thể thử lại.
 
+### 2.10 Điều chỉnh lịch, dạy thay và học bù (LH05)
+
+| Phương thức và đường dẫn               | Phân quyền     | Dữ liệu                                                                                                                |
+| -------------------------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `POST /staff/schedules/:id/reschedule` | Giáo vụ, Admin | `{ eventDate, timeSlot, roomId?, teacherId?, title?, reason }`. Đánh dấu buổi gốc `rescheduled`, tạo buổi mới liên kết |
+| `POST /staff/schedules/:id/substitute` | Giáo vụ, Admin | `{ teacherId, reason }`. Kiểm tra điều kiện GV mới, thay bản ghi `active` cũ sang `replaced`, giữ lịch sử              |
+| `POST /staff/schedules/:id/cancel`     | Giáo vụ, Admin | `{ reason }`. Đánh dấu `cancelled`, đóng check-in, hủy phân công `active` trên buổi và cập nhật `classes.end_date`     |
+| `POST /staff/schedules/:id/makeup`     | Giáo vụ, Admin | `{ eventDate, timeSlot, roomId?, teacherId?, title?, reason }`. Chỉ cho buổi `cancelled`, tối đa 1 buổi bù trực tiếp   |
+| `GET /staff/schedules/:id/history`     | Giáo vụ, Admin | Trả `{ chain, assignments, auditLogs }` theo chuỗi `makeup_for_schedule_id` (gốc → mới nhất), kèm lịch sử GV và lý do  |
+
+Quy tắc chính:
+
+- Mọi thao tác ghi đều chạy dưới khóa `schedule_mutex` (`GET_LOCK`) và một transaction; kiểm tra lại phòng, lịch nghỉ, xung đột phòng/lớp/GV/HV, thiết bị, chuyên môn, giờ rảnh/bận, giới hạn ngày/tuần và thời gian di chuyển (loại trừ chính buổi gốc khi dời/đổi GV).
+- Buổi đã khóa trả `403 SESSION_LOCKED`; buổi đã có điểm danh trả `409 SESSION_HAS_ATTENDANCE`; buổi không hợp lệ trạng thái trả `409 SESSION_NOT_MODIFIABLE`; buổi đã có học bù trực tiếp trả `409 MAKEUP_ALREADY_EXISTS`; giáo viên ngừng hoạt động trả `409 TEACHER_INACTIVE`; chọn lại đúng giáo viên hiện tại trả `409 SAME_TEACHER_ASSIGNED`; dữ liệu cũ thiếu giờ trả `409 SCHEDULE_TIME_UNRESOLVED`.
+- Phân quyền giáo viên dạy thay (Quy tắc #12): `GET /teacher/classes` trả thêm lớp có phân công dạy thay (`accessScope: 'substitute'`). `GET /teacher/classes/:id` chỉ trả buổi được phân công, ẩn điểm học viên, đặt `canManageGrades: false`, `canAddSchedules: false`. Điểm danh và bật/tắt check-in kiểm tra theo người thực dạy (`403 SESSION_ACCESS_DENIED` khi sai buổi); nhập điểm và thêm buổi vẫn chỉ cho GV chính hoặc Admin (`403 CLASS_ACCESS_DENIED`).
+- Phía học viên (`GET /student/dashboard`) nhận `teacherName`, `primaryTeacherName`, `isSubstitute`, `makeupForScheduleId`, `makeupForScheduleCode`, `replacedByScheduleId`, `replacedByScheduleCode` và **không** trả trường lý do riêng tư `reason`.
+
 ---
 
 ## 3. Nhóm Endpoint DỰ KIẾN / CHƯA TRIỂN KHAI
@@ -193,7 +210,7 @@ Xếp lẻ, xem trước và lưu cả khóa kiểm tra các buổi `class_sessi
   - `GET /announcements?featured=1`
   - `POST /consultations` (`consultation_requests`)
 - **AUTH04 (Sprint 1):** Quản lý hàng đợi `student_link_requests` (`GET /staff/student-link-requests`, `POST /staff/student-link-requests/:id/approve`, `POST /staff/student-link-requests/:id/reject`, quy trình đặt mật khẩu mới sau xác minh).
-- **Xếp lịch nâng cao & Điều phối (Sprint 2–7, `LH05`–`LH14`):** CRUD `academic_terms`, `intakes`, `session_assignments`, `teacher_leave_requests`, `substitution_requests`, `teacher_timesheets`, `session_logs`, `schedule_versions`, `schedule_generation_jobs`.
+- **Xếp lịch nâng cao & Điều phối (Sprint 2–7, `LH06`–`LH14`):** CRUD `academic_terms`, `intakes`, `teacher_leave_requests`, `substitution_requests`, `teacher_timesheets`, `session_logs`, `schedule_versions`, `schedule_generation_jobs`.
 
 ---
 

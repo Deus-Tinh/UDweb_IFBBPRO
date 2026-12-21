@@ -51,6 +51,7 @@ import {
   ScheduleGenerator,
   ScheduleRulesPanel,
   ScheduleSlotField,
+  SessionAdjustmentsTable,
 } from '@/features/schedules';
 import { RolePortalShell } from '@/layouts';
 import type { RolePortalNavItem, RolePortalSwitchLink } from '@/layouts';
@@ -705,42 +706,44 @@ export function StaffWorkspacePage() {
               {automatic ? (
                 <ScheduleGenerator data={data} onSaved={loadOverview} />
               ) : (
-                <div className="rp-two-col rp-two-col--weighted">
+                <div className="rp-stack">
                   <div className="rp-card rp-stack">
                     <h2>Xếp lịch buổi học mới</h2>
                     <form className="rp-form" onSubmit={(e) => void handleCreateSchedule(e)}>
-                      <div className="rp-field">
-                        <label htmlFor="sch-class">Lớp học</label>
-                        <select
-                          id="sch-class"
-                          value={scheduleForm.classId}
-                          onChange={(e) =>
-                            setScheduleForm((prev) => ({
-                              ...prev,
-                              classId: Number(e.target.value),
-                              timeSlot: '',
-                            }))
-                          }
-                        >
-                          {data.classes.map((cls) => (
-                            <option key={cls.id} value={cls.id}>
-                              {cls.classCode} — {cls.courseTitle}
-                              {cls.roomId && ` · ${cls.room} · ${cls.campus}`}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div className="rp-field">
-                        <label htmlFor="sch-title">Nội dung buổi học</label>
-                        <input
-                          id="sch-title"
-                          value={scheduleForm.title}
-                          onChange={(e) =>
-                            setScheduleForm((prev) => ({ ...prev, title: e.target.value }))
-                          }
-                          placeholder="Buổi 07: Reading Academic"
-                          required
-                        />
+                      <div className="rp-form-grid">
+                        <div className="rp-field">
+                          <label htmlFor="sch-class">Lớp học</label>
+                          <select
+                            id="sch-class"
+                            value={scheduleForm.classId}
+                            onChange={(e) =>
+                              setScheduleForm((prev) => ({
+                                ...prev,
+                                classId: Number(e.target.value),
+                                timeSlot: '',
+                              }))
+                            }
+                          >
+                            {data.classes.map((cls) => (
+                              <option key={cls.id} value={cls.id}>
+                                {cls.classCode} — {cls.courseTitle}
+                                {cls.roomId && ` · ${cls.room} · ${cls.campus}`}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="rp-field">
+                          <label htmlFor="sch-title">Nội dung buổi học</label>
+                          <input
+                            id="sch-title"
+                            value={scheduleForm.title}
+                            onChange={(e) =>
+                              setScheduleForm((prev) => ({ ...prev, title: e.target.value }))
+                            }
+                            placeholder="Buổi 07: Reading Academic"
+                            required
+                          />
+                        </div>
                       </div>
                       <div className="rp-form-grid">
                         <div className="rp-field">
@@ -765,39 +768,15 @@ export function StaffWorkspacePage() {
                           }
                         />
                       </div>
-                      <button type="submit" className="rp-btn rp-btn--primary">
-                        Xếp lịch học
-                      </button>
+                      <div>
+                        <button type="submit" className="rp-btn rp-btn--primary">
+                          Xếp lịch học
+                        </button>
+                      </div>
                     </form>
                   </div>
 
-                  <div className="rp-card rp-stack">
-                    <h2>Lịch học đã xếp</h2>
-                    <div className="rp-table-wrap">
-                      <table className="rp-table">
-                        <thead>
-                          <tr>
-                            <th>Lớp</th>
-                            <th>Nội dung</th>
-                            <th>Ngày</th>
-                            <th>Ca học</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {data.schedules.map((sch) => (
-                            <tr key={sch.id}>
-                              <td>
-                                <code>{sch.classCode}</code>
-                              </td>
-                              <td>{sch.title}</td>
-                              <td>{sch.eventDate}</td>
-                              <td>{sch.timeSlot}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
+                  <SessionAdjustmentsTable data={data} onUpdated={loadOverview} />
                 </div>
               )}
             </div>

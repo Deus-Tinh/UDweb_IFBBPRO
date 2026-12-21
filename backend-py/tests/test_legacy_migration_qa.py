@@ -732,6 +732,41 @@ def main() -> int:
                          "required_equipment": "", "travel_minutes": 0} and retained == 1,
             "LH04 preserves legacy defaults and existing rules when rerun",
         )
+
+        adjustments_mig = conflicts_mig.with_name("20261220_lh05_session_adjustments.sql")
+        execute_sql_file_on_db(target_conn, legacy_db, adjustments_mig)
+        with target_conn.cursor() as cursor:
+            cursor.execute(
+                """INSERT INTO session_assignments
+                   (schedule_id, teacher_id, assignment_role, status, reason)
+                   VALUES (1, 1, 'substitute', 'replaced', 'Legacy pass 1'),
+                          (1, 1, 'primary', 'active', 'Legacy active')"""
+            )
+        execute_sql_file_on_db(target_conn, legacy_db, adjustments_mig)
+        with target_conn.cursor() as cursor:
+            cursor.execute(
+                "SELECT COUNT(*) AS cnt FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = %s",
+                (legacy_db,),
+            )
+            lh05_table_cnt = int((cursor.fetchone() or {}).get("cnt") or 0)
+            cursor.execute(
+                """SELECT COUNT(*) AS cnt FROM INFORMATION_SCHEMA.STATISTICS
+                   WHERE TABLE_SCHEMA = %s AND TABLE_NAME = 'schedules'
+                     AND INDEX_NAME = 'uq_schedules_makeup_parent' AND NON_UNIQUE = 0""",
+                (legacy_db,),
+            )
+            makeup_uq = int((cursor.fetchone() or {}).get("cnt") or 0)
+            cursor.execute("SELECT COUNT(*) AS cnt FROM session_assignments WHERE schedule_id = 1")
+            sa_cnt = int((cursor.fetchone() or {}).get("cnt") or 0)
+            cursor.execute("SELECT session_status, makeup_for_schedule_id FROM schedules WHERE id = 1")
+            sch1 = cursor.fetchone() or {}
+        t.assert_true(
+            lh05_table_cnt == 25
+            and makeup_uq == 1
+            and sa_cnt == 2
+            and sch1 == {"session_status": "scheduled", "makeup_for_schedule_id": None},
+            "LH05 migration runs twice idempotently, reaches 25 tables, adds uq_schedules_makeup_parent, and preserves assignments and schedules",
+        )
     finally:
         if target_conn is not None:
             target_conn.close()

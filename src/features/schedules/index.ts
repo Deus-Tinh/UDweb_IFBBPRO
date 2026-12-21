@@ -7,3 +7,11 @@ export { ScheduleSlotField } from './components/ScheduleSlotField';
 export { ScheduleGenerator } from './components/ScheduleGenerator';
 export { ScheduleRulesPanel } from './components/ScheduleRulesPanel';
 export { TeachingAvailability } from './components/TeachingAvailability';
+export { SessionAdjustmentsTable } from './components/SessionAdjustmentsTable';
+export {
+  canAssignSubstitute,
+  canCreateMakeup,
+  canRescheduleOrCancel,
+  formatEffectiveTeacher,
+  formatSessionStatusVi,
+} from './utils/adjustments';
