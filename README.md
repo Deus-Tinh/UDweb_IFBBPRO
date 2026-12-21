@@ -160,6 +160,32 @@ Mở trình duyệt tại địa chỉ Vite in ra (mặc định `http://localho
    ```
    Mở `http://localhost:5173/` và bấm **Đăng nhập** / **Đăng ký** trên Header để kiểm thử 4 vai trò (`/admin`, `/staff`, `/teacher`, `/student`).
 
+#### Chạy nhanh toàn bộ bằng một lệnh (Windows, sau khi đã cài lần đầu)
+
+Sau khi đã làm xong các bước 2–5 ở trên (tạo `.venv`, nạp `schema.sql`, seed), mỗi lần làm việc chỉ cần:
+
+```powershell
+npm run dev:all
+```
+
+Script `start-local.ps1` sẽ lần lượt:
+
+1. Kiểm tra MySQL ở cổng `3306`; nếu chưa chạy thì tự bật bằng `mysql_start.bat` của XAMPP (cửa sổ thu nhỏ, **không đóng cửa sổ này**). Thư mục XAMPP được dò theo thứ tự: tham số `-XamppPath`, biến `XAMPP_HOME`, `C:\xampp`, `D:\xampp`, `E:\xampp`.
+2. Mở Backend FastAPI (`backend-py/start-dev.ps1`) trong cửa sổ PowerShell riêng và chờ `/health` trả kết quả. Nếu cổng `8000` đã có Backend chạy thì dùng lại.
+3. Chạy Frontend Vite ngay trong cửa sổ hiện tại (`http://localhost:5173`). Nếu Vite của dự án đã chạy thì báo và thoát.
+
+Dừng lại: nhấn `Ctrl+C` để tắt Frontend, sau đó chạy `npm run dev:stop` để tắt Backend và tắt MySQL an toàn (dùng `mysqladmin shutdown`, vì `mysql_stop.bat` của một số bản XAMPP bị lỗi).
+
+Tùy chọn nâng cao:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\start-local.ps1 -XamppPath C:\xampp   # XAMPP cài ở thư mục khác
+powershell -ExecutionPolicy Bypass -File .\start-local.ps1 -SkipMySql            # MySQL đã tự bật/không dùng XAMPP
+powershell -ExecutionPolicy Bypass -File .\start-local.ps1 -BackendPort 8001     # đổi cổng Backend
+```
+
+> Script chỉ khởi động dịch vụ, **không** tạo database hay nạp dữ liệu. macOS/Linux vẫn chạy thủ công theo các bước 7–8.
+
 #### Nâng cấp database cũ bằng migration
 
 > Chỉ áp dụng khi nâng cấp một database đã có dữ liệu từ trước; **không** chạy lại `dev_seed.sql`.
@@ -197,6 +223,8 @@ powershell -ExecutionPolicy Bypass -File .\backend-py\tests\run-qa-tests.ps1 -Qa
 | Lệnh                   | Mục đích                                        |
 | ---------------------- | ----------------------------------------------- |
 | `npm run dev`          | Chạy Vite dev server                            |
+| `npm run dev:all`      | Bật MySQL XAMPP + Backend + Frontend (Windows)  |
+| `npm run dev:stop`     | Tắt Backend và MySQL do `dev:all` bật (Windows) |
 | `npm run build`        | Kiểm tra TypeScript và build production         |
 | `npm run preview`      | Xem trước bản build production                  |
 | `npm run typecheck`    | Kiểm tra kiểu dữ liệu TypeScript (`strict`)     |
