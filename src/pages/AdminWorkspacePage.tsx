@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { CalendarDots } from '@phosphor-icons/react';
 import {
   ASSIGNABLE_ROLES,
   canAdminConfirmDisbursement,
@@ -11,11 +12,24 @@ import {
   useAuth,
 } from '@/features/auth';
 import type { AdminOverviewData, UserRole } from '@/features/auth';
-import { CalendarPanel, FacilitiesPanel, ScheduleRulesPanel } from '@/features/schedules';
+import {
+  CalendarPanel,
+  FacilitiesPanel,
+  ScheduleRulesPanel,
+  TimetablePanel,
+} from '@/features/schedules';
 import { HttpClientError } from '@/shared/services';
 
 type AdminTab =
-  'users' | 'refunds' | 'classes' | 'facilities' | 'calendar' | 'rules' | 'people' | 'audit';
+  | 'users'
+  | 'refunds'
+  | 'classes'
+  | 'timetable'
+  | 'facilities'
+  | 'calendar'
+  | 'rules'
+  | 'people'
+  | 'audit';
 type AssignableRole = Exclude<UserRole, 'admin'>;
 
 function formatMoney(value: number): string {
@@ -207,6 +221,17 @@ export function AdminWorkspacePage() {
               onClick={() => setActiveTab('classes')}
             >
               Tất cả lớp &amp; lịch học
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'timetable'}
+              className={`rbac-tab${activeTab === 'timetable' ? ' is-active' : ''}`}
+              onClick={() => setActiveTab('timetable')}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+            >
+              <CalendarDots size={15} weight="bold" aria-hidden="true" />
+              <span>Thời khóa biểu</span>
             </button>
             <button
               type="button"
@@ -580,6 +605,7 @@ export function AdminWorkspacePage() {
             </div>
           )}
 
+          {activeTab === 'timetable' && <TimetablePanel role="admin" />}
           {activeTab === 'facilities' && <FacilitiesPanel canEdit />}
           {activeTab === 'calendar' && <CalendarPanel canEdit />}
           {activeTab === 'rules' && <ScheduleRulesPanel canEdit />}

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
   Buildings,
+  CalendarBlank,
   CalendarCheck,
   CalendarDots,
   ChalkboardTeacher,
@@ -52,6 +53,7 @@ import {
   ScheduleRulesPanel,
   ScheduleSlotField,
   SessionAdjustmentsTable,
+  TimetablePanel,
 } from '@/features/schedules';
 import { RolePortalShell } from '@/layouts';
 import type { RolePortalNavItem, RolePortalSwitchLink } from '@/layouts';
@@ -66,6 +68,7 @@ type StaffSection =
   | 'facilities'
   | 'calendar'
   | 'rules'
+  | 'timetable'
   | 'schedules'
   | 'tuition';
 
@@ -77,6 +80,7 @@ const VALID_SECTIONS: StaffSection[] = [
   'facilities',
   'calendar',
   'rules',
+  'timetable',
   'schedules',
   'tuition',
 ];
@@ -89,6 +93,7 @@ const SECTION_TITLES: Record<StaffSection, string> = {
   facilities: 'Cơ sở & phòng học',
   calendar: 'Ca học & ngày nghỉ',
   rules: 'Điều kiện xếp lịch',
+  timetable: 'Thời khóa biểu',
   schedules: 'Xếp lịch học',
   tuition: 'Thu học phí & Hoàn tiền',
 };
@@ -393,6 +398,11 @@ export function StaffWorkspacePage() {
         icon: <SlidersHorizontal size={17} weight="bold" />,
       },
       {
+        id: 'timetable',
+        label: 'Thời khóa biểu',
+        icon: <CalendarBlank size={17} weight="bold" />,
+      },
+      {
         id: 'schedules',
         label: 'Xếp lịch học',
         icon: <CalendarCheck size={17} weight="bold" />,
@@ -467,6 +477,8 @@ export function StaffWorkspacePage() {
 
       {activeSection === 'profile' ? (
         <ProfilePanel onProfileUpdated={setProfile} />
+      ) : activeSection === 'timetable' ? (
+        <TimetablePanel role="staff" />
       ) : loading || !data ? (
         <div className="rp-card" role="status">
           Đang tải dữ liệu phòng Giáo vụ...
