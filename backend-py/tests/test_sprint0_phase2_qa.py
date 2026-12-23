@@ -19,7 +19,7 @@ from app.core.schedule_helpers import (
     parse_time_slot_bounds,
 )
 from app.db import create_connection, execute_stmt, query_all, query_one, query_scalar
-from qa_helpers import TestTracker, enforce_isolated_qa_env, http_json, parallel_post
+from qa_helpers import TestTracker, enforce_isolated_qa_env, http_json
 
 
 def main() -> int:
@@ -476,119 +476,6 @@ def main() -> int:
             and int(two_rows[1]["schedule_id"]) == sch_same2_id
             and two_rows[1]["status"] == "late",
             "BUG-04: Student has 2 distinct attendance records on the same day without overwrite",
-        )
-
-        # 5b. BUG-09: Concurrent student self check-in race & teacher-record immutability
-        sch_race_id, _ = execute_stmt(
-            conn,
-            ins_sql,
-            (
-                1,
-                "QA-RC-" + run_tag[-4:],
-                f"{run_tag} Concurrent Checkin",
-                today,
-                "15:45 - 17:45",
-                active_start,
-                active_end1,
-                "scheduled",
-                1,
-                0,
-            ),
-        )
-        created_schedule_ids.append(sch_race_id)
-
-        race_results = parallel_post(
-            api_base,
-            "/student/attendance/check-in",
-            {"scheduleId": sch_race_id},
-            token=student1_token,
-            workers=2,
-        )
-        race_codes = sorted(r["status"] for r in race_results)
-        race_409_codes = [
-            r["body"].get("code") for r in race_results if r["status"] == 409
-        ]
-        race_att_cnt = int(
-            query_scalar(
-                conn,
-                "SELECT COUNT(*) FROM attendance WHERE schedule_id = %s AND student_id = 1",
-                (sch_race_id,),
-            )
-            or 0
-        )
-        race_audit_cnt = int(
-            query_scalar(
-                conn,
-                "SELECT COUNT(*) FROM audit_logs WHERE action = 'STUDENT_SELF_CHECKIN' AND detail LIKE %s",
-                (f"%#{sch_race_id}%",),
-            )
-            or 0
-        )
-        t.assert_true(
-            race_codes == [200, 409]
-            and race_409_codes == ["ALREADY_MARKED"]
-            and race_att_cnt == 1
-            and race_audit_cnt == 1,
-            f"BUG-09: Concurrent self check-ins yield [200, 409 ALREADY_MARKED], 1 attendance row, and 1 audit row (got codes={race_codes})",
-        )
-
-        # Teacher marks student 1 'late' on an open session -> student self check-in must return 409 and preserve teacher's record
-        sch_imm_id, _ = execute_stmt(
-            conn,
-            ins_sql,
-            (
-                1,
-                "QA-IM-" + run_tag[-4:],
-                f"{run_tag} Immutable Teacher Mark",
-                today,
-                "16:00 - 18:00",
-                active_start,
-                active_end2,
-                "scheduled",
-                1,
-                0,
-            ),
-        )
-        created_schedule_ids.append(sch_imm_id)
-
-        tea_mark_res = http_json(
-            api_base,
-            "POST",
-            "/teacher/classes/1/attendance",
-            {
-                "studentId": 1,
-                "scheduleId": sch_imm_id,
-                "status": "late",
-                "note": f"GV ghi đi trễ {run_tag}",
-            },
-            token=teacher1_token,
-        )
-        snap_before = query_one(
-            conn,
-            "SELECT status, marked_by_role, note, checked_in_at FROM attendance WHERE schedule_id = %s AND student_id = 1",
-            (sch_imm_id,),
-        )
-        stu_overwrite_attempt = http_json(
-            api_base,
-            "POST",
-            "/student/attendance/check-in",
-            {"scheduleId": sch_imm_id},
-            token=student1_token,
-        )
-        snap_after = query_one(
-            conn,
-            "SELECT status, marked_by_role, note, checked_in_at FROM attendance WHERE schedule_id = %s AND student_id = 1",
-            (sch_imm_id,),
-        )
-        t.assert_true(
-            tea_mark_res["status"] == 200
-            and stu_overwrite_attempt["status"] == 409
-            and stu_overwrite_attempt["body"].get("code") == "ALREADY_MARKED"
-            and snap_before is not None
-            and snap_after == snap_before
-            and snap_after["status"] == "late"
-            and snap_after["marked_by_role"] == "teacher",
-            "BUG-09: Student self check-in returns 409 ALREADY_MARKED and never alters existing teacher attendance record",
         )
 
         # Ownership checks

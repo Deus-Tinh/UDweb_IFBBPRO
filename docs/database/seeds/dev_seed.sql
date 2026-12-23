@@ -2,12 +2,12 @@
 -- DEVELOPMENT ONLY — DO NOT RUN IN PRODUCTION
 -- File: docs/database/seeds/dev_seed.sql
 -- Du lieu mau phat trien cuc bo (XAMPP). Tuyet doi KHONG tao/ghi de tai khoan Admin.
--- Admin duy nhat duoc khoi tao an toan qua CLI:
---   backend-py\.venv\Scripts\python.exe backend-py\scripts\bootstrap_admin.py
--- Note: Khong chua `USE` cung — nguoi chay chon DB muc tieu qua CLI (-D <db_name>).
+-- Admin duy nhat duoc khoi tao an toan qua CLI: php backend-php/scripts/bootstrap-admin.php
 -- ============================================================================
 
 SET NAMES utf8mb4;
+
+USE `ifbbpro_center`;
 
 -- Tai khoan mau cho Giao vu, Giao vien va Hoc vien (chi dung moi truong dev)
 INSERT IGNORE INTO `users` (`id`, `email`, `password_hash`, `full_name`, `role`, `is_active`, `account_status`) VALUES
@@ -50,43 +50,6 @@ VALUES
   (2, 1, 'class_session', 'SCH-IEL-02', 'Buổi 06: Speaking Part 2 & Sửa phát âm 1-1', '2026-12-19', '18:30 - 20:30', '2026-12-19 18:30:00', '2026-12-19 20:30:00', 'P.204 - Cơ sở 1', 'open', 'scheduled', 0, 'Luyện phản xạ Speaking theo bộ chủ đề quý 4.', '/images/hero-campus.jpg'),
   (3, 2, 'class_session', 'SCH-TOE-01', 'Buổi 04: Listening Part 3 - 4 chiến thuật bắt từ khóa', '2026-12-17', '19:00 - 21:00', '2026-12-17 19:00:00', '2026-12-17 21:00:00', 'P.302 - Cơ sở 1', 'open', 'scheduled', 1, 'Buổi học đang mở điểm danh trực tuyến cho học viên lớp TOE70-26B.', '/images/about-students.jpg'),
   (4, 2, 'class_session', 'SCH-TOE-02', 'Buổi 05: Reading Part 5 - 6 ngữ pháp tốc độ', '2026-12-20', '19:00 - 21:00', '2026-12-20 19:00:00', '2026-12-20 21:00:00', 'P.302 - Cơ sở 1', 'open', 'scheduled', 0, 'Tổng hợp bẫy ngữ pháp thường gặp trong đề TOEIC.', '/images/exam-center.jpg');
-
--- Ky thi danh gia nang luc mau voi ma co dinh va ngay tuong doi de DB dev moi luon co ky thi sap toi
-INSERT IGNORE INTO `schedules`
-  (`class_id`, `schedule_type`, `schedule_code`, `title`, `event_date`, `time_slot`, `start_at`, `end_at`, `location`, `registration_status`, `session_status`, `checkin_open`, `summary`, `thumbnail_url`)
-VALUES
-  (
-    NULL,
-    'exam',
-    'EX-IEL-MOCK1',
-    'Thi thử IELTS Academic 4 kỹ năng chuẩn phòng máy',
-    DATE_ADD(CURDATE(), INTERVAL 10 DAY),
-    '08:30 - 11:30',
-    TIMESTAMP(DATE_ADD(CURDATE(), INTERVAL 10 DAY), '08:30:00'),
-    TIMESTAMP(DATE_ADD(CURDATE(), INTERVAL 10 DAY), '11:30:00'),
-    'Phòng Lab 01 - Cơ sở 1',
-    'open',
-    'scheduled',
-    0,
-    'Đánh giá trình độ 4 kỹ năng Nghe - Nói - Đọc - Viết theo chuẩn bài thi IELTS phòng máy.',
-    '/images/exam-center.jpg'
-  ),
-  (
-    NULL,
-    'exam',
-    'EX-TOE-MOCK2',
-    'Thi thử TOEIC Listening & Reading đợt sắp đóng',
-    DATE_ADD(CURDATE(), INTERVAL 14 DAY),
-    '14:00 - 16:30',
-    TIMESTAMP(DATE_ADD(CURDATE(), INTERVAL 14 DAY), '14:00:00'),
-    TIMESTAMP(DATE_ADD(CURDATE(), INTERVAL 14 DAY), '16:30:00'),
-    'Phòng Lab 02 - Cơ sở 1',
-    'closing_soon',
-    'scheduled',
-    0,
-    'Đề thi thử TOEIC cập nhật sát cấu trúc thực tế, trả bảng điểm phân tích từng Part.',
-    '/images/hero-campus.jpg'
-  );
 
 INSERT IGNORE INTO `tuition_invoices` (`id`, `enrollment_id`, `invoice_code`, `amount_due`, `amount_paid`, `amount_refunded`, `payment_status`, `due_date`, `paid_at`) VALUES
   (1, 1, 'PT-2026-001', 4060000, 4060000, 0, 'paid', '2026-12-05', '2026-12-01 09:30:00'),

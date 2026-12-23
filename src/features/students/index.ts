@@ -1,22 +1,3 @@
+// Public entry point for the students feature module.
+// Khi triển khai nghiệp vụ, tạo thêm: components/, hooks/, services/, types/, utils/, tests/.
 export const STUDENTS_FEATURE_KEY = 'students' as const;
-
-export { StudentMockTestView } from './components/StudentMockTestView';
-export { StudentOverviewView } from './components/StudentOverviewView';
-export type { StudentOverviewViewProps } from './components/StudentOverviewView';
-export { StudentPromoView } from './components/StudentPromoView';
-export type { StudentPromoViewProps } from './components/StudentPromoView';
-export { StudentRegisterView } from './components/StudentRegisterView';
-export type { StudentRegisterViewProps } from './components/StudentRegisterView';
-
-export {
-  gradeMockTest,
-  loadMockTestHistory,
-  MOCK_TESTS,
-  saveMockTestAttempt,
-} from './utils/mockTests';
-export type {
-  MockTestAttempt,
-  MockTestDefinition,
-  MockTestGradeResult,
-  MockTestQuestion,
-} from './utils/mockTests';

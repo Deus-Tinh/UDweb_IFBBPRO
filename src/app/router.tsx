@@ -82,8 +82,13 @@ export const router = createBrowserRouter([
     element: <ProtectedRoute allowedRoles={WORKSPACE_ROUTE_ROLES.staff} />,
     children: [
       {
-        index: true,
-        element: <StaffWorkspacePage />,
+        element: <WorkspaceLayout />,
+        children: [
+          {
+            index: true,
+            element: <StaffWorkspacePage />,
+          },
+        ],
       },
     ],
   },
@@ -92,8 +97,13 @@ export const router = createBrowserRouter([
     element: <ProtectedRoute allowedRoles={WORKSPACE_ROUTE_ROLES.teacher} />,
     children: [
       {
-        index: true,
-        element: <TeacherWorkspacePage />,
+        element: <WorkspaceLayout />,
+        children: [
+          {
+            index: true,
+            element: <TeacherWorkspacePage />,
+          },
+        ],
       },
     ],
   },
@@ -102,8 +112,13 @@ export const router = createBrowserRouter([
     element: <ProtectedRoute allowedRoles={WORKSPACE_ROUTE_ROLES.student} />,
     children: [
       {
-        index: true,
-        element: <StudentWorkspacePage />,
+        element: <WorkspaceLayout />,
+        children: [
+          {
+            index: true,
+            element: <StudentWorkspacePage />,
+          },
+        ],
       },
     ],
   },

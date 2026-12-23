@@ -1,7 +1,7 @@
 /* ============================================================================
  * IFBBPRO Static Portal Stylesheet
  * Rules enforced:
- *  - Unified border-radius: 5px across UI components (full-bleed bars flush)
+ *  - border-radius: 0px everywhere (zero rounded corners)
  *  - box-shadow: none everywhere (hierarchy via crisp 1px borders & contrast)
  *  - Color palette aligned with academic portal rhythm (#0D5EF4 / #0B1933 / #F97316)
  * ============================================================================ */
@@ -24,13 +24,13 @@
   --portal-muted: #4b5563;
   --portal-font-sans: 'Be Vietnam Pro', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --portal-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-  --portal-radius: 5px;
 }
 
 .portal-root,
 .portal-root *,
 .portal-root *::before,
 .portal-root *::after {
+  border-radius: 0 !important;
   box-shadow: none !important;
 }
 
@@ -2470,81 +2470,4 @@
   .portal-consult-form {
     padding: 1.5rem;
   }
-}
-
-/* ---------------- Unified 5px Border Radius (A–Z) ---------------- */
-.portal-brand__mark,
-.portal-nav__link,
-.portal-account-trigger,
-.portal-account-dropdown,
-.portal-account-dropdown__role,
-.portal-mobile-toggle,
-.portal-mobile-call,
-.portal-mobile-account,
-.portal-mobile-drawer__link,
-.portal-mega__card,
-.portal-btn,
-.portal-icon-btn,
-.portal-eyebrow,
-.portal-mono-tag,
-.portal-hero__dot,
-.portal-hero__frame,
-.portal-program-card,
-.portal-about__photo-main,
-.portal-about__photo-sub,
-.portal-about__stat-box,
-.portal-promo-banner,
-.portal-promo-banner__icon,
-.portal-promo-banner__tag,
-.portal-promo-tier,
-.portal-filter-btn,
-.portal-course-card,
-.portal-status-badge,
-.portal-discount-badge,
-.portal-split-cta__kpi,
-.portal-why__photo,
-.portal-why__callout,
-.portal-why-card,
-.portal-why-card__index,
-.portal-feedback-card,
-.portal-feedback-card__avatar,
-.portal-feedback-card__badge,
-.portal-gallery__item,
-.portal-support-card,
-.portal-support-card__dept,
-.portal-exam-card,
-.portal-contact-card,
-.portal-contact-card__icon,
-.portal-news-card,
-.portal-news-card__cat,
-.portal-consult-box,
-.portal-consult-box__tag,
-.portal-field input,
-.portal-field select,
-.portal-field textarea,
-.portal-form-msg,
-.portal-footer__strip-icon,
-.portal-footer__input,
-.portal-footer__btn,
-.portal-footer__socials a,
-.portal-floating__btn,
-.portal-floating__panel,
-.portal-floating__close,
-.portal-floating__action {
-  border-radius: var(--portal-radius);
-}
-
-.portal-account-dropdown,
-.portal-hero__frame,
-.portal-about__photo-main,
-.portal-about__photo-sub,
-.portal-course-card,
-.portal-why__photo,
-.portal-gallery__item,
-.portal-support-card,
-.portal-exam-card,
-.portal-news-card,
-.portal-consult-box,
-.portal-floating__panel {
-  overflow: hidden;
 }

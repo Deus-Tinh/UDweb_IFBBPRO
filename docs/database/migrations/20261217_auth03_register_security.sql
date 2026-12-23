@@ -9,7 +9,7 @@
 
 SET NAMES utf8mb4;
 
--- Note: Khong chua `USE <db>;` — nguoi chay chon DB muc tieu qua CLI (-D <db_name>) hoac phpMyAdmin.
+USE `ifbbpro_center`;
 
 -- 1. Bo sung users.account_status phan biet active / pending_verification / disabled
 SET @has_account_status := (

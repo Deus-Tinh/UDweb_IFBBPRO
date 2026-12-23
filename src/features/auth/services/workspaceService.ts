@@ -100,9 +100,7 @@ export async function createStaffClass(payload: {
   courseId: number;
   teacherId: number;
   classCode: string;
-  room?: string;
-  roomId?: number;
-  maxStudents?: number;
+  room: string;
   startDate: string;
 }): Promise<string> {
   const res = await httpRequest<ApiResponse<{ id: number; classCode: string }>>('/staff/classes', {
@@ -258,56 +256,4 @@ export async function submitStudentCheckIn(
     },
   );
   return res.message ?? 'Điểm danh thành công.';
-}
-
-export async function submitStudentEnrollment(
-  classId: number,
-  studentId?: number,
-): Promise<string> {
-  const body: { classId: number; studentId?: number } = { classId };
-  if (studentId !== undefined) {
-    body.studentId = studentId;
-  }
-  const res = await httpRequest<
-    ApiResponse<{ id: number; classId: number; status: string; quotedFee: number }>
-  >('/student/enrollments', {
-    method: 'POST',
-    body,
-  });
-  return res.message ?? 'Đã gửi yêu cầu đăng ký lớp.';
-}
-
-export async function submitStudentExamRegistration(
-  scheduleId: number,
-  note?: string,
-  studentId?: number,
-): Promise<string> {
-  const body: { scheduleId: number; note?: string; studentId?: number } = { scheduleId };
-  if (note !== undefined && note.trim() !== '') {
-    body.note = note.trim();
-  }
-  if (studentId !== undefined) {
-    body.studentId = studentId;
-  }
-  const res = await httpRequest<ApiResponse<{ id: number; scheduleCode: string }>>(
-    '/student/exam-registrations',
-    {
-      method: 'POST',
-      body,
-    },
-  );
-  return res.message ?? 'Đã gửi đăng ký kỳ thi.';
-}
-
-export async function decideStaffEnrollment(
-  enrollmentId: number,
-  decision: 'confirmed' | 'cancelled',
-): Promise<string> {
-  const res = await httpRequest<
-    ApiResponse<{ id: number; status: string; idempotent: boolean; invoiceCode?: string }>
-  >(`/staff/enrollments/${enrollmentId}/decision`, {
-    method: 'POST',
-    body: { decision },
-  });
-  return res.message ?? 'Đã cập nhật trạng thái ghi danh.';
 }
