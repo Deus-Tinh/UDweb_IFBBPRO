@@ -1,13 +1,9 @@
 import type {
   AuthUser,
-  ChangePasswordPayload,
-  ChangePasswordResponseData,
   LoginPayload,
   LoginResponseData,
   RegisterPayload,
   RegisterResponseData,
-  UpdateProfilePayload,
-  UserProfileData,
 } from '@/features/auth/types/auth.types';
 import { HttpClientError, httpRequest } from '@/shared/services';
 import type { ApiResponse } from '@/shared/types';
@@ -124,49 +120,4 @@ export async function logoutRequest(): Promise<void> {
       signal,
     }),
   );
-}
-
-export async function fetchProfileRequest(): Promise<UserProfileData> {
-  const response = await withAuthTimeout((signal) =>
-    httpRequest<ApiResponse<{ profile: UserProfileData }>>('/auth/profile', {
-      method: 'GET',
-      signal,
-    }),
-  );
-  return response.data.profile;
-}
-
-export async function updateProfileRequest(
-  payload: UpdateProfilePayload,
-): Promise<{ profile: UserProfileData; user: AuthUser; message: string }> {
-  const response = await withAuthTimeout((signal) =>
-    httpRequest<ApiResponse<{ profile: UserProfileData; user: AuthUser }>>('/auth/profile', {
-      method: 'PATCH',
-      body: payload,
-      signal,
-    }),
-  );
-  return {
-    profile: response.data.profile,
-    user: response.data.user,
-    message: response.message || 'Đã cập nhật hồ sơ cá nhân.',
-  };
-}
-
-export async function changePasswordRequest(
-  payload: ChangePasswordPayload,
-): Promise<{ data: ChangePasswordResponseData; message: string }> {
-  const response = await withAuthTimeout((signal) =>
-    httpRequest<ApiResponse<ChangePasswordResponseData>>('/auth/change-password', {
-      method: 'POST',
-      body: payload,
-      signal,
-    }),
-  );
-  return {
-    data: response.data,
-    message:
-      response.message ||
-      'Đổi mật khẩu thành công. Mọi JWT cũ đã hết hiệu lực; phiên hiện tại đã được cập nhật.',
-  };
 }

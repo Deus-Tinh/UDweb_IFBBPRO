@@ -59,11 +59,9 @@ export function WorkspaceLayout() {
               <div className="rbac-user-pill">
                 <ShieldCheck size={15} weight="bold" aria-hidden="true" />
                 <span>{user.fullName}</span>
-                {user.role !== 'student' && (
-                  <span className={`rbac-role-chip rbac-role-chip--${user.role}`}>
-                    {ROLE_SHORT_LABELS[user.role]}
-                  </span>
-                )}
+                <span className={`rbac-role-chip rbac-role-chip--${user.role}`}>
+                  {ROLE_SHORT_LABELS[user.role]}
+                </span>
               </div>
             )}
             <Link to={ROUTES.HOME} className="rbac-btn rbac-btn--ghost-light">

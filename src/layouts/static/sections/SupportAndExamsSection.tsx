@@ -1,7 +1,5 @@
 import { ArrowRight, CalendarBlank, Clock, MapPin } from '@phosphor-icons/react';
-import { PortalSmartLink } from '@/layouts/static/components/PortalSmartLink';
 import { EXAM_SCHEDULES, SUPPORT_CHANNELS } from '@/layouts/static/data/portalData';
-import { ROUTES } from '@/shared/constants';
 
 export function SupportAndExamsSection() {
   return (
@@ -19,13 +17,13 @@ export function SupportAndExamsSection() {
             </p>
           </div>
           <div className="portal-dark-cta__actions">
-            <PortalSmartLink href={ROUTES.SUPPORT} className="portal-btn portal-btn--primary-lg">
+            <a href="#support-channels" className="portal-btn portal-btn--primary-lg">
               <span>Xem kênh hỗ trợ</span>
               <ArrowRight size={15} weight="bold" aria-hidden="true" />
-            </PortalSmartLink>
-            <PortalSmartLink href={ROUTES.CONTACT} className="portal-btn portal-btn--ghost-light">
+            </a>
+            <a href="#quick-contact" className="portal-btn portal-btn--ghost-light">
               Thông tin liên hệ
-            </PortalSmartLink>
+            </a>
           </div>
         </div>
       </section>
@@ -40,13 +38,13 @@ export function SupportAndExamsSection() {
               bảo thông tin chính xác cho học viên.
             </p>
             <div className="portal-support__buttons">
-              <PortalSmartLink href={ROUTES.COURSES} className="portal-btn portal-btn--primary">
+              <a href="#featured-courses" className="portal-btn portal-btn--primary">
                 <span>Xem chương trình</span>
                 <ArrowRight size={15} weight="bold" aria-hidden="true" />
-              </PortalSmartLink>
-              <PortalSmartLink href={ROUTES.CONTACT} className="portal-btn portal-btn--orange">
+              </a>
+              <a href="#quick-contact" className="portal-btn portal-btn--orange">
                 Liên hệ phòng ban
-              </PortalSmartLink>
+              </a>
             </div>
           </div>
 
@@ -62,10 +60,10 @@ export function SupportAndExamsSection() {
                   <p className="portal-support-card__desc">{channel.detail}</p>
                   <div className="portal-support-card__footer">
                     <span className="portal-support-card__time">{channel.schedule}</span>
-                    <PortalSmartLink href={channel.href} className="portal-inline-link">
+                    <a href={channel.href} className="portal-inline-link">
                       <span>{channel.actionLabel}</span>
                       <ArrowRight size={14} weight="bold" aria-hidden="true" />
-                    </PortalSmartLink>
+                    </a>
                   </div>
                 </div>
               </article>
@@ -85,10 +83,10 @@ export function SupportAndExamsSection() {
                 MySQL XAMPP.
               </p>
             </div>
-            <PortalSmartLink href={ROUTES.EXAMS} className="portal-btn portal-btn--primary">
+            <a href="#consultation-register" className="portal-btn portal-btn--primary">
               <span>Đăng ký dự thi</span>
               <ArrowRight size={15} weight="bold" aria-hidden="true" />
-            </PortalSmartLink>
+            </a>
           </div>
 
           <div className="portal-exams__grid">
@@ -127,13 +125,10 @@ export function SupportAndExamsSection() {
                     </span>
                   </div>
 
-                  <PortalSmartLink
-                    href={`${ROUTES.EXAMS}/${exam.slug}`}
-                    className="portal-inline-link"
-                  >
+                  <a href="#consultation-register" className="portal-inline-link">
                     <span>Xem chi tiết &amp; đăng ký</span>
                     <ArrowRight size={14} weight="bold" aria-hidden="true" />
-                  </PortalSmartLink>
+                  </a>
                 </div>
               </article>
             ))}

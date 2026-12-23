@@ -54,7 +54,6 @@ export interface ProgramGroupItem {
 /** Khớp cấu trúc bảng MySQL `courses` trong docs/database/schema.sql */
 export interface PortalCourseItem {
   id: number;
-  slug: string;
   courseCode: string;
   languageGroup: string;
   title: string;
@@ -113,13 +112,12 @@ export interface SupportChannelItem {
 /** Khớp cấu trúc bảng MySQL `schedules` (schedule_type = 'exam') */
 export interface ExamScheduleItem {
   id: number;
-  slug: string;
   scheduleCode: string;
   title: string;
   eventDate: string;
   timeSlot: string;
   location: string;
-  registrationStatus: 'open' | 'closing_soon' | 'upcoming' | 'closed';
+  registrationStatus: 'open' | 'closing_soon' | 'closed';
   summary: string;
   thumbnailUrl: string;
 }
@@ -157,218 +155,193 @@ export const BRAND_CONTACT: BrandContactInfo = {
 };
 
 export const PORTAL_NAV_ITEMS: readonly NavItem[] = [
-  { id: 'home', label: 'Trang chủ', href: '/' },
+  { id: 'home', label: 'Trang chủ', href: '#hero-portal' },
   {
     id: 'exams',
-    label: 'Lịch thi',
-    href: '/exams',
-    megaTitle: 'Lịch thi & Đánh giá năng lực',
-    megaSubtitle: 'Lịch thi định kỳ, thi thử phòng máy và hướng dẫn đăng ký dự thi tại IFBBPRO',
-    megaAllHref: '/exams',
+    label: 'Kỳ thi',
+    href: '#exam-schedules',
+    megaTitle: 'Kỳ thi & Đánh giá năng lực',
+    megaSubtitle: 'Lịch thi định kỳ, thi thử phòng máy và hướng dẫn nhận chứng chỉ tại IFBBPRO',
+    megaAllHref: '#exam-schedules',
     megaItems: [
       {
         id: 'exam-ielts',
         code: 'EX-01',
-        title: 'Thi thử IELTS 4 kỹ năng trên máy tính',
+        title: 'Thi thử IELTS trên máy tính',
         description: 'Mô phỏng trọn vẹn 4 kỹ năng, trả điểm chi tiết trong 48 giờ.',
-        href: '/exams/thi-thu-ielts-academic-4-ky-nang-thang-12',
+        href: '#exam-schedules',
       },
       {
         id: 'exam-toeic',
         code: 'EX-02',
-        title: 'Đánh giá đầu ra TOEIC Nghe - Đọc',
-        description: 'Kiểm tra theo chuẩn đề thực tế, phân tích chi tiết Part 1 đến Part 7.',
-        href: '/exams/danh-gia-nang-luc-toeic-nghe-doc-chuan-dau-ra',
-      },
-      {
-        id: 'exam-vept',
-        code: 'EX-03',
-        title: 'Chứng chỉ tiếng Anh quốc tế VEPT',
-        description: 'Kỳ thi đánh giá năng lực 4 kỹ năng trên máy tính với phiếu điểm chuẩn.',
-        href: '/exams/ky-thi-chung-chi-tieng-anh-quoc-te-vept',
-      },
-      {
-        id: 'exam-vstep',
-        code: 'EX-04',
-        title: 'Đánh giá năng lực tiếng Anh B2 - C1',
-        description: 'Đợt thi định kỳ phục vụ xét chuẩn đầu ra và hồ sơ học thuật.',
-        href: '/exams/danh-gia-nang-luc-tieng-anh-b2-c1-dot-thang-01',
+        title: 'Đánh giá đầu ra TOEIC nội bộ',
+        description: 'Kiểm tra Nghe - Đọc và 4 kỹ năng cho sinh viên và người đi làm.',
+        href: '#exam-schedules',
       },
       {
         id: 'exam-placement',
-        code: 'EX-05',
+        code: 'EX-03',
         title: 'Kiểm tra xếp lớp miễn phí',
-        description: 'Đo chính xác trình độ Tiếng Anh, Nhật, Hàn, Trung để xếp lớp phù hợp.',
-        href: '/exams/kiem-tra-xep-lop-mien-phi-dau-thang-01',
+        description: 'Đo chính xác trình độ hiện tại để thiết kế lộ trình cá nhân hóa.',
+        href: '#consultation-register',
       },
       {
-        id: 'exam-b1',
+        id: 'exam-jlpt',
+        code: 'EX-04',
+        title: 'Luyện đề chuẩn JLPT N5 - N3',
+        description: 'Tổng ôn ngữ pháp, Kanji và kỹ năng phân bổ thời gian làm bài.',
+        href: '#exam-schedules',
+      },
+      {
+        id: 'exam-topik',
+        code: 'EX-05',
+        title: 'Thi thử TOPIK I - II định kỳ',
+        description: 'Chấm điểm tự động và nhận xét kỹ năng viết từ giảng viên.',
+        href: '#exam-schedules',
+      },
+      {
+        id: 'exam-hsk',
         code: 'EX-06',
-        title: 'Thi thử VSTEP B1 - B2 - C1',
-        description: 'Tổng ôn cấu trúc đề mới và thực hành làm bài trên phòng máy khảo thí.',
-        href: '/exams/thi-thu-vstep-b1-b2-dot-thang-11',
+        title: 'Đánh giá năng lực HSK 3 - 5',
+        description: 'Cập nhật cấu trúc đề mới và tiêu chuẩn đầu ra thương mại.',
+        href: '#exam-schedules',
       },
     ],
   },
   {
     id: 'courses',
     label: 'Khóa học',
-    href: '/courses',
+    href: '#featured-courses',
     megaTitle: 'Chương trình đào tạo IFBBPRO',
-    megaSubtitle: 'Các khóa học ngoại ngữ đang mở tuyển sinh theo khung năng lực chuẩn quốc tế',
-    megaAllHref: '/courses',
+    megaSubtitle: '6 nhóm ngoại ngữ trọng tâm thiết kế theo khung năng lực chuẩn quốc tế',
+    megaAllHref: '#featured-courses',
     megaItems: [
       {
         id: 'c-ielts',
         code: 'IELTS',
-        title: 'IELTS Academic 5.5 -> 6.5+',
+        title: 'IELTS Học thuật 5.0 - 7.5+',
         description: 'Lộ trình từ nền tảng tới luyện đề chuyên sâu 4 kỹ năng.',
-        href: '/courses/ielts-academic-55-65',
+        href: '#featured-courses',
       },
       {
-        id: 'c-toeic-4',
+        id: 'c-toeic',
         code: 'TOEIC',
-        title: 'TOEIC 4 Kỹ Năng Mục Tiêu 700+',
-        description: 'Tối ưu điểm số cho sinh viên xét chuẩn đầu ra và người đi làm.',
-        href: '/courses/toeic-4-ky-nang-700',
-      },
-      {
-        id: 'c-toeic-2',
-        code: 'TOEIC',
-        title: 'TOEIC 2 Kỹ Năng Mục Tiêu 500+',
-        description: 'Nắm vững cấu trúc Part 1-7, chiến thuật làm bài nhanh và chính xác.',
-        href: '/courses/toeic-2-ky-nang-500',
-      },
-      {
-        id: 'c-vstep',
-        code: 'VSTEP',
-        title: 'Luyện thi VSTEP B1 - B2 - C1',
-        description: 'Bám sát định dạng đề thi đánh giá năng lực 6 bậc tại Việt Nam.',
-        href: '/courses/luyen-thi-vstep-b1-c1',
+        title: 'TOEIC 2 & 4 Kỹ năng',
+        description: 'Tối ưu điểm số từ 500 đến 800+ cho sinh viên và nhân sự văn phòng.',
+        href: '#featured-courses',
       },
       {
         id: 'c-comm',
         code: 'COMM',
-        title: 'Tiếng Anh Giao Tiếp Ứng Dụng',
+        title: 'Tiếng Anh Giao tiếp Ứng dụng',
         description: 'Phản xạ thực tế, phát âm chuẩn và thuyết trình tự tin.',
-        href: '/courses/tieng-anh-giao-tiep-ung-dung',
+        href: '#featured-courses',
       },
       {
         id: 'c-jpn',
         code: 'JLPT',
-        title: 'Tiếng Nhật Sơ Cấp JLPT N5 - N4',
-        description: 'Kết hợp hội thoại hằng ngày và ôn thi chứng chỉ N5 - N4.',
-        href: '/courses/tieng-nhat-so-cap-jlpt-n5-n4',
+        title: 'Tiếng Nhật Sơ - Trung cấp',
+        description: 'Kết hợp hội thoại hằng ngày và ôn thi chứng chỉ N5 - N3.',
+        href: '#featured-courses',
       },
       {
         id: 'c-kor',
         code: 'TOPIK',
-        title: 'Tiếng Hàn Tổng Hợp TOPIK I - II',
+        title: 'Tiếng Hàn Tổng hợp',
         description: 'Từ nhập môn bảng chữ Hangul đến giao tiếp doanh nghiệp.',
-        href: '/courses/tieng-han-tong-hop-topik-1-2',
+        href: '#featured-courses',
       },
       {
         id: 'c-chn',
         code: 'HSK',
-        title: 'Tiếng Trung Thương Mại HSK 3 - 4',
+        title: 'Tiếng Trung Thương mại',
         description: 'Học Hán tự logic theo bộ thủ, ứng dụng đàm phán và công việc.',
-        href: '/courses/tieng-trung-thuong-mai-hsk-3-4',
-      },
-      {
-        id: 'c-ger',
-        code: 'GER',
-        title: 'Tiếng Đức Cơ Bản A1 - A2',
-        description: 'Nền tảng phát âm, ngữ pháp và giao tiếp sinh hoạt chuẩn CEFR.',
-        href: '/courses/tieng-duc-co-ban-a1-a2',
+        href: '#featured-courses',
       },
     ],
   },
-  { id: 'materials', label: 'Tài liệu', href: '/documents' },
+  { id: 'materials', label: 'Tài liệu', href: '#program-groups' },
   {
     id: 'news',
     label: 'Tin tức',
-    href: '/news',
+    href: '#featured-news',
     megaTitle: 'Thông báo & Học vụ',
     megaSubtitle: 'Lịch khai giảng, chính sách học bổng và thông tin học vụ mới nhất',
-    megaAllHref: '/news',
+    megaAllHref: '#featured-news',
     megaItems: [
       {
         id: 'n-open',
         code: 'KG',
-        title: 'Lịch khai giảng khóa mới',
+        title: 'Lịch khai giảng tháng mới',
         description: 'Danh sách lớp sáng, tối và cuối tuần tại 2 cơ sở IFBBPRO.',
-        href: '/news?category=khai_giang',
+        href: '#featured-news',
       },
       {
-        id: 'n-exam',
-        code: 'KT',
-        title: 'Thông báo kỳ thi & khảo thí',
-        description: 'Hướng dẫn quy trình phòng máy, lịch thi thử và trả kết quả.',
-        href: '/news?category=ky_thi',
+        id: 'n-policy',
+        code: 'HV',
+        title: 'Quy định bảo lưu & chuyển lớp',
+        description: 'Hướng dẫn thủ tục học vụ minh bạch, xử lý trong 24 giờ.',
+        href: '#featured-news',
       },
       {
         id: 'n-promo',
         code: 'UD',
         title: 'Chính sách ưu đãi học phí',
         description: 'Giảm học phí theo nhóm đăng ký, học viên cũ và sinh viên.',
-        href: '/news?category=uu_dai',
-      },
-      {
-        id: 'n-policy',
-        code: 'HV',
-        title: 'Hoạt động & quy định học vụ',
-        description: 'Thủ tục bảo lưu, chuyển ca và lịch câu lạc bộ ngoại ngữ.',
-        href: '/news?category=hoc_vu',
+        href: '#tuition-promo',
       },
     ],
   },
-  { id: 'about', label: 'Giới thiệu', href: '/about' },
-  { id: 'support', label: 'Hỗ trợ', href: '/support' },
-  { id: 'contact', label: 'Liên hệ', href: '/contact' },
+  { id: 'about', label: 'Giới thiệu', href: '#about-center' },
+  { id: 'support', label: 'Hỗ trợ', href: '#support-channels' },
+  { id: 'contact', label: 'Liên hệ', href: '#quick-contact' },
 ];
 
 export const HERO_SLIDES: readonly HeroSlideItem[] = [
   {
     id: 'slide-1',
-    eyebrow: 'TUYỂN SINH 2026',
-    title: 'Chinh phục ngoại ngữ bài bản',
-    subtitle: 'IELTS · TOEIC · Nhật · Hàn · Trung — Lớp nhỏ tối đa 16 học viên.',
-    primaryCtaLabel: 'Đăng ký tư vấn',
-    primaryCtaHref: '/contact#consultation-form',
-    secondaryCtaLabel: 'Xem khóa học',
-    secondaryCtaHref: '/courses',
+    eyebrow: 'TUYỂN SINH KHÓA MỚI | ĐÀO TẠO NGOẠI NGỮ',
+    title: 'Lộ trình ngoại ngữ bài bản, cam kết tiến bộ theo từng chặng',
+    subtitle:
+      'Chương trình IELTS, TOEIC, Giao tiếp và Nhật - Hàn - Trung với sĩ số lớp nhỏ, kiểm tra đầu vào miễn phí và theo dõi chuyên cần minh bạch.',
+    primaryCtaLabel: 'Đăng ký tư vấn ngay',
+    primaryCtaHref: '#consultation-register',
+    secondaryCtaLabel: 'Xem lịch khai giảng',
+    secondaryCtaHref: '#featured-courses',
     imageUrl: '/images/hero-campus.jpg',
     imageAlt: 'Không gian phòng học hiện đại tại Trung tâm Ngoại ngữ IFBBPRO',
     captionCode: 'CS-01',
-    captionText: 'Lớp tối đa 16 học viên',
+    captionText: 'Phòng học chuẩn âm thanh & lớp tối đa 16 học viên',
   },
   {
     id: 'slide-2',
-    eyebrow: 'KHẢO THÍ PHÒNG MÁY',
-    title: 'Thi thử chuẩn hóa 4 kỹ năng',
-    subtitle: 'Mô phỏng đề thi thật, trả điểm phân tích trong 48 giờ.',
-    primaryCtaLabel: 'Xem lịch thi',
-    primaryCtaHref: '/exams',
-    secondaryCtaLabel: 'Hỗ trợ khảo thí',
-    secondaryCtaHref: '/support',
+    eyebrow: 'KHẢO THÍ & ĐÁNH GIÁ NĂNG LỰC',
+    title: 'Hệ thống thi thử phòng máy chuẩn hóa kết quả 4 kỹ năng',
+    subtitle:
+      'Trải nghiệm quy trình thi nghiêm túc, phân tích điểm mạnh yếu theo từng tiêu chí và nhận khuyến nghị học bù trực tiếp từ giảng viên.',
+    primaryCtaLabel: 'Xem lịch thi gần nhất',
+    primaryCtaHref: '#exam-schedules',
+    secondaryCtaLabel: 'Kênh hỗ trợ khảo thí',
+    secondaryCtaHref: '#support-channels',
     imageUrl: '/images/exam-center.jpg',
     imageAlt: 'Phòng thi trên máy tính tại Trung tâm Ngoại ngữ IFBBPRO',
     captionCode: 'LAB-04',
-    captionText: 'Thi thử định kỳ hàng tuần',
+    captionText: 'Hệ thống phòng máy đánh giá đầu vào & thi thử hàng tuần',
   },
   {
     id: 'slide-3',
-    eyebrow: 'ƯU ĐÃI HỌC PHÍ',
-    title: 'Hỗ trợ học phí đến 35%',
-    subtitle: 'Áp dụng cho sinh viên, nhóm từ 3 bạn và combo 2 khóa.',
-    primaryCtaLabel: 'Xem ưu đãi',
-    primaryCtaHref: '/news?category=uu_dai',
-    secondaryCtaLabel: 'Xem khóa học',
-    secondaryCtaHref: '/courses',
+    eyebrow: 'ƯU ĐÃI HỌC PHÍ HỌC KỲ MỚI',
+    title: 'Chính sách hỗ trợ học phí linh hoạt đến 35% cho học viên',
+    subtitle:
+      'Áp dụng cho sinh viên đăng ký sớm, đăng ký theo nhóm từ 3 bạn và học viên đăng ký trọn lộ trình hai cấp độ liên tiếp.',
+    primaryCtaLabel: 'Xem chính sách ưu đãi',
+    primaryCtaHref: '#tuition-promo',
+    secondaryCtaLabel: 'Khám phá khóa học',
+    secondaryCtaHref: '#featured-courses',
     imageUrl: '/images/gallery-workshop.jpg',
     imageAlt: 'Buổi chuyên đề thực hành giao tiếp tại IFBBPRO',
     captionCode: 'PROMO',
-    captionText: 'Chia kỳ & bảo lưu linh hoạt',
+    captionText: 'Hỗ trợ chia kỳ học phí và bảo lưu linh hoạt',
   },
 ];
 
@@ -379,7 +352,7 @@ export const PROGRAM_GROUPS: readonly ProgramGroupItem[] = [
     title: 'IELTS Học thuật',
     courseCountLabel: '04 cấp độ (4.5 -> 7.5+)',
     summary: 'Luyện 4 kỹ năng chuyên sâu, sửa bài Writing chi tiết và thực hành Speaking 1-1.',
-    href: '/courses?group=IELTS',
+    href: '#featured-courses',
   },
   {
     id: 'grp-toeic',
@@ -388,7 +361,7 @@ export const PROGRAM_GROUPS: readonly ProgramGroupItem[] = [
     courseCountLabel: '04 cấp độ (450 -> 800+)',
     summary:
       'Bám sát cấu trúc đề thực tế, tối ưu chiến thuật nghe đọc và phản xạ giao tiếp công sở.',
-    href: '/courses?group=TOEIC',
+    href: '#featured-courses',
   },
   {
     id: 'grp-comm',
@@ -396,7 +369,7 @@ export const PROGRAM_GROUPS: readonly ProgramGroupItem[] = [
     title: 'Tiếng Anh Giao tiếp',
     courseCountLabel: '03 cấp độ ứng dụng',
     summary: 'Chỉnh phát âm chuẩn, luyện phản xạ thuyết trình, phỏng vấn và hội thoại tình huống.',
-    href: '/courses?group=Giao%20ti%E1%BA%BFp',
+    href: '#featured-courses',
   },
   {
     id: 'grp-jpn',
@@ -404,7 +377,7 @@ export const PROGRAM_GROUPS: readonly ProgramGroupItem[] = [
     title: 'Tiếng Nhật JLPT',
     courseCountLabel: 'N5, N4, N3 tổng hợp',
     summary: 'Giáo trình chuẩn Nhật kết hợp câu lạc bộ hội thoại và luyện đề thi định kỳ.',
-    href: '/courses?group=Ti%E1%BA%BFng%20Nh%E1%BA%ADt',
+    href: '#featured-courses',
   },
   {
     id: 'grp-kor',
@@ -412,7 +385,7 @@ export const PROGRAM_GROUPS: readonly ProgramGroupItem[] = [
     title: 'Tiếng Hàn TOPIK',
     courseCountLabel: 'TOPIK I & II',
     summary: 'Học bài bản phát âm, ngữ pháp ứng dụng và văn hóa làm việc tại doanh nghiệp Hàn.',
-    href: '/courses?group=Ti%E1%BA%BFng%20H%C3%A0n',
+    href: '#featured-courses',
   },
   {
     id: 'grp-chn',
@@ -420,7 +393,7 @@ export const PROGRAM_GROUPS: readonly ProgramGroupItem[] = [
     title: 'Tiếng Trung HSK',
     courseCountLabel: 'HSK 1 -> HSK 5',
     summary: 'Ghi nhớ Hán tự theo hệ thống bộ thủ, nghe nói thực tế phục vụ thương mại.',
-    href: '/courses?group=Ti%E1%BA%BFng%20Trung',
+    href: '#featured-courses',
   },
 ];
 
@@ -436,7 +409,6 @@ export const TUITION_DISCOUNT_TIERS: readonly { label: string; condition: string
 export const FEATURED_COURSES: readonly PortalCourseItem[] = [
   {
     id: 1,
-    slug: 'ielts-academic-55-65',
     courseCode: 'IFB-IEL-65',
     languageGroup: 'IELTS',
     title: 'IELTS Academic 5.5 -> 6.5+',
@@ -453,7 +425,6 @@ export const FEATURED_COURSES: readonly PortalCourseItem[] = [
   },
   {
     id: 2,
-    slug: 'toeic-4-ky-nang-700',
     courseCode: 'IFB-TOE-70',
     languageGroup: 'TOEIC',
     title: 'TOEIC 4 Kỹ Năng Mục Tiêu 700+',
@@ -470,7 +441,6 @@ export const FEATURED_COURSES: readonly PortalCourseItem[] = [
   },
   {
     id: 3,
-    slug: 'tieng-anh-giao-tiep-ung-dung',
     courseCode: 'IFB-COM-01',
     languageGroup: 'Giao tiếp',
     title: 'Tiếng Anh Giao Tiếp Ứng Dụng',
@@ -487,7 +457,6 @@ export const FEATURED_COURSES: readonly PortalCourseItem[] = [
   },
   {
     id: 4,
-    slug: 'tieng-nhat-so-cap-jlpt-n5-n4',
     courseCode: 'IFB-JPN-N4',
     languageGroup: 'Tiếng Nhật',
     title: 'Tiếng Nhật Sơ Cấp JLPT N5 - N4',
@@ -504,7 +473,6 @@ export const FEATURED_COURSES: readonly PortalCourseItem[] = [
   },
   {
     id: 5,
-    slug: 'tieng-han-tong-hop-topik-1-2',
     courseCode: 'IFB-KOR-T2',
     languageGroup: 'Tiếng Hàn',
     title: 'Tiếng Hàn Tổng Hợp TOPIK I - II',
@@ -521,7 +489,6 @@ export const FEATURED_COURSES: readonly PortalCourseItem[] = [
   },
   {
     id: 6,
-    slug: 'tieng-trung-thuong-mai-hsk-3-4',
     courseCode: 'IFB-CHN-H4',
     languageGroup: 'Tiếng Trung',
     title: 'Tiếng Trung Thương Mại HSK 3 - 4',
@@ -665,7 +632,7 @@ export const SUPPORT_CHANNELS: readonly SupportChannelItem[] = [
     detail: 'Hỗ trợ chọn khóa học phù hợp mục tiêu điểm số và lịch trống cá nhân.',
     schedule: '07:30 - 20:30 hằng ngày',
     actionLabel: 'Đặt lịch tư vấn',
-    href: '/contact#consultation-form',
+    href: '#consultation-register',
     imageUrl: '/images/support-desk.jpg',
   },
   {
@@ -675,7 +642,7 @@ export const SUPPORT_CHANNELS: readonly SupportChannelItem[] = [
     detail: 'Tiếp nhận và xử lý hồ sơ học vụ minh bạch trong vòng 24 giờ làm việc.',
     schedule: 'Thứ 2 - Thứ 7',
     actionLabel: 'Xem thông báo học vụ',
-    href: '/news?category=hoc_vu',
+    href: '#featured-news',
     imageUrl: '/images/about-students.jpg',
   },
   {
@@ -685,7 +652,7 @@ export const SUPPORT_CHANNELS: readonly SupportChannelItem[] = [
     detail: 'Hướng dẫn lịch thi định kỳ, phòng thi, danh sách dự thi và nhận phiếu điểm.',
     schedule: 'Thứ 2 - Chủ nhật',
     actionLabel: 'Xem lịch thi',
-    href: '/exams',
+    href: '#exam-schedules',
     imageUrl: '/images/exam-center.jpg',
   },
   {
@@ -695,7 +662,7 @@ export const SUPPORT_CHANNELS: readonly SupportChannelItem[] = [
     detail: 'Giải đáp chính sách giảm học phí theo nhóm, chia kỳ và xuất hóa đơn điện tử.',
     schedule: '08:00 - 17:30 (T2 - T7)',
     actionLabel: 'Xem mức ưu đãi',
-    href: '/news?category=uu_dai',
+    href: '#tuition-promo',
     imageUrl: '/images/course-academic.jpg',
   },
 ];
@@ -703,7 +670,6 @@ export const SUPPORT_CHANNELS: readonly SupportChannelItem[] = [
 export const EXAM_SCHEDULES: readonly ExamScheduleItem[] = [
   {
     id: 1,
-    slug: 'thi-thu-ielts-academic-4-ky-nang-thang-12',
     scheduleCode: 'EX-2026-12A',
     title: 'Kỳ thi thử IELTS Academic 4 kỹ năng trên máy tính (Đợt tháng 12)',
     eventDate: '20/12/2026',
@@ -716,7 +682,6 @@ export const EXAM_SCHEDULES: readonly ExamScheduleItem[] = [
   },
   {
     id: 2,
-    slug: 'danh-gia-nang-luc-toeic-nghe-doc-chuan-dau-ra',
     scheduleCode: 'EX-2026-12B',
     title: 'Đợt đánh giá năng lực TOEIC Nghe - Đọc chuẩn đầu ra',
     eventDate: '27/12/2026',
@@ -729,7 +694,6 @@ export const EXAM_SCHEDULES: readonly ExamScheduleItem[] = [
   },
   {
     id: 3,
-    slug: 'kiem-tra-xep-lop-mien-phi-dau-thang-01',
     scheduleCode: 'EX-2027-01A',
     title: 'Kiểm tra xếp lớp miễn phí khóa khai giảng đầu tháng 01',
     eventDate: '03/01/2027',
@@ -765,7 +729,7 @@ export const QUICK_CONTACT_CARDS: readonly QuickContactCardItem[] = [
     value: '128 Nguyễn Văn Cừ',
     description: 'Mở cửa từ Thứ 2 đến Chủ nhật, hỗ trợ kiểm tra trình độ trực tiếp.',
     actionLabel: 'Đăng ký hẹn lịch',
-    href: '/contact#consultation-form',
+    href: '#consultation-register',
   },
   {
     id: 'qc-4',
@@ -773,7 +737,7 @@ export const QUICK_CONTACT_CARDS: readonly QuickContactCardItem[] = [
     value: 'Cập nhật hàng tuần',
     description: 'Theo dõi lịch khai giảng, lịch thi thử và chính sách học bổng.',
     actionLabel: 'Xem thông báo',
-    href: '/news',
+    href: '#featured-news',
   },
 ];
 

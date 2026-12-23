@@ -1,13 +1,11 @@
 import { useState } from 'react';
 import { ArrowLeft, ArrowRight, Quotes, Star } from '@phosphor-icons/react';
-import { PortalSmartLink } from '@/layouts/static/components/PortalSmartLink';
 import {
   GALLERY_PHOTOS,
   PORTAL_STATS,
   STUDENT_FEEDBACKS,
   WHY_CHOOSE_ITEMS,
 } from '@/layouts/static/data/portalData';
-import { ROUTES } from '@/shared/constants';
 
 const FEEDBACK_PAGE_SIZE = 3;
 
@@ -34,10 +32,10 @@ export function TrustAndGallerySection() {
                 Công khai tiến độ chuyên cần, lịch kiểm tra giữa kỳ và phản hồi giảng viên trên hệ
                 thống.
               </p>
-              <PortalSmartLink href="#student-feedback" className="portal-why__link">
+              <a href="#student-feedback" className="portal-why__link">
                 <span>Xem phản hồi học viên</span>
                 <ArrowRight size={15} weight="bold" aria-hidden="true" />
-              </PortalSmartLink>
+              </a>
             </div>
           </div>
 
@@ -141,12 +139,9 @@ export function TrustAndGallerySection() {
                 Không gian đào tạo &amp; hoạt động học thuật
               </h2>
             </div>
-            <PortalSmartLink
-              href={`${ROUTES.CONTACT}#consultation-form`}
-              className="portal-btn portal-btn--outline"
-            >
+            <a href="#consultation-register" className="portal-btn portal-btn--outline">
               Đặt lịch tham quan cơ sở
-            </PortalSmartLink>
+            </a>
           </div>
 
           <div className="portal-gallery__stage">

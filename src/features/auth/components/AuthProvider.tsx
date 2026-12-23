@@ -124,14 +124,6 @@ export function AuthProvider({ children }: AuthProviderProps) {
     }
   }, []);
 
-  const applySessionUpdate = useCallback((nextUser: AuthUser, nextToken?: string) => {
-    // Persist new JWT BEFORE updating React state or allowing any subsequent /auth/me call
-    if (nextToken) {
-      setStoredAccessToken(nextToken);
-    }
-    setUser(nextUser);
-  }, []);
-
   const value = useMemo(
     () => ({
       user,
@@ -141,9 +133,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
       register,
       logout,
       refreshUser,
-      applySessionUpdate,
     }),
-    [user, isLoading, login, register, logout, refreshUser, applySessionUpdate],
+    [user, isLoading, login, register, logout, refreshUser],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

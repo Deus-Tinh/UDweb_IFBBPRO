@@ -6,7 +6,6 @@ import {
   SignIn,
   SignOut,
   SquaresFour,
-  UserCircle,
   UserPlus,
 } from '@phosphor-icons/react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -90,11 +89,9 @@ export function PortalHeaderActions() {
         >
           <ShieldCheck size={15} weight="bold" aria-hidden="true" />
           <span className="portal-account-chip__name">{user.fullName}</span>
-          {user.role !== 'student' && (
-            <span className={`rbac-role-chip rbac-role-chip--${user.role}`}>
-              {ROLE_SHORT_LABELS[user.role]}
-            </span>
-          )}
+          <span className={`rbac-role-chip rbac-role-chip--${user.role}`}>
+            {ROLE_SHORT_LABELS[user.role]}
+          </span>
           <CaretDown size={13} weight="bold" aria-hidden="true" />
         </button>
 
@@ -103,31 +100,17 @@ export function PortalHeaderActions() {
             <div className="portal-account-dropdown__meta">
               <strong>{user.fullName}</strong>
               <span>{user.email}</span>
-              {user.role !== 'student' && (
-                <span className="portal-account-dropdown__role">{ROLE_LABELS[user.role]}</span>
-              )}
+              <span className="portal-account-dropdown__role">{ROLE_LABELS[user.role]}</span>
             </div>
-            {user.role === 'student' ? (
-              <Link
-                to={getDefaultRouteForRole(user.role)}
-                role="menuitem"
-                className="portal-account-dropdown__item"
-                onClick={() => setMenuOpen(false)}
-              >
-                <UserCircle size={16} weight="bold" aria-hidden="true" />
-                <span>Hồ sơ cá nhân</span>
-              </Link>
-            ) : (
-              <Link
-                to={getDefaultRouteForRole(user.role)}
-                role="menuitem"
-                className="portal-account-dropdown__item"
-                onClick={() => setMenuOpen(false)}
-              >
-                <SquaresFour size={16} weight="bold" aria-hidden="true" />
-                <span>Không gian làm việc</span>
-              </Link>
-            )}
+            <Link
+              to={getDefaultRouteForRole(user.role)}
+              role="menuitem"
+              className="portal-account-dropdown__item"
+              onClick={() => setMenuOpen(false)}
+            >
+              <SquaresFour size={16} weight="bold" aria-hidden="true" />
+              <span>Không gian làm việc</span>
+            </Link>
             <button
               type="button"
               role="menuitem"
@@ -195,11 +178,9 @@ export function PortalMobileActions({ onActionComplete }: PortalMobileActionsPro
         <div className="portal-mobile-account__user">
           <ShieldCheck size={16} weight="bold" aria-hidden="true" />
           <strong>{user.fullName}</strong>
-          {user.role !== 'student' && (
-            <span className={`rbac-role-chip rbac-role-chip--${user.role}`}>
-              {ROLE_SHORT_LABELS[user.role]}
-            </span>
-          )}
+          <span className={`rbac-role-chip rbac-role-chip--${user.role}`}>
+            {ROLE_SHORT_LABELS[user.role]}
+          </span>
         </div>
         <div className="portal-mobile-drawer__cta">
           <Link
@@ -207,17 +188,8 @@ export function PortalMobileActions({ onActionComplete }: PortalMobileActionsPro
             className="portal-btn portal-btn--primary"
             onClick={() => onActionComplete?.()}
           >
-            {user.role === 'student' ? (
-              <>
-                <UserCircle size={16} weight="bold" aria-hidden="true" />
-                <span>Hồ sơ cá nhân</span>
-              </>
-            ) : (
-              <>
-                <SquaresFour size={16} weight="bold" aria-hidden="true" />
-                <span>Workspace</span>
-              </>
-            )}
+            <SquaresFour size={16} weight="bold" aria-hidden="true" />
+            <span>Workspace</span>
           </Link>
           <button
             type="button"

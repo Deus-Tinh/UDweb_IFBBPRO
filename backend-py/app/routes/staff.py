@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import secrets
 import sys
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request
@@ -11,23 +11,10 @@ from pymysql.connections import Connection
 
 from app.core.audit import record_audit_log, record_audit_log_strict
 from app.core.auth import is_valid_ymd_date, require_auth, require_roles
-from app.core.calendar import list_calendar
-from app.core.facilities import list_facilities, lock_available_room, positive_int
-from app.core.schedule_approval import create_single_draft, get_versions, list_reviews, review_schedule
-from app.core.schedule_conflicts import schedule_mutex, validate_enrollment
-from app.core.schedule_generation import plan_class_schedule
 from app.core.schedule_helpers import (
-    create_class_session,
     enrich_schedule_row,
     get_app_timezone,
     parse_time_slot_bounds,
-)
-from app.core.tuition_helpers import (
-    INVOICE_AGGREGATE_COLUMNS_SQL,
-    compute_invoice_accounting,
-    enrich_invoice_row,
-    enrich_refund_row,
-    fetch_invoice_refund_aggregates,
 )
 from app.db import (
     begin_tx,
@@ -37,9 +24,9 @@ from app.db import (
     in_transaction,
     query_all,
     query_one,
+    query_scalar,
     rollback_tx,
     serialize_rows,
-    transaction,
 )
 from app.responses import (
     ApiError,
@@ -62,24 +49,6 @@ def _require_staff_or_admin(
 
 def _today_ymd() -> str:
     return datetime.now(get_app_timezone()).strftime("%Y-%m-%d")
-
-
-@router.get("/facilities")
-def staff_list_facilities(
-    request: Request,
-    conn: Connection = Depends(get_db),
-) -> JSONResponse:
-    _require_staff_or_admin(request, conn)
-    return success_response(list_facilities(conn))
-
-
-@router.get("/calendar")
-def staff_calendar(
-    request: Request,
-    conn: Connection = Depends(get_db),
-) -> JSONResponse:
-    _require_staff_or_admin(request, conn)
-    return success_response(list_calendar(conn))
 
 
 @router.get("/overview")
@@ -112,14 +81,11 @@ def staff_overview(
             conn,
             """SELECT c.id, c.class_code AS classCode, c.course_id AS courseId, co.title AS courseTitle,
                       c.teacher_id AS teacherId, t.full_name AS teacherName,
-                      c.campus, r.campus_id AS campusId, c.room, c.room_id AS roomId, c.start_date AS startDate,
-                      c.end_date AS endDate, co.sessions_count AS sessionsCount,
-                      c.max_students AS maxStudents, c.status,
+                      c.campus, c.room, c.start_date AS startDate, c.max_students AS maxStudents, c.status,
                       (SELECT COUNT(*) FROM enrollments e WHERE e.class_id = c.id AND e.status IN ('confirmed', 'pending')) AS studentCount
                FROM classes c
                JOIN courses co ON co.id = c.course_id
                LEFT JOIN teachers t ON t.id = c.teacher_id
-               LEFT JOIN rooms r ON r.id = c.room_id
                ORDER BY c.id DESC""",
         )
     )
@@ -129,51 +95,48 @@ def staff_overview(
         """SELECT s.id, s.schedule_code AS scheduleCode, s.class_id AS classId, c.class_code AS classCode,
                   s.title, s.event_date AS eventDate, s.time_slot AS timeSlot,
                   s.start_at AS startAt, s.end_at AS endAt, s.location,
-                  s.room_id AS roomId, r.campus_id AS campusId,
-                  s.session_status AS sessionStatus, s.checkin_open AS checkinOpen, s.is_locked AS isLocked,
-                  c.teacher_id AS primaryTeacherId, pt.full_name AS primaryTeacherName,
-                  COALESCE(sa.teacher_id, c.teacher_id) AS teacherId,
-                  COALESCE(st.full_name, pt.full_name) AS teacherName,
-                  sa.assignment_role AS assignmentRole,
-                  (sa.assignment_role = 'substitute') AS isSubstitute,
-                  s.makeup_for_schedule_id AS makeupForScheduleId,
-                  prev.schedule_code AS makeupForScheduleCode,
-                  nxt.id AS replacedByScheduleId,
-                  nxt.schedule_code AS replacedByScheduleCode
+                  s.session_status AS sessionStatus, s.checkin_open AS checkinOpen, s.is_locked AS isLocked
            FROM schedules s
            JOIN classes c ON c.id = s.class_id
-           LEFT JOIN rooms r ON r.id = COALESCE(s.room_id, c.room_id)
-           LEFT JOIN session_assignments sa ON sa.schedule_id = s.id AND sa.status = 'active'
-           LEFT JOIN teachers pt ON pt.id = c.teacher_id
-           LEFT JOIN teachers st ON st.id = sa.teacher_id
-           LEFT JOIN schedules prev ON prev.id = s.makeup_for_schedule_id
-           LEFT JOIN schedules nxt ON nxt.makeup_for_schedule_id = s.id
            WHERE s.schedule_type = 'class_session'
            ORDER BY COALESCE(s.start_at, CONCAT(s.event_date, ' 00:00:00')) ASC, s.id ASC""",
     )
-    schedules = [
-        {**enrich_schedule_row(r), "isSubstitute": bool(r.get("isSubstitute"))}
-        for r in raw_schedules
-    ]
+    schedules = [enrich_schedule_row(r) for r in raw_schedules]
 
     raw_invoices = serialize_rows(
         query_all(
             conn,
-            f"""SELECT ti.id, ti.invoice_code AS invoiceCode, ti.enrollment_id AS enrollmentId,
-                       st.student_code AS studentCode, st.full_name AS studentName, c.class_code AS classCode,
-                       ti.amount_due AS amountDue, ti.amount_paid AS amountPaid,
-                       {INVOICE_AGGREGATE_COLUMNS_SQL},
-                       ti.payment_status AS paymentStatus, ti.due_date AS dueDate, ti.paid_at AS paidAt
-                FROM tuition_invoices ti
-                JOIN enrollments e ON e.id = ti.enrollment_id
-                JOIN students st ON st.id = e.student_id
-                JOIN classes c ON c.id = e.class_id
-                ORDER BY ti.id DESC""",
+            """SELECT ti.id, ti.invoice_code AS invoiceCode, ti.enrollment_id AS enrollmentId,
+                      st.student_code AS studentCode, st.full_name AS studentName, c.class_code AS classCode,
+                      ti.amount_due AS amountDue, ti.amount_paid AS amountPaid,
+                      GREATEST(
+                          ti.amount_refunded,
+                          COALESCE((SELECT SUM(r2.amount) FROM refund_requests r2 WHERE r2.invoice_id = ti.id AND r2.status = 'approved'), 0)
+                      ) AS amountRefunded,
+                      ti.payment_status AS paymentStatus, ti.due_date AS dueDate, ti.paid_at AS paidAt
+               FROM tuition_invoices ti
+               JOIN enrollments e ON e.id = ti.enrollment_id
+               JOIN students st ON st.id = e.student_id
+               JOIN classes c ON c.id = e.class_id
+               ORDER BY ti.id DESC""",
         )
     )
-    invoices = [enrich_invoice_row(inv) for inv in raw_invoices]
 
-    raw_refunds = serialize_rows(
+    invoices: list[dict[str, Any]] = []
+    for inv in raw_invoices:
+        due = int(inv["amountDue"])
+        paid = int(inv["amountPaid"])
+        refunded = int(inv["amountRefunded"])
+        status = str(inv["paymentStatus"])
+        net_paid = max(0, paid - refunded)
+        is_closed = status in {"paid", "partially_refunded", "refunded"}
+        inv["amountRefunded"] = refunded
+        inv["netPaid"] = net_paid
+        inv["remainingBalance"] = 0 if is_closed else max(0, due - paid)
+        inv["refundableBalance"] = 0 if status == "refunded" else net_paid
+        invoices.append(inv)
+
+    refunds = serialize_rows(
         query_all(
             conn,
             """SELECT r.id, r.invoice_id AS invoiceId, ti.invoice_code AS invoiceCode,
@@ -186,7 +149,6 @@ def staff_overview(
                ORDER BY r.id DESC""",
         )
     )
-    refunds = [enrich_refund_row(rf) for rf in raw_refunds]
 
     tuition_payments = serialize_rows(
         query_all(
@@ -204,23 +166,6 @@ def staff_overview(
         )
     )
 
-    pending_enrollments = serialize_rows(
-        query_all(
-            conn,
-            """SELECT e.id, e.student_id AS studentId, st.student_code AS studentCode,
-                      st.full_name AS studentName, st.phone AS studentPhone,
-                      e.class_id AS classId, c.class_code AS classCode,
-                      co.title AS courseTitle, e.quoted_fee AS quotedFee,
-                      co.promo_fee AS promoFee, e.status, e.enrolled_at AS enrolledAt
-               FROM enrollments e
-               JOIN students st ON st.id = e.student_id
-               JOIN classes c ON c.id = e.class_id
-               JOIN courses co ON co.id = c.course_id
-               WHERE e.status = 'pending'
-               ORDER BY e.enrolled_at ASC, e.id ASC""",
-        )
-    )
-
     return success_response(
         {
             "courses": courses,
@@ -231,7 +176,6 @@ def staff_overview(
             "invoices": invoices,
             "refundRequests": refunds,
             "tuitionPayments": tuition_payments,
-            "pendingEnrollments": pending_enrollments,
         }
     )
 
@@ -287,9 +231,6 @@ def staff_create_class(
     course_id = parse_strict_int(body.get("courseId")) or 0
     teacher_id = parse_strict_int(body.get("teacherId")) or 0
     class_code = str(body.get("classCode") or "").strip().upper()
-    room_id = positive_int(body["roomId"], "ID phòng") if body.get("roomId") is not None else None
-    max_students = positive_int(body.get("maxStudents", 18), "Sĩ số tối đa", 65535)
-    campus = "Cơ sở 1 - 128 Nguyễn Văn Cừ"
     room = str(body.get("room") or "P.101").strip()
     start_date = str(body.get("startDate") or _today_ymd()).strip()
 
@@ -302,85 +243,27 @@ def staff_create_class(
             "VALIDATION_ERROR", "Ngày khai giảng phải theo định dạng YYYY-MM-DD.", 400
         )
 
-    with transaction(conn):
-        if room_id is not None:
-            campus_row, room = lock_available_room(conn, room_id, max_students)
-            campus = campus_row["name"]
-        new_id, _ = execute_stmt(
-            conn,
-            """INSERT INTO classes
-               (course_id, teacher_id, class_code, campus, room, room_id, start_date, max_students, status)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'open')""",
-            (course_id, teacher_id if teacher_id > 0 else None, class_code,
-             campus, room, room_id, start_date, max_students),
-        )
-        record_audit_log_strict(
-            conn, user, "CREATE_CLASS", "classes", new_id,
-            f"Mở lớp {class_code} (phòng {room})",
-        )
+    new_id, _ = execute_stmt(
+        conn,
+        """INSERT INTO classes (course_id, teacher_id, class_code, campus, room, start_date, max_students, status)
+           VALUES (%s, %s, %s, 'Cơ sở 1 - 128 Nguyễn Văn Cừ', %s, %s, 18, 'open')""",
+        (course_id, teacher_id if teacher_id > 0 else None, class_code, room, start_date),
+    )
+
+    record_audit_log(
+        conn,
+        user,
+        "CREATE_CLASS",
+        "classes",
+        new_id,
+        f"Mở lớp {class_code} (phòng {room})",
+    )
 
     return success_response(
         {"id": new_id, "classCode": class_code},
         "Đã mở lớp mới và phân công giảng viên.",
         201,
     )
-
-
-@router.post("/schedules/preview")
-def staff_preview_schedule(
-    request: Request,
-    body: dict[str, Any] = Depends(get_json_body),
-    conn: Connection = Depends(get_db),
-) -> JSONResponse:
-    user = _require_staff_or_admin(request, conn)
-    return success_response(plan_class_schedule(conn, user, body, save=False))
-
-
-@router.post("/schedules/generate")
-def staff_generate_schedule(
-    request: Request,
-    body: dict[str, Any] = Depends(get_json_body),
-    conn: Connection = Depends(get_db),
-) -> JSONResponse:
-    user = _require_staff_or_admin(request, conn)
-    result = plan_class_schedule(conn, user, body, save=True)
-    return success_response(result, "Đã lưu bản nháp lịch cả khóa.", 201)
-
-
-@router.post("/schedules/drafts")
-def staff_draft_lesson(
-    body: dict[str, Any] = Depends(get_json_body),
-    user: dict[str, Any] = Depends(_require_staff_or_admin),
-    conn: Connection = Depends(get_db),
-) -> JSONResponse:
-    return success_response(create_single_draft(conn, user, body), "Đã lưu bản nháp buổi học.", 201)
-
-
-@router.get("/schedule-versions")
-def staff_list_reviews(
-    _: dict[str, Any] = Depends(_require_staff_or_admin),
-    conn: Connection = Depends(get_db),
-) -> JSONResponse:
-    return success_response({"reviews": list_reviews(conn)})
-
-
-@router.get("/classes/{class_id}/schedule-versions")
-def staff_schedule_versions(
-    class_id: int,
-    _: dict[str, Any] = Depends(_require_staff_or_admin),
-    conn: Connection = Depends(get_db),
-) -> JSONResponse:
-    return success_response({"versions": get_versions(conn, class_id)})
-
-
-@router.post("/classes/{class_id}/schedule-versions")
-def staff_review_schedule(
-    class_id: int,
-    body: dict[str, Any] = Depends(get_json_body),
-    user: dict[str, Any] = Depends(_require_staff_or_admin),
-    conn: Connection = Depends(get_db),
-) -> JSONResponse:
-    return success_response(review_schedule(conn, user, class_id, body))
 
 
 @router.post("/schedules")
@@ -413,8 +296,33 @@ def staff_create_schedule(
             400,
         )
 
-    new_id, code = create_class_session(
-        conn, user, class_id, title, event_date, bounds, location
+    code = "SCH-" + secrets.token_hex(3).upper()[:5]
+    new_id, _ = execute_stmt(
+        conn,
+        """INSERT INTO schedules
+           (class_id, schedule_type, schedule_code, title, event_date, time_slot, start_at, end_at,
+            location, registration_status, session_status, checkin_open, is_locked, summary)
+           VALUES (%s, 'class_session', %s, %s, %s, %s, %s, %s, %s, 'open', 'scheduled', 0, 0,
+                   'Buổi học do phòng Giáo vụ xếp lịch.')""",
+        (
+            class_id,
+            code,
+            title,
+            event_date,
+            bounds["normalizedSlot"],
+            bounds["startAt"],
+            bounds["endAt"],
+            location,
+        ),
+    )
+
+    record_audit_log(
+        conn,
+        user,
+        "CREATE_SCHEDULE",
+        "schedules",
+        new_id,
+        f"Xếp lịch lớp #{class_id}: {title} ({event_date})",
     )
 
     return success_response(
@@ -453,13 +361,7 @@ def staff_collect_tuition(
             rollback_tx(conn)
             raise ApiError("NOT_FOUND", "Không tìm thấy phiếu thu học phí.", 404)
 
-        aggregates = fetch_invoice_refund_aggregates(conn, invoice_id, for_update=True)
-        if (
-            inv["payment_status"] in {"paid", "partially_refunded", "refunded"}
-            or aggregates["approvedRefundAmount"] > 0
-            or aggregates["disbursedRefundAmount"] > 0
-            or aggregates["pendingPayoutAmount"] > 0
-        ):
+        if inv["payment_status"] in {"paid", "partially_refunded", "refunded"}:
             rollback_tx(conn)
             raise ApiError(
                 "INVOICE_CLOSED",
@@ -585,17 +487,16 @@ def staff_create_refund(
             rollback_tx(conn)
             raise ApiError("NOT_FOUND", "Không tìm thấy phiếu thu học phí.", 404)
 
-        aggregates = fetch_invoice_refund_aggregates(conn, invoice_id, for_update=True)
-        acct = compute_invoice_accounting(inv, aggregates)
-        refundable_balance = acct["refundableBalance"]
-
-        if inv["payment_status"] != "refunded" and acct["hasLegacyUnreconciledRefund"]:
-            rollback_tx(conn)
-            raise ApiError(
-                "RECONCILIATION_REQUIRED",
-                "Phiếu thu còn khoản hoàn lịch sử chưa đối soát chứng từ; cần đối soát trước khi lập thêm đề nghị hoàn.",
-                409,
+        approved_sum = int(
+            query_scalar(
+                conn,
+                "SELECT COALESCE(SUM(amount), 0) FROM refund_requests WHERE invoice_id = %s AND status = 'approved' FOR UPDATE",
+                (invoice_id,),
             )
+            or 0
+        )
+        effective_refunded = max(int(inv["amount_refunded"]), approved_sum)
+        refundable_balance = max(0, int(inv["amount_paid"]) - effective_refunded)
 
         if inv["payment_status"] == "refunded" or refundable_balance <= 0:
             rollback_tx(conn)
@@ -662,191 +563,4 @@ def staff_create_refund(
         },
         "Đã lập đề nghị hoàn tiền và gửi Admin phê duyệt.",
         201,
-    )
-
-
-@router.post("/enrollments/{enrollment_id}/decision")
-def staff_decide_enrollment(
-    enrollment_id: int,
-    request: Request,
-    body: dict[str, Any] = Depends(get_json_body),
-    conn: Connection = Depends(get_db),
-) -> JSONResponse:
-    user = _require_staff_or_admin(request, conn)
-    decision = str(body.get("decision") or "").strip().lower()
-    if decision not in {"confirmed", "cancelled"}:
-        raise ApiError(
-            "VALIDATION_ERROR",
-            "Quyết định duyệt ghi danh phải là 'confirmed' hoặc 'cancelled'.",
-            400,
-        )
-
-    with schedule_mutex(conn):
-        return _decide_enrollment(conn, user, enrollment_id, decision)
-
-
-def _decide_enrollment(
-    conn: Connection, user: dict[str, Any], enrollment_id: int, decision: str
-) -> JSONResponse:
-    begin_tx(conn)
-    try:
-        enr = query_one(
-            conn,
-            """SELECT e.id, e.student_id, e.class_id, e.status, e.quoted_fee,
-                      c.class_code, co.promo_fee, st.full_name AS student_name, st.student_code
-               FROM enrollments e
-               JOIN classes c ON c.id = e.class_id
-               JOIN courses co ON co.id = c.course_id
-               JOIN students st ON st.id = e.student_id
-               WHERE e.id = %s
-               LIMIT 1
-               FOR UPDATE""",
-            (enrollment_id,),
-        )
-        if enr is None:
-            rollback_tx(conn)
-            raise ApiError("NOT_FOUND", "Không tìm thấy đơn ghi danh.", 404)
-
-        current_status = str(enr["status"])
-        # Idempotent retry for the same decision
-        if current_status == decision:
-            existing_inv = None
-            if decision == "confirmed":
-                inv_row = query_one(
-                    conn,
-                    """SELECT id, invoice_code AS invoiceCode, amount_due AS amountDue,
-                              payment_status AS paymentStatus, due_date AS dueDate
-                       FROM tuition_invoices WHERE enrollment_id = %s LIMIT 1""",
-                    (enrollment_id,),
-                )
-                if inv_row is not None:
-                    due_raw = inv_row.get("dueDate")
-                    existing_inv = {
-                        "invoiceId": int(inv_row["id"]),
-                        "invoiceCode": str(inv_row["invoiceCode"]),
-                        "amountDue": int(inv_row["amountDue"]),
-                        "paymentStatus": str(inv_row["paymentStatus"]),
-                        "dueDate": (
-                            due_raw.strftime("%Y-%m-%d")
-                            if hasattr(due_raw, "strftime")
-                            else str(due_raw)
-                        ),
-                    }
-            commit_tx(conn)
-            return success_response(
-                {
-                    "id": enrollment_id,
-                    "status": current_status,
-                    "idempotent": True,
-                    **(existing_inv or {}),
-                },
-                "Yêu cầu này đã được xử lý với cùng quyết định trước đó.",
-            )
-
-        if current_status != "pending":
-            rollback_tx(conn)
-            raise ApiError(
-                "ENROLLMENT_ALREADY_DECIDED",
-                f"Đơn ghi danh hiện ở trạng thái '{current_status}', không thể chuyển sang '{decision}'.",
-                409,
-            )
-
-        if decision == "cancelled":
-            execute_stmt(
-                conn,
-                "UPDATE enrollments SET status = 'cancelled' WHERE id = %s",
-                (enrollment_id,),
-            )
-            record_audit_log_strict(
-                conn,
-                user,
-                "CANCEL_ENROLLMENT",
-                "enrollments",
-                enrollment_id,
-                f"Hủy đơn ghi danh chờ duyệt #{enrollment_id} ({enr['student_code']} - {enr['class_code']})",
-            )
-            commit_tx(conn)
-            return success_response(
-                {"id": enrollment_id, "status": "cancelled", "idempotent": False},
-                "Đã hủy đơn ghi danh và giải phóng chỗ trong lớp.",
-            )
-
-        # decision == 'confirmed': freeze fee, confirm enrollment, create strictly 1 invoice
-        validate_enrollment(conn, enr["class_id"], enr["student_id"])
-        fee = (
-            int(enr["quoted_fee"])
-            if enr["quoted_fee"] is not None
-            else int(enr["promo_fee"] or 0)
-        )
-        due_date = (datetime.now(get_app_timezone()) + timedelta(days=7)).strftime(
-            "%Y-%m-%d"
-        )
-        stable_invoice_code = f"PT-ENR-{enrollment_id:06d}"
-
-        execute_stmt(
-            conn,
-            "UPDATE enrollments SET status = 'confirmed', quoted_fee = COALESCE(quoted_fee, %s) WHERE id = %s",
-            (fee, enrollment_id),
-        )
-
-        existing_inv_lock = query_one(
-            conn,
-            """SELECT id, invoice_code AS invoiceCode, amount_due AS amountDue,
-                      payment_status AS paymentStatus, due_date AS dueDate
-               FROM tuition_invoices WHERE enrollment_id = %s LIMIT 1 FOR UPDATE""",
-            (enrollment_id,),
-        )
-        if existing_inv_lock is None:
-            inv_id, _ = execute_stmt(
-                conn,
-                """INSERT INTO tuition_invoices
-                   (enrollment_id, invoice_code, amount_due, amount_paid, amount_refunded, payment_status, due_date)
-                   VALUES (%s, %s, %s, 0, 0, 'unpaid', %s)""",
-                (enrollment_id, stable_invoice_code, fee, due_date),
-            )
-            inv_code = stable_invoice_code
-            inv_amount = fee
-            inv_due = due_date
-        else:
-            inv_id = int(existing_inv_lock["id"])
-            inv_code = str(existing_inv_lock["invoiceCode"])
-            inv_amount = int(existing_inv_lock["amountDue"])
-            due_raw = existing_inv_lock.get("dueDate")
-            inv_due = (
-                due_raw.strftime("%Y-%m-%d")
-                if hasattr(due_raw, "strftime")
-                else str(due_raw)
-            )
-
-        record_audit_log_strict(
-            conn,
-            user,
-            "APPROVE_ENROLLMENT",
-            "enrollments",
-            enrollment_id,
-            f"Duyệt ghi danh #{enrollment_id} ({enr['student_code']} - {enr['class_code']}), sinh phiếu {inv_code} ({format_vnd(inv_amount)} đ)",
-        )
-        commit_tx(conn)
-    except ApiError:
-        if in_transaction(conn):
-            rollback_tx(conn)
-        raise
-    except Exception as exc:
-        if in_transaction(conn):
-            rollback_tx(conn)
-        print(f"[IFBBPRO staff_decide_enrollment] {exc}", file=sys.stderr)
-        raise ApiError("SERVER_ERROR", "Không thể xử lý đơn ghi danh.", 500) from exc
-
-    return success_response(
-        {
-            "id": enrollment_id,
-            "status": "confirmed",
-            "idempotent": False,
-            "invoiceId": inv_id,
-            "invoiceCode": inv_code,
-            "amountDue": inv_amount,
-            "paymentStatus": "unpaid",
-            "dueDate": inv_due,
-        },
-        f"Đã duyệt ghi danh và tạo phiếu thu {inv_code} ({format_vnd(inv_amount)} đ).",
     )

@@ -120,133 +120,49 @@ Mở trình duyệt tại địa chỉ Vite in ra (mặc định `http://localho
 
 ### Chuẩn bị cơ sở dữ liệu & Backend Python FastAPI (`backend-py/`)
 
-> Đã kiểm thử thực tế với **Python 3.11.4** (yêu cầu Python `>= 3.11`), MariaDB `10.4.32` (XAMPP), và FastAPI/Uvicorn.
-
-#### Đường cài mới chuẩn trên Windows
-
-1. Mở **XAMPP Control Panel** và bật **MySQL** (cổng mặc định `3306`; Apache chỉ cần nếu muốn dùng phpMyAdmin).
-2. Tạo môi trường ảo Python độc lập (không dùng `--system-site-packages`), cài dependencies đã chốt phiên bản và kiểm tra toàn vẹn:
+1. Mở **XAMPP Control Panel** và bật **MySQL** (Apache chỉ cần nếu muốn dùng phpMyAdmin).
+2. **Cài đặt mới (Fresh Install) trên môi trường trống:**
+   - Nạp cấu trúc 17 bảng chuẩn UTF-8 từ `docs/database/schema.sql` (chỉ chứa DDL, không ghi đè dữ liệu):
+     ```powershell
+     D:\xampp\mysql\bin\mysql.exe --default-character-set=utf8mb4 -u root -e "SOURCE docs/database/schema.sql;"
+     ```
+   - Tạo môi trường ảo Python 3.11+ & cài dependencies trong `backend-py/`:
+     ```powershell
+     python -m venv --system-site-packages backend-py\.venv
+     backend-py\.venv\Scripts\python.exe -m pip install -r backend-py\requirements.txt
+     ```
+   - Khởi tạo tài khoản Admin duy nhất qua CLI (không lưu mật khẩu trong Git, không chạy lại khi đã có Admin):
+     ```powershell
+     $env:IFBBPRO_ADMIN_EMAIL = "admin@ifbbpro.edu.vn"
+     $env:IFBBPRO_ADMIN_PASSWORD = "<MatKhauManh_8KyTu+Hoa+KyTuDacBiet>"
+     backend-py\.venv\Scripts\python.exe backend-py\scripts\bootstrap_admin.py
+     ```
+   - _(Tùy chọn cho môi trường dev cục bộ)_ Nạp dữ liệu mẫu (`staff`, `teacher`, `student`, lớp, khóa học) từ `docs/database/seeds/dev_seed.sql` (**tuyệt đối không chạy trên Production**):
+     ```powershell
+     D:\xampp\mysql\bin\mysql.exe --default-character-set=utf8mb4 -u root -e "SOURCE docs/database/seeds/dev_seed.sql;"
+     ```
+3. **Nâng cấp database cũ (Upgrade):**
+   - Sao lưu database ra ngoài thư mục repo trước khi nâng cấp:
+     ```powershell
+     D:\xampp\mysql\bin\mysqldump.exe --default-character-set=utf8mb4 --single-transaction -u root ifbbpro_center --result-file=D:\xampp\tmp\ifbbpro_backup.sql
+     ```
+   - Chạy lần lượt các script chẩn đoán & migration trong `docs/database/migrations/` bằng `SOURCE` với `--default-character-set=utf8mb4` theo đúng thứ tự (`20261217_auth03_register_security.sql` → `20261218_sprint0_schedules_attendance_profiles.sql` → `20261218_sprint0_tuition_partial_refund.sql`; tránh pipe `Get-Content | mysql.exe` trên PowerShell 5.1 làm hỏng dấu tiếng Việt nếu chưa dùng UTF-8; **không** chạy lại `dev_seed.sql`).
+4. Khởi chạy Backend Python FastAPI tại `http://localhost:8000`:
    ```powershell
-   python -m venv backend-py\.venv
-   .\backend-py\.venv\Scripts\python.exe -m pip install -r backend-py\requirements.txt
-   .\backend-py\.venv\Scripts\python.exe -m pip check
+   .\backend-py\start-dev.ps1
    ```
-3. Tạo database sạch và nạp lược đồ 26 bảng UTF-8 từ `docs/database/schema.sql` (chọn DB đích qua `-D`, vì file SQL không chứa `USE` hay `CREATE DATABASE` cứng):
+   _(Kiểm tra API qua `http://localhost:8000/health` hoặc Swagger UI tại `http://localhost:8000/docs`.)_
+5. **Chạy kiểm thử Backend cô lập trên database QA (`ifbbpro_center_qa`):**
    ```powershell
-   D:\xampp\mysql\bin\mysql.exe --default-character-set=utf8mb4 -u root -e "CREATE DATABASE IF NOT EXISTS ifbbpro_center CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
-   D:\xampp\mysql\bin\mysql.exe --default-character-set=utf8mb4 -u root -D ifbbpro_center -e "SOURCE docs/database/schema.sql;"
+   .\backend-py\tests\run-qa-tests.ps1
    ```
-4. Khởi tạo tài khoản Admin duy nhất qua CLI (không lưu mật khẩu trong Git, không chạy lại khi đã có Admin):
-   ```powershell
-   $env:IFBBPRO_ADMIN_EMAIL = "admin@ifbbpro.edu.vn"
-   $env:IFBBPRO_ADMIN_PASSWORD = "<MatKhauManh_8KyTu+Hoa+KyTuDacBiet>"
-   .\backend-py\.venv\Scripts\python.exe backend-py\scripts\bootstrap_admin.py
-   ```
-5. _(Chỉ dùng cho môi trường dev cục bộ)_ Nạp dữ liệu mẫu (`staff`, `teacher`, `student`, lớp, khóa học, sổ cái) từ `docs/database/seeds/dev_seed.sql` (**tuyệt đối không chạy trên Production**):
-   ```powershell
-   D:\xampp\mysql\bin\mysql.exe --default-character-set=utf8mb4 -u root -D ifbbpro_center -e "SOURCE docs/database/seeds/dev_seed.sql;"
-   ```
-6. Cấu hình biến môi trường đúng phạm vi (không đưa secret vào Git):
-   - **Chỉ dành cho Backend (`backend-py/`):** `IFBBPRO_APP_ENV` (bắt buộc khai báo: `development` | `test` | `production`; khởi động API trực tiếp mà thiếu biến này sẽ chặn fail-closed, còn `start-dev.ps1` tự đặt `development` khi chưa khai báo), `IFBBPRO_DB_HOST`, `IFBBPRO_DB_PORT`, `IFBBPRO_DB_NAME`, `IFBBPRO_DB_USER`, `IFBBPRO_DB_PASS`, `IFBBPRO_JWT_SECRET` (bắt buộc khóa ngẫu nhiên `>= 32` byte ở `production`), `IFBBPRO_CORS_ORIGINS`, `IFBBPRO_EMAIL_VERIFICATION_ENABLED`.
-   - **Chỉ dành cho Frontend (`Vite / .env`):** `VITE_API_BASE_URL` (mặc định `http://localhost:8000`).
-7. Khởi chạy Backend Python FastAPI (`http://localhost:8000`) và kiểm tra `/health`:
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\backend-py\start-dev.ps1
-   ```
-   Xác nhận phản hồi từ `http://localhost:8000/health` trả `{"success":true,"data":{"status":"ok","database":"connected"}}` (Swagger UI tại `http://localhost:8000/docs`).
-8. Mở terminal thứ hai chạy Frontend React (`http://localhost:5173`):
-   ```powershell
-   npm run dev
-   ```
-   Mở `http://localhost:5173/` và bấm **Đăng nhập** / **Đăng ký** trên Header để kiểm thử 4 vai trò (`/admin`, `/staff`, `/teacher`, `/student`).
-
-#### Chạy nhanh toàn bộ bằng một lệnh (Windows, sau khi đã cài lần đầu)
-
-Sau khi đã làm xong các bước 2–5 ở trên (tạo `.venv`, nạp `schema.sql`, seed), mỗi lần làm việc chỉ cần:
-
-```powershell
-npm run dev:all
-```
-
-Script `start-local.ps1` sẽ lần lượt:
-
-1. Kiểm tra MySQL ở cổng `3306`; nếu chưa chạy thì tự bật bằng `mysql_start.bat` của XAMPP (cửa sổ thu nhỏ, **không đóng cửa sổ này**). Thư mục XAMPP được dò theo thứ tự: tham số `-XamppPath`, biến `XAMPP_HOME`, `C:\xampp`, `D:\xampp`, `E:\xampp`.
-2. Mở Backend FastAPI (`backend-py/start-dev.ps1`) trong cửa sổ PowerShell riêng và chờ `/health` trả kết quả. Nếu cổng `8000` đã có Backend chạy thì dùng lại.
-3. Chạy Frontend Vite ngay trong cửa sổ hiện tại (`http://localhost:5173`). Nếu Vite của dự án đã chạy thì báo và thoát.
-
-Dừng lại: nhấn `Ctrl+C` để tắt Frontend, sau đó chạy `npm run dev:stop` để tắt Backend và tắt MySQL an toàn (dùng `mysqladmin shutdown`, vì `mysql_stop.bat` của một số bản XAMPP bị lỗi).
-
-Tùy chọn nâng cao:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\start-local.ps1 -XamppPath C:\xampp   # XAMPP cài ở thư mục khác
-powershell -ExecutionPolicy Bypass -File .\start-local.ps1 -SkipMySql            # MySQL đã tự bật/không dùng XAMPP
-powershell -ExecutionPolicy Bypass -File .\start-local.ps1 -BackendPort 8001     # đổi cổng Backend
-```
-
-> Script chỉ khởi động dịch vụ, **không** tạo database hay nạp dữ liệu. macOS/Linux vẫn chạy thủ công theo các bước 7–8.
-
-#### Nâng cấp database cũ bằng migration
-
-> Chỉ áp dụng khi nâng cấp một database đã có dữ liệu từ trước; **không** chạy lại `dev_seed.sql`.
-
-1. Sao lưu database ra ngoài thư mục repo trước khi nâng cấp:
-   ```powershell
-   D:\xampp\mysql\bin\mysqldump.exe --default-character-set=utf8mb4 --single-transaction -u root ifbbpro_center --result-file=D:\xampp\tmp\ifbbpro_backup.sql
-   ```
-2. Chạy 2 script chẩn đoán chỉ đọc để kiểm tra dữ liệu lịch sử cần đối soát (`BUG-01`, `BUG-05`/`BUG-11`):
-   ```powershell
-   D:\xampp\mysql\bin\mysql.exe --default-character-set=utf8mb4 -u root -D ifbbpro_center -e "SOURCE docs/database/migrations/20261218_bug01_attendance_remediation_check.sql;"
-   D:\xampp\mysql\bin\mysql.exe --default-character-set=utf8mb4 -u root -D ifbbpro_center -e "SOURCE docs/database/migrations/20261218_bug05_tuition_reconciliation_check.sql;"
-   ```
-3. Chạy lần lượt các file migration bằng `SOURCE` qua `-D ifbbpro_center` (tránh pipe `Get-Content | mysql.exe` trên PowerShell 5.1 làm sai encoding UTF-8):
-   - `docs/database/migrations/20261217_auth03_register_security.sql`
-   - `docs/database/migrations/20261218_sprint0_schedules_attendance_profiles.sql`
-   - `docs/database/migrations/20261218_sprint0_tuition_partial_refund.sql`
-   - `docs/database/migrations/20261219_auth05_profiles_and_registrations.sql`
-   - `docs/database/migrations/20261219_lh01_rooms.sql`
-   - `docs/database/migrations/20261219_lh02_calendar.sql`
-   - `docs/database/migrations/20261220_lh04_conflicts.sql` (LH03 dùng lại lược đồ của LH02)
-   - `docs/database/migrations/20261220_lh05_session_adjustments.sql`
-   - `docs/database/migrations/20261221_lh07_schedule_versions.sql` (chỉ tạo bảng phiên bản, chạy trước khi dùng API lịch LH07)
-
-Sau khi nâng cấp, Admin vào **Cơ sở & phòng học** để thêm cơ sở, phòng và lịch ngừng sử dụng. Trong **Ca học & ngày nghỉ**, Admin chọn các ngày được học trong tuần, tạo ca và thêm ngày nghỉ. Giáo vụ chọn phòng khi mở lớp và chọn ca khi xếp buổi. Các lớp cũ giữ nguyên địa điểm dạng chữ, chỉ áp dụng ngày nghỉ toàn trung tâm.
-
-Để tạo lịch cả khóa, vào **Giáo vụ → Xếp lịch học → Tạo lịch tự động**. Chọn lớp có phòng và giáo viên, nhập ngày khai giảng, số buổi, ca, số phút và các thứ học. Xem trước các buổi, ngày bị bỏ qua và ngày kết thúc rồi chọn **Lưu bản nháp**. Để bổ sung một buổi, chọn **Xếp từng buổi** và lưu bản nháp.
-
-Trong **Duyệt và công bố**, kiểm tra lớp và phiên bản, sửa nội dung, ngày hoặc giờ từng buổi nếu cần. Chọn **Duyệt lịch**, sau đó **Công bố lịch** và ghi lý do ở từng bước. Sửa lịch đã duyệt sẽ tạo bản nháp mới cần duyệt lại. Mỗi lớp chỉ có một bản chờ xử lý. Bản nháp chưa giữ phòng, chưa cập nhật ngày kết thúc lớp và chưa xuất hiện trên thời khóa biểu. Khi công bố, hệ thống kiểm tra lại toàn bộ lịch. Nếu có xung đột, sửa bản nháp hoặc bỏ bản nháp và lập lại.
-
-Sau khi chốt điểm danh, Giáo vụ chọn **Xếp từng buổi → Khóa buổi**. Thao tác này đóng check-in và chặn giáo viên điểm danh, dời, hủy hoặc đổi giáo viên. Chỉ Admin mở lại tại **Tất cả lớp & lịch học → Mở khóa**. Lý do, người thực hiện và thời điểm được lưu trong **Lịch sử**. Mở khóa không tự mở cổng check-in.
-
-Trong **Điều kiện xếp lịch**, Admin đặt khóa được dạy và số phút dạy tối đa cho từng giáo viên, thiết bị bắt buộc cho từng khóa và số phút di chuyển cho từng cơ sở. Giáo vụ có quyền xem. Giáo viên tự khai giờ có thể dạy và giờ bận hằng tuần. Khi khai giờ rảnh, cần nhập đủ các khoảng có thể dạy trong tuần.
-
-Hệ thống kiểm tra xung đột khi xếp buổi lẻ, xem trước và lưu cả khóa. Nếu một buổi bị trùng, toàn bộ lần tạo lịch bị chặn kèm ngày, giờ và lý do. Khi xác nhận ghi danh, hệ thống cũng kiểm tra lịch của học viên trước khi lập hóa đơn. Thay đổi điều kiện không tự dời hoặc hủy lịch đã lưu.
-
-Tại **Giáo vụ → Xếp lịch học**, có thể **Dời buổi**, **Dạy thay**, **Hủy buổi**, **Xếp bù** và xem **Lịch sử** liên kết buổi gốc – buổi bù kèm các lần đổi giáo viên. Mọi điều chỉnh đều kiểm tra lại ràng buộc, khóa buổi đã chốt/đã điểm danh và cập nhật ngày kết thúc lớp. Giáo viên dạy thay chỉ được điểm danh và mở check-in trên đúng buổi được giao; học viên thấy tên giáo viên dạy thay nhưng không thấy lý do nội bộ.
-
-Mục **Thời khóa biểu** có mặt trên cả 4 cổng (`Admin`, `Giáo vụ`, `Giáo viên`, `Học viên`) để tra cứu trực quan theo **Ngày**, **Tuần**, **Tháng** và **Kỳ** (lọc theo cơ sở, phòng, lớp, giáo viên, trạng thái và hiển thị ngày nghỉ lễ). Giáo viên chỉ xem lịch thực dạy của mình; học viên tự nhận lịch từ các lớp ghi danh `confirmed`.
-
-#### Chạy bộ kiểm thử QA cô lập
-
-Runner QA mặc định tự tạo DB tạm riêng cho từng lần chạy (`ifbbpro_qa_<8hex>_qa`, và `ifbbpro_legacy_<8hex>_qa` cho suite nâng cấp legacy) rồi tự dọn khi kết thúc — không ghi lên `ifbbpro_center` và không tự xóa DB dùng chung:
-
-```powershell
-# Khuyến nghị: mỗi lần chạy tự dựng DB tạm riêng và tự dọn sau khi pass/fail
-powershell -ExecutionPolicy Bypass -File .\backend-py\tests\run-qa-tests.ps1
-
-# Tùy chọn nâng cao: dùng DB QA đặt tên cố định để kiểm tra chạy lặp không reset
-powershell -ExecutionPolicy Bypass -File .\backend-py\tests\run-qa-tests.ps1 -QaDbName my_feature_qa
-powershell -ExecutionPolicy Bypass -File .\backend-py\tests\run-qa-tests.ps1 -QaDbName my_feature_qa -SkipProvisionFresh
-# Chi xóa/dựng lại DB đã tồn tại khi truyền cờ tường minh -AllowResetExisting (hoặc -KeepDb để giữ DB tạm lại xem log)
-```
+6. Mở `http://localhost:5173/` và bấm **Đăng nhập** / **Đăng ký** trên Header để kiểm thử Modal và phân quyền 4 vai trò (`/admin`, `/staff`, `/teacher`, `/student`).
 
 ## Các lệnh kiểm tra
 
 | Lệnh                   | Mục đích                                        |
 | ---------------------- | ----------------------------------------------- |
 | `npm run dev`          | Chạy Vite dev server                            |
-| `npm run dev:all`      | Bật MySQL XAMPP + Backend + Frontend (Windows)  |
-| `npm run dev:stop`     | Tắt Backend và MySQL do `dev:all` bật (Windows) |
 | `npm run build`        | Kiểm tra TypeScript và build production         |
 | `npm run preview`      | Xem trước bản build production                  |
 | `npm run typecheck`    | Kiểm tra kiểu dữ liệu TypeScript (`strict`)     |

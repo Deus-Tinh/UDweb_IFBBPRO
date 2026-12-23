@@ -17,7 +17,7 @@ from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatc
 from fastapi import Request
 from pymysql.connections import Connection
 
-from app.config import load_app_config, validate_runtime_config
+from app.config import load_app_config
 from app.db import (
     begin_tx,
     commit_tx,
@@ -49,17 +49,20 @@ def base64url_decode(data: str) -> bytes | None:
         return None
 
 
-def is_dev_or_test_env() -> bool:
-    try:
-        cfg = validate_runtime_config()
-        return cfg["app_env"] in {"development", "test"}
-    except ValueError:
+def is_local_dev_host(host_header: str | None = None) -> bool:
+    if os.getenv("IFBBPRO_SIMULATE_NON_LOCALHOST") == "1":
         return False
-
-
-def is_local_dev_host(_host_header: str | None = None) -> bool:
-    """Server-side environment check (ignores untrusted HTTP Host header)."""
-    return is_dev_or_test_env()
+    if host_header is None:
+        return True
+    raw_host = host_header.strip().lower()
+    if raw_host == "":
+        return True
+    # Strip trailing :port (handle [::1]:8000 and localhost:8000)
+    if raw_host.startswith("["):
+        host = raw_host.split("]", 1)[0] + "]"
+    else:
+        host = re.sub(r":\d+$", "", raw_host)
+    return host in {"localhost", "127.0.0.1", "[::1]", "::1"}
 
 
 def normalize_vn_phone(raw: str) -> str | None:
@@ -113,12 +116,23 @@ def verify_user_password(password: str, stored_hash: str) -> bool:
     return False
 
 
-def get_jwt_secret(_host_header: str | None = None) -> str:
-    try:
-        cfg = validate_runtime_config()
-    except ValueError as exc:
-        raise ApiError("SERVER_MISCONFIGURED", str(exc), 500) from exc
-    return str(cfg["auth"]["jwt_secret"]).strip()
+def get_jwt_secret(host_header: str | None = None) -> str:
+    secret = str(load_app_config().get("auth", {}).get("jwt_secret") or "").strip()
+    if secret == "":
+        raise ApiError(
+            "SERVER_MISCONFIGURED",
+            "Chưa cấu hình khóa bảo mật phiên đăng nhập.",
+            500,
+        )
+
+    default_placeholder = "ifbbpro_local_dev_secret_change_in_production"
+    if not is_local_dev_host(host_header) and secret == default_placeholder:
+        raise ApiError(
+            "SERVER_MISCONFIGURED",
+            "Khóa JWT mặc định không được phép sử dụng trên môi trường không phải localhost.",
+            500,
+        )
+    return secret
 
 
 def cleanup_inactive_pending_registrations(
@@ -332,7 +346,7 @@ def hydrate_user_context(conn: Connection, user_row: dict[str, Any]) -> dict[str
             cls_rows = query_all(
                 conn,
                 """SELECT class_id FROM enrollments
-                   WHERE student_id = %s AND status = 'confirmed'
+                   WHERE student_id = %s AND status IN ('confirmed', 'pending')
                    ORDER BY class_id ASC""",
                 (student_id,),
             )
@@ -350,9 +364,7 @@ def hydrate_user_context(conn: Connection, user_row: dict[str, Any]) -> dict[str
     }
 
 
-def authenticate_with_session(
-    conn: Connection, request: Request
-) -> tuple[dict[str, Any], int]:
+def require_auth(conn: Connection, request: Request) -> dict[str, Any]:
     token = extract_bearer_token(request)
     if token is None:
         raise ApiError(
@@ -396,12 +408,7 @@ def authenticate_with_session(
             401,
         )
 
-    return hydrate_user_context(conn, user_row), db_ver
-
-
-def require_auth(conn: Connection, request: Request) -> dict[str, Any]:
-    user, _ = authenticate_with_session(conn, request)
-    return user
+    return hydrate_user_context(conn, user_row)
 
 
 def require_roles(user: dict[str, Any], allowed_roles: list[str] | tuple[str, ...]) -> None:
@@ -444,85 +451,16 @@ def assert_can_write_teacher_class(
 def assert_can_view_teacher_class(
     conn: Connection, user: dict[str, Any], class_id: int
 ) -> None:
-    resolve_teacher_class_access(conn, user, class_id)
-
-
-def resolve_teacher_class_access(
-    conn: Connection, user: dict[str, Any], class_id: int
-) -> str:
-    """Return 'admin' | 'staff' | 'primary' | 'substitute', or raise 404/403."""
     require_roles(user, ("admin", "staff", "teacher"))
-    cls = query_one(
-        conn,
-        "SELECT id, teacher_id FROM classes WHERE id = %s LIMIT 1",
-        (class_id,),
-    )
-    if cls is None:
-        raise ApiError("NOT_FOUND", "Không tìm thấy lớp học.", 404)
-    if user["role"] == "admin":
-        return "admin"
-    if user["role"] == "staff":
-        return "staff"
-    if user["teacherId"] is None:
-        raise ApiError("FORBIDDEN", "Tài khoản chưa liên kết hồ sơ giảng viên.", 403)
-    if cls["teacher_id"] == user["teacherId"]:
-        return "primary"
-    has_sub = query_one(
-        conn,
-        """SELECT sa.id
-           FROM session_assignments sa
-           JOIN schedules s ON s.id = sa.schedule_id
-           WHERE s.class_id = %s AND s.schedule_type = 'class_session'
-             AND sa.teacher_id = %s AND sa.status = 'active'
-           LIMIT 1""",
-        (class_id, user["teacherId"]),
-    )
-    if has_sub is not None:
-        return "substitute"
-    raise ApiError(
-        "CLASS_ACCESS_DENIED",
-        "Giáo viên chỉ được phép truy cập và thao tác trên lớp mình phụ trách.",
-        403,
-    )
+    if user["role"] in {"admin", "staff"}:
+        exists = query_one(
+            conn, "SELECT id FROM classes WHERE id = %s LIMIT 1", (class_id,)
+        )
+        if exists is None:
+            raise ApiError("NOT_FOUND", "Không tìm thấy lớp học.", 404)
+        return
 
-
-def assert_can_write_teacher_session(
-    conn: Connection,
-    user: dict[str, Any],
-    schedule_id: int,
-    expected_class_id: int | None = None,
-) -> dict[str, Any]:
-    """Ensure caller is admin or the effective teacher assigned to this specific session."""
-    require_roles(user, ("admin", "teacher"))
-    row = query_one(
-        conn,
-        """SELECT s.id, s.class_id, c.teacher_id AS primary_teacher_id,
-                  COALESCE(sa.teacher_id, c.teacher_id) AS effective_teacher_id,
-                  sa.assignment_role
-           FROM schedules s
-           JOIN classes c ON c.id = s.class_id
-           LEFT JOIN session_assignments sa ON sa.schedule_id = s.id AND sa.status = 'active'
-           WHERE s.id = %s AND s.schedule_type = 'class_session'
-           LIMIT 1""",
-        (schedule_id,),
-    )
-    if row is None or row["class_id"] is None:
-        raise ApiError("NOT_FOUND", "Không tìm thấy buổi học.", 404)
-    if expected_class_id is not None and int(row["class_id"]) != expected_class_id:
-        raise ApiError("SESSION_NOT_IN_CLASS", "Buổi học không thuộc lớp đang thao tác.", 403)
-    if user["role"] == "admin":
-        return row
-    if user["teacherId"] is None:
-        raise ApiError("FORBIDDEN", "Tài khoản chưa liên kết hồ sơ giảng viên.", 403)
-    if row["effective_teacher_id"] == user["teacherId"]:
-        return row
-    # Distinguish "belongs to class but not this session" from "unrelated class".
-    resolve_teacher_class_access(conn, user, int(row["class_id"]))
-    raise ApiError(
-        "SESSION_ACCESS_DENIED",
-        "Giáo viên chỉ được thao tác trên buổi học mình trực tiếp phụ trách.",
-        403,
-    )
+    assert_can_write_teacher_class(conn, user, class_id)
 
 
 def assert_student_enrolled_class(
@@ -531,14 +469,14 @@ def assert_student_enrolled_class(
     row = query_one(
         conn,
         """SELECT id FROM enrollments
-           WHERE student_id = %s AND class_id = %s AND status = 'confirmed'
+           WHERE student_id = %s AND class_id = %s AND status IN ('confirmed', 'pending')
            LIMIT 1""",
         (student_id, class_id),
     )
     if row is None:
         raise ApiError(
             "CLASS_ACCESS_DENIED",
-            "Học viên chỉ được xem và điểm danh trên lớp đã được xác nhận ghi danh.",
+            "Học viên chỉ được xem và điểm danh trên lớp đã ghi danh.",
             403,
         )
     return int(row["id"])

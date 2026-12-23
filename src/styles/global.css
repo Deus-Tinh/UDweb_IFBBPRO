@@ -7,13 +7,13 @@
   --muted: #4b5563;
   --accent: #0d5ef4;
   --accent-soft: #e8f1ff;
-  --radius: 5px;
 }
 
 *,
 *::before,
 *::after {
   box-sizing: border-box;
+  border-radius: 0;
   box-shadow: none;
 }
 
@@ -104,7 +104,6 @@ a {
 .hero-card {
   background-color: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
   padding: 1.75rem;
 }
 
@@ -120,7 +119,6 @@ a {
   background-color: var(--accent-soft);
   color: var(--accent);
   border: 1px solid var(--accent);
-  border-radius: var(--radius);
   font-size: 0.78rem;
   font-weight: 600;
 }
@@ -156,7 +154,6 @@ a {
 .module-card {
   background-color: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
   padding: 1.1rem 1.2rem;
 }
 
