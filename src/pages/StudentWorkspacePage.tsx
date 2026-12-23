@@ -1,15 +1,92 @@
-import { useCallback, useEffect, useState } from 'react';
-import { CheckSquare } from '@phosphor-icons/react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  CalendarBlank,
+  CalendarCheck,
+  CheckSquare,
+  CreditCard,
+  Desktop,
+  Gift,
+  Medal,
+  NotePencil,
+  SquaresFour,
+  UserCircle,
+} from '@phosphor-icons/react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  fetchProfileRequest,
   fetchStudentDashboard,
   formatCheckinClosedReason,
+  formatInvoiceStatusLabel,
+  getDisbursedRefundAmount,
+  getNetPaidAmount,
+  getPendingPayoutAmount,
+  hasAnyRole,
+  markManualLogoutRedirect,
+  ProfilePanel,
+  ROLE_SHORT_LABELS,
   submitStudentCheckIn,
+  submitStudentEnrollment,
+  submitStudentExamRegistration,
   useAuth,
+  WORKSPACE_ROUTE_ROLES,
 } from '@/features/auth';
-import type { StudentDashboardData, UserRole } from '@/features/auth';
+import type { StudentDashboardData, UserProfileData, UserRole } from '@/features/auth';
+import {
+  StudentMockTestView,
+  StudentOverviewView,
+  StudentPromoView,
+  StudentRegisterView,
+} from '@/features/students';
+import { formatEffectiveTeacher, TimetablePanel } from '@/features/schedules';
+import { RolePortalShell } from '@/layouts';
+import type { RolePortalNavItem, RolePortalSwitchLink } from '@/layouts';
+import { ROUTES } from '@/shared/constants';
 import { HttpClientError } from '@/shared/services';
 
-type StudentTab = 'schedules' | 'attendance' | 'grades' | 'tuition';
+type StudentSection =
+  | 'overview'
+  | 'profile'
+  | 'register'
+  | 'mock-test'
+  | 'tuition'
+  | 'promotions'
+  | 'timetable'
+  | 'schedules'
+  | 'attendance'
+  | 'grades';
+
+const VALID_SECTIONS: StudentSection[] = [
+  'overview',
+  'profile',
+  'register',
+  'mock-test',
+  'tuition',
+  'promotions',
+  'timetable',
+  'schedules',
+  'attendance',
+  'grades',
+];
+
+const SECTION_TITLES: Record<StudentSection, string> = {
+  overview: 'Tổng quan',
+  profile: 'Hồ sơ cá nhân',
+  register: 'Đăng ký học/thi',
+  'mock-test': 'Thi thử',
+  tuition: 'Thanh toán',
+  promotions: 'Ưu đãi học phí',
+  timetable: 'Thời khóa biểu',
+  schedules: 'Lịch học & thi',
+  attendance: 'Chuyên cần',
+  grades: 'Điểm số',
+};
+
+function parseStudentSection(raw: string | null): StudentSection {
+  if (raw && (VALID_SECTIONS as string[]).includes(raw)) {
+    return raw as StudentSection;
+  }
+  return 'overview';
+}
 
 function formatMoney(value: number): string {
   return `${new Intl.NumberFormat('vi-VN').format(value)} đ`;
@@ -29,15 +106,38 @@ function formatCheckInMethod(role: UserRole): string {
 }
 
 export function StudentWorkspacePage() {
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeSection = parseStudentSection(searchParams.get('section'));
   const isAdmin = user?.role === 'admin';
+
   const [data, setData] = useState<StudentDashboardData | null>(null);
-  const [activeTab, setActiveTab] = useState<StudentTab>('schedules');
+  const [profile, setProfile] = useState<UserProfileData | null>(null);
   const [loading, setLoading] = useState(true);
   const [isCheckingIn, setIsCheckingIn] = useState(false);
+  const [isSubmittingReg, setIsSubmittingReg] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [adminOverrideReason, setAdminOverrideReason] = useState('');
+
+  const selectSection = useCallback(
+    (next: string) => {
+      const target = parseStudentSection(next);
+      setSearchParams(
+        (prev) => {
+          const updated = new URLSearchParams(prev);
+          if (target === 'overview') updated.delete('section');
+          else updated.set('section', target);
+          return updated;
+        },
+        { replace: true },
+      );
+      setError(null);
+      setNotice(null);
+    },
+    [setSearchParams],
+  );
 
   const loadDashboard = useCallback(async (studentId?: number) => {
     setLoading(true);
@@ -54,18 +154,20 @@ export function StudentWorkspacePage() {
 
   useEffect(() => {
     let cancelled = false;
-    void fetchStudentDashboard()
-      .then((dashboard) => {
-        if (!cancelled) {
-          setData(dashboard);
+    void Promise.allSettled([fetchStudentDashboard(), fetchProfileRequest()])
+      .then(([dashRes, profRes]) => {
+        if (cancelled) return;
+        if (dashRes.status === 'fulfilled') {
+          setData(dashRes.value);
           setError(null);
-        }
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) {
+        } else {
+          const err = dashRes.reason;
           setError(
             err instanceof HttpClientError ? err.message : 'Không tải được dữ liệu học viên.',
           );
+        }
+        if (profRes.status === 'fulfilled') {
+          setProfile(profRes.value);
         }
       })
       .finally(() => {
@@ -77,6 +179,12 @@ export function StudentWorkspacePage() {
       cancelled = true;
     };
   }, []);
+
+  const handleLogout = async () => {
+    markManualLogoutRedirect();
+    await logout();
+    navigate(ROUTES.HOME, { replace: true });
+  };
 
   const handleSelectStudent = async (studentId: number) => {
     setAdminOverrideReason('');
@@ -109,371 +217,528 @@ export function StudentWorkspacePage() {
     }
   };
 
-  return (
-    <section className="rbac-page">
-      <div className="rbac-page__header">
-        <div>
-          {isAdmin ? (
-            <>
-              <span className="rbac-tag">CẤP 4 — ADMIN (XEM &amp; THAO TÁC HỘ HỌC VIÊN)</span>
-              <h1>Kiểm tra lịch học, điểm danh hộ, điểm số &amp; học phí học viên</h1>
-              <p className="rbac-muted">
-                Admin có thể chọn bất kỳ học viên nào trong trung tâm để kiểm tra thông tin học tập
-                và điểm danh hộ khi cần thiết. Mọi thao tác đều được ghi vào Nhật ký hoạt động.
-              </p>
-            </>
-          ) : (
-            <>
-              <span className="rbac-tag rbac-tag--navy">CẤP 1 — HỌC VIÊN</span>
-              <h1>Lịch học, Tự điểm danh (Check-in), Điểm số &amp; Học phí</h1>
-              <p className="rbac-muted">
-                Học viên chỉ xem được thông tin lớp mình đã ghi danh và tự bấm điểm danh khi giảng
-                viên mở cổng check-in buổi học.
-              </p>
-            </>
-          )}
-        </div>
-      </div>
+  const handleEnrollClass = async (classId: number) => {
+    if (isSubmittingReg || !data) return;
+    setNotice(null);
+    setError(null);
+    setIsSubmittingReg(true);
+    const targetId = isAdmin ? (data.activeStudentId ?? undefined) : undefined;
+    try {
+      const msg = await submitStudentEnrollment(classId, targetId);
+      setNotice(msg);
+      await loadDashboard(targetId);
+    } catch (err) {
+      setError(err instanceof HttpClientError ? err.message : 'Gửi đăng ký lớp thất bại.');
+    } finally {
+      setIsSubmittingReg(false);
+    }
+  };
 
+  const handleRegisterExam = async (scheduleId: number, note?: string) => {
+    if (isSubmittingReg || !data) return;
+    setNotice(null);
+    setError(null);
+    setIsSubmittingReg(true);
+    const targetId = isAdmin ? (data.activeStudentId ?? undefined) : undefined;
+    try {
+      const msg = await submitStudentExamRegistration(scheduleId, note, targetId);
+      setNotice(msg);
+      await loadDashboard(targetId);
+    } catch (err) {
+      setError(err instanceof HttpClientError ? err.message : 'Gửi đăng ký kỳ thi thất bại.');
+    } finally {
+      setIsSubmittingReg(false);
+    }
+  };
+
+  const navItems: RolePortalNavItem[] = useMemo(
+    () => [
+      { id: 'overview', label: 'Tổng quan', icon: <SquaresFour size={17} weight="bold" /> },
+      { id: 'profile', label: 'Hồ sơ cá nhân', icon: <UserCircle size={17} weight="bold" /> },
+      { id: 'register', label: 'Đăng ký học/thi', icon: <NotePencil size={17} weight="bold" /> },
+      { id: 'mock-test', label: 'Thi thử', icon: <Desktop size={17} weight="bold" /> },
+      {
+        id: 'tuition',
+        label: 'Thanh toán',
+        icon: <CreditCard size={17} weight="bold" />,
+        badge: data?.tuitionInvoices.length || undefined,
+      },
+      {
+        id: 'promotions',
+        label: 'Ưu đãi học phí',
+        icon: <Gift size={17} weight="bold" />,
+        badge: 'HOT',
+        badgeTone: 'hot',
+      },
+      {
+        id: 'timetable',
+        label: 'Thời khóa biểu',
+        icon: <CalendarBlank size={17} weight="bold" />,
+      },
+      {
+        id: 'schedules',
+        label: 'Lịch học & thi',
+        icon: <CalendarCheck size={17} weight="bold" />,
+        badge: data
+          ? data.schedules.length + (data.catalog?.examRegistrations.length ?? 0) || undefined
+          : undefined,
+      },
+      { id: 'attendance', label: 'Chuyên cần', icon: <CheckSquare size={17} weight="bold" /> },
+      { id: 'grades', label: 'Điểm số', icon: <Medal size={17} weight="bold" /> },
+    ],
+    [data],
+  );
+
+  const switchLinks: RolePortalSwitchLink[] = useMemo(() => {
+    if (!isAdmin) return [];
+    const links: RolePortalSwitchLink[] = [];
+    if (hasAnyRole(user?.role, WORKSPACE_ROUTE_ROLES.admin)) {
+      links.push({ label: 'Admin', to: ROUTES.ADMIN });
+    }
+    if (hasAnyRole(user?.role, WORKSPACE_ROUTE_ROLES.staff)) {
+      links.push({ label: 'Giáo vụ', to: ROUTES.STAFF });
+    }
+    if (hasAnyRole(user?.role, WORKSPACE_ROUTE_ROLES.teacher)) {
+      links.push({ label: 'Giáo viên', to: ROUTES.TEACHER });
+    }
+    links.push({ label: 'Học viên', to: ROUTES.STUDENT, active: true });
+    return links;
+  }, [isAdmin, user?.role]);
+
+  const studentCode = profile?.studentProfile?.studentCode;
+  const portalSubtitle = isAdmin
+    ? 'Admin • Xem & thao tác hộ HV'
+    : studentCode
+      ? `Cổng học viên • ${studentCode}`
+      : 'Cổng học viên';
+
+  const activeStudentLabel = useMemo(() => {
+    if (isAdmin && data?.activeStudentId !== null && data?.availableStudents.length) {
+      const target = data.availableStudents.find((st) => st.id === data.activeStudentId);
+      if (target) return target.fullName;
+    }
+    return user?.fullName ?? 'Học viên';
+  }, [isAdmin, data, user?.fullName]);
+
+  return (
+    <RolePortalShell
+      portalGroupLabel="HỌC VIÊN"
+      portalSubtitle={portalSubtitle}
+      roleBadgeLabel={isAdmin ? 'CẤP 4 — ADMIN (HỘ HV)' : 'CẤP 1 — HỌC VIÊN'}
+      roleBadgeTone={isAdmin ? 'blue' : 'navy'}
+      avatarTone={isAdmin ? 'admin' : 'student'}
+      userName={user?.fullName ?? 'Học viên'}
+      userRoleLabel={user ? ROLE_SHORT_LABELS[user.role] : 'Học viên'}
+      activeSection={activeSection}
+      activeSectionTitle={SECTION_TITLES[activeSection]}
+      navItems={navItems}
+      onSelectSection={selectSection}
+      onOpenProfile={() => selectSection('profile')}
+      switchLinks={switchLinks}
+      homeHref={ROUTES.HOME}
+      onLogout={() => void handleLogout()}
+    >
       {error && (
-        <p className="rbac-alert rbac-alert--error" role="alert">
+        <p className="rp-alert rp-alert--error" role="alert">
           {error}
         </p>
       )}
       {notice && (
-        <p className="rbac-alert rbac-alert--success" role="status">
+        <p className="rp-alert rp-alert--success" role="status">
           {notice}
         </p>
       )}
 
-      {loading ? (
-        <div className="rbac-card" role="status">
+      {isAdmin && data && data.availableStudents.length > 0 && activeSection !== 'profile' && (
+        <div className="rp-selector-bar">
+          <label htmlFor="admin-student-selector">
+            Chọn học viên để kiểm tra &amp; điểm danh hộ:
+          </label>
+          <select
+            id="admin-student-selector"
+            className="rp-select-inline"
+            value={data.activeStudentId ?? ''}
+            disabled={isCheckingIn || isSubmittingReg}
+            onChange={(e) => void handleSelectStudent(Number(e.target.value))}
+          >
+            {data.availableStudents.map((st) => (
+              <option key={st.id} value={st.id}>
+                {st.studentCode} — {st.fullName} ({st.phone})
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
+      {activeSection === 'profile' ? (
+        <ProfilePanel onProfileUpdated={setProfile} />
+      ) : activeSection === 'mock-test' ? (
+        <StudentMockTestView />
+      ) : activeSection === 'timetable' ? (
+        <TimetablePanel role="student" />
+      ) : loading ? (
+        <div className="rp-card" role="status">
           Đang tải thông tin học tập...
         </div>
       ) : !data ? (
-        <button type="button" className="rbac-btn" onClick={() => void loadDashboard()}>
-          Tải lại thông tin học tập
-        </button>
+        <div className="rp-card">
+          <button
+            type="button"
+            className="rp-btn rp-btn--primary"
+            onClick={() => void loadDashboard()}
+          >
+            Tải lại thông tin học tập
+          </button>
+        </div>
       ) : (
         <>
-          {isAdmin && data.availableStudents.length > 0 && (
-            <div className="rbac-selector-bar">
-              <label htmlFor="admin-student-selector">
-                Chọn học viên để kiểm tra &amp; điểm danh hộ:
-              </label>
-              <select
-                id="admin-student-selector"
-                className="rbac-select-inline"
-                value={data.activeStudentId ?? ''}
-                disabled={isCheckingIn}
-                onChange={(e) => void handleSelectStudent(Number(e.target.value))}
-              >
-                {data.availableStudents.map((st) => (
-                  <option key={st.id} value={st.id}>
-                    {st.studentCode} — {st.fullName} ({st.phone})
-                  </option>
-                ))}
-              </select>
-            </div>
+          {activeSection === 'overview' && (
+            <StudentOverviewView
+              studentName={activeStudentLabel}
+              data={data}
+              profile={profile}
+              onNavigate={selectSection}
+            />
           )}
 
-          <div className="rbac-kpi-grid">
-            {data.classes.length === 0 ? (
-              <div className="rbac-kpi-card">
-                <span>Lớp đã ghi danh</span>
-                <strong>0 lớp</strong>
-                <span className="rbac-muted">Học viên hiện chưa ghi danh lớp học nào.</span>
-              </div>
-            ) : (
-              data.classes.map((cls) => (
-                <div key={cls.id} className="rbac-kpi-card">
-                  <span>
-                    Lớp đang học • <code>{cls.classCode}</code>
-                  </span>
-                  <strong>{cls.courseTitle}</strong>
-                  <span className="rbac-muted">
-                    GV: {cls.teacherName ?? 'Đang cập nhật'} • {cls.room}
-                  </span>
+          {activeSection === 'register' && (
+            <StudentRegisterView
+              openClasses={data.catalog?.openClasses ?? []}
+              examSchedules={data.catalog?.examSchedules ?? []}
+              examRegistrations={data.catalog?.examRegistrations ?? []}
+              isSubmitting={isSubmittingReg}
+              onEnrollClass={handleEnrollClass}
+              onRegisterExam={handleRegisterExam}
+            />
+          )}
+
+          {activeSection === 'promotions' && (
+            <StudentPromoView
+              promoCourses={data.catalog?.promoCourses ?? []}
+              onGoRegister={() => selectSection('register')}
+            />
+          )}
+
+          {activeSection === 'schedules' && (
+            <div className="rp-stack">
+              <div className="rp-card rp-stack">
+                <div className="rp-card__head" style={{ marginBottom: 0 }}>
+                  <div>
+                    <h2>
+                      {isAdmin
+                        ? 'Lịch học của học viên & Điểm danh hộ (Admin)'
+                        : 'Lịch học lớp đã xác nhận & Tự bấm điểm danh'}
+                    </h2>
+                    <p className="rp-muted" style={{ marginTop: '0.2rem' }}>
+                      Chỉ các lớp ở trạng thái <strong>Đã xác nhận (confirmed)</strong> mới hiển thị
+                      lịch học và cho phép check-in.
+                    </p>
+                  </div>
                 </div>
-              ))
-            )}
-          </div>
 
-          <div className="rbac-tabs" role="tablist">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'schedules'}
-              className={`rbac-tab${activeTab === 'schedules' ? ' is-active' : ''}`}
-              onClick={() => setActiveTab('schedules')}
-            >
-              Lịch học &amp; Điểm danh ({data.schedules.length})
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'attendance'}
-              className={`rbac-tab${activeTab === 'attendance' ? ' is-active' : ''}`}
-              onClick={() => setActiveTab('attendance')}
-            >
-              Lịch sử điểm danh ({data.attendance.length})
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'grades'}
-              className={`rbac-tab${activeTab === 'grades' ? ' is-active' : ''}`}
-              onClick={() => setActiveTab('grades')}
-            >
-              Điểm số ({data.grades.length})
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'tuition'}
-              className={`rbac-tab${activeTab === 'tuition' ? ' is-active' : ''}`}
-              onClick={() => setActiveTab('tuition')}
-            >
-              Học phí ({data.tuitionInvoices.length})
-            </button>
-          </div>
+                {isAdmin && (
+                  <div className="rp-field">
+                    <label htmlFor="admin-student-override-reason">
+                      Lý do điểm danh hộ ngoài khung giờ (nếu buổi đã đóng hoặc quá hạn)
+                    </label>
+                    <input
+                      id="admin-student-override-reason"
+                      value={adminOverrideReason}
+                      onChange={(e) => setAdminOverrideReason(e.target.value)}
+                      placeholder="Ví dụ: Học viên gặp sự cố mạng trong giờ học"
+                    />
+                  </div>
+                )}
 
-          {activeTab === 'schedules' && (
-            <div className="rbac-card">
-              <h2>
-                {isAdmin
-                  ? 'Lịch học của học viên & Điểm danh hộ (Admin)'
-                  : 'Lịch học lớp đã đăng ký & Tự bấm điểm danh'}
-              </h2>
-              {isAdmin && (
-                <div className="rbac-field" style={{ marginBottom: '0.85rem' }}>
-                  <label htmlFor="admin-student-override-reason">
-                    Lý do điểm danh hộ ngoài khung giờ (nếu buổi đã đóng hoặc quá hạn)
-                  </label>
-                  <input
-                    id="admin-student-override-reason"
-                    value={adminOverrideReason}
-                    onChange={(e) => setAdminOverrideReason(e.target.value)}
-                    placeholder="Ví dụ: Học viên gặp sự cố mạng trong giờ học"
-                  />
+                {data.schedules.length === 0 ? (
+                  <div className="rp-empty-box">
+                    Chưa có buổi học nào thuộc lớp đã xác nhận ghi danh.
+                  </div>
+                ) : (
+                  <div className="rp-table-wrap">
+                    <table className="rp-table">
+                      <thead>
+                        <tr>
+                          <th>Lớp</th>
+                          <th>Buổi học</th>
+                          <th>Ngày / Ca học</th>
+                          <th>Phòng</th>
+                          <th>Giáo viên</th>
+                          <th>Điểm danh</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {data.schedules.map((sch) => {
+                          const isMakeup = Boolean(
+                            sch.makeupForScheduleCode || sch.makeupForScheduleId,
+                          );
+                          const isRescheduled = sch.sessionStatus === 'rescheduled';
+                          return (
+                            <tr key={sch.id}>
+                              <td>
+                                <code>{sch.classCode}</code>
+                              </td>
+                              <td>
+                                <div>{sch.title}</div>
+                                {(isMakeup || isRescheduled) && (
+                                  <div className="sc-adj-badges">
+                                    {isMakeup && (
+                                      <span className="sc-adj-badge sc-adj-badge--makeup">
+                                        Học bù
+                                      </span>
+                                    )}
+                                    {isRescheduled && (
+                                      <span className="sc-adj-badge sc-adj-badge--rescheduled">
+                                        Đã dời
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                                {isRescheduled && sch.replacedByScheduleCode && (
+                                  <span className="sc-adj-meta">
+                                    → {sch.replacedByScheduleCode}
+                                  </span>
+                                )}
+                              </td>
+                              <td>
+                                <strong>{sch.eventDate}</strong> — {sch.timeSlot}
+                              </td>
+                              <td>{sch.location}</td>
+                              <td>{formatEffectiveTeacher(sch)}</td>
+                              <td>
+                                {sch.myAttendanceStatus ? (
+                                  <span
+                                    className={`rp-status rp-status--${sch.myAttendanceStatus}`}
+                                  >
+                                    Đã điểm danh ({sch.myAttendanceStatus})
+                                  </span>
+                                ) : isAdmin ? (
+                                  sch.sessionStatus === 'cancelled' ||
+                                  sch.sessionStatus === 'rescheduled' ? (
+                                    <span className="rp-muted">
+                                      {formatCheckinClosedReason(sch.checkinClosedReason)}
+                                    </span>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      className="rp-btn rp-btn--primary rp-btn--sm"
+                                      disabled={isCheckingIn}
+                                      onClick={() =>
+                                        void handleCheckIn(sch.id, !sch.effectiveCheckinOpen)
+                                      }
+                                    >
+                                      <CheckSquare size={14} weight="bold" aria-hidden="true" />
+                                      <span>
+                                        {sch.effectiveCheckinOpen
+                                          ? 'Điểm danh hộ (Admin)'
+                                          : 'Điểm danh hộ ngoại lệ'}
+                                      </span>
+                                    </button>
+                                  )
+                                ) : sch.effectiveCheckinOpen ? (
+                                  <button
+                                    type="button"
+                                    className="rp-btn rp-btn--primary rp-btn--sm"
+                                    disabled={isCheckingIn}
+                                    onClick={() => void handleCheckIn(sch.id, false)}
+                                  >
+                                    <CheckSquare size={14} weight="bold" aria-hidden="true" />
+                                    <span>Tự điểm danh (Check-in)</span>
+                                  </button>
+                                ) : (
+                                  <span className="rp-muted">
+                                    {formatCheckinClosedReason(sch.checkinClosedReason)}
+                                  </span>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              {(data.catalog?.examRegistrations.length ?? 0) > 0 && (
+                <div className="rp-card rp-stack">
+                  <h3>Lịch thi đã gửi đăng ký</h3>
+                  <div className="rp-list-card">
+                    {data.catalog?.examRegistrations.map((reg) => (
+                      <div key={reg.id} className="rp-list-row">
+                        <div className="rp-list-row__main">
+                          <div className="rp-list-row__title">
+                            <code>{reg.scheduleCode}</code>
+                            <span>{reg.title}</span>
+                          </div>
+                          <span className="rp-muted">
+                            {reg.eventDate} • {reg.timeSlot} • {reg.location}
+                          </span>
+                        </div>
+                        <span className="rp-status rp-status--info">Đã gửi đăng ký</span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
-              <div className="rbac-table-wrap">
-                <table className="rbac-table">
-                  <thead>
-                    <tr>
-                      <th>Lớp</th>
-                      <th>Buổi học</th>
-                      <th>Ngày / Ca học</th>
-                      <th>Phòng</th>
-                      <th>Điểm danh</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.schedules.map((sch) => (
-                      <tr key={sch.id}>
-                        <td>
-                          <code>{sch.classCode}</code>
-                        </td>
-                        <td>{sch.title}</td>
-                        <td>
-                          <strong>{sch.eventDate}</strong> — {sch.timeSlot}
-                        </td>
-                        <td>{sch.location}</td>
-                        <td>
-                          {sch.myAttendanceStatus ? (
-                            <span className={`rbac-status rbac-status--${sch.myAttendanceStatus}`}>
-                              Đã điểm danh ({sch.myAttendanceStatus})
-                            </span>
-                          ) : isAdmin ? (
-                            sch.sessionStatus === 'cancelled' ||
-                            sch.sessionStatus === 'rescheduled' ? (
-                              <span className="rbac-muted">
-                                {formatCheckinClosedReason(sch.checkinClosedReason)}
-                              </span>
-                            ) : (
-                              <button
-                                type="button"
-                                className="rbac-btn rbac-btn--primary rbac-btn--sm"
-                                disabled={isCheckingIn}
-                                onClick={() =>
-                                  void handleCheckIn(sch.id, !sch.effectiveCheckinOpen)
-                                }
-                              >
-                                <CheckSquare size={15} weight="bold" aria-hidden="true" />
-                                <span>
-                                  {sch.effectiveCheckinOpen
-                                    ? 'Điểm danh hộ (Admin)'
-                                    : 'Điểm danh hộ ngoại lệ'}
-                                </span>
-                              </button>
-                            )
-                          ) : sch.effectiveCheckinOpen ? (
-                            <button
-                              type="button"
-                              className="rbac-btn rbac-btn--primary rbac-btn--sm"
-                              disabled={isCheckingIn}
-                              onClick={() => void handleCheckIn(sch.id, false)}
-                            >
-                              <CheckSquare size={15} weight="bold" aria-hidden="true" />
-                              <span>Tự điểm danh (Check-in)</span>
-                            </button>
-                          ) : (
-                            <span className="rbac-muted">
-                              {formatCheckinClosedReason(sch.checkinClosedReason)}
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
             </div>
           )}
 
-          {activeTab === 'attendance' && (
-            <div className="rbac-card">
+          {activeSection === 'attendance' && (
+            <div className="rp-card rp-stack">
               <h2>{isAdmin ? 'Lịch sử điểm danh học viên' : 'Lịch sử điểm danh của tôi'}</h2>
-              <div className="rbac-table-wrap">
-                <table className="rbac-table">
-                  <thead>
-                    <tr>
-                      <th>Lớp</th>
-                      <th>Ngày học</th>
-                      <th>Buổi / Ca học</th>
-                      <th>Trạng thái</th>
-                      <th>Hình thức</th>
-                      <th>Thời điểm ghi nhận</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.attendance.map((att) => (
-                      <tr key={att.id}>
-                        <td>
-                          <code>{att.classCode}</code>
-                        </td>
-                        <td>{att.sessionDate}</td>
-                        <td>
-                          {att.scheduleTitle ? (
-                            <>
-                              <strong>{att.scheduleTitle}</strong>
-                              {att.timeSlot && <div className="rbac-muted">{att.timeSlot}</div>}
-                            </>
-                          ) : (
-                            <span className="rbac-muted">Buổi #{att.scheduleId ?? '—'}</span>
-                          )}
-                        </td>
-                        <td>
-                          <span className={`rbac-status rbac-status--${att.status}`}>
-                            {att.status}
-                          </span>
-                        </td>
-                        <td>{formatCheckInMethod(att.markedByRole)}</td>
-                        <td>{att.checkedInAt}</td>
+              {data.attendance.length === 0 ? (
+                <div className="rp-empty-box">Chưa có bản ghi điểm danh nào.</div>
+              ) : (
+                <div className="rp-table-wrap">
+                  <table className="rp-table">
+                    <thead>
+                      <tr>
+                        <th>Lớp</th>
+                        <th>Ngày học</th>
+                        <th>Buổi / Ca học</th>
+                        <th>Trạng thái</th>
+                        <th>Hình thức</th>
+                        <th>Thời điểm ghi nhận</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody>
+                      {data.attendance.map((att) => (
+                        <tr key={att.id}>
+                          <td>
+                            <code>{att.classCode}</code>
+                          </td>
+                          <td>{att.sessionDate}</td>
+                          <td>
+                            {att.scheduleTitle ? (
+                              <>
+                                <strong>{att.scheduleTitle}</strong>
+                                {att.timeSlot && <div className="rp-muted">{att.timeSlot}</div>}
+                              </>
+                            ) : (
+                              <span className="rp-muted">Buổi #{att.scheduleId ?? '—'}</span>
+                            )}
+                          </td>
+                          <td>
+                            <span className={`rp-status rp-status--${att.status}`}>
+                              {att.status}
+                            </span>
+                          </td>
+                          <td>{formatCheckInMethod(att.markedByRole)}</td>
+                          <td>{att.checkedInAt}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           )}
 
-          {activeTab === 'grades' && (
-            <div className="rbac-card">
+          {activeSection === 'grades' && (
+            <div className="rp-card rp-stack">
               <h2>{isAdmin ? 'Kết quả học tập học viên' : 'Kết quả học tập của tôi (chỉ xem)'}</h2>
-              <div className="rbac-table-wrap">
-                <table className="rbac-table">
-                  <thead>
-                    <tr>
-                      <th>Lớp</th>
-                      <th>Khóa học</th>
-                      <th>Giữa kỳ</th>
-                      <th>Cuối kỳ</th>
-                      <th>Tổng kết</th>
-                      <th>Kết quả</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.grades.map((g) => (
-                      <tr key={g.classCode}>
-                        <td>
-                          <code>{g.classCode}</code>
-                        </td>
-                        <td>{g.courseTitle}</td>
-                        <td>{g.midtermScore ?? '—'}</td>
-                        <td>{g.finalScore ?? '—'}</td>
-                        <td>
-                          <strong>{g.overallScore ?? '—'}</strong>
-                        </td>
-                        <td>{g.resultLabel ?? 'Đang học'}</td>
+              {data.grades.length === 0 ? (
+                <div className="rp-empty-box">
+                  Chưa có kết quả học tập nào (lớp chờ duyệt chưa có bảng điểm).
+                </div>
+              ) : (
+                <div className="rp-table-wrap">
+                  <table className="rp-table">
+                    <thead>
+                      <tr>
+                        <th>Lớp</th>
+                        <th>Khóa học</th>
+                        <th>Giữa kỳ</th>
+                        <th>Cuối kỳ</th>
+                        <th>Tổng kết</th>
+                        <th>Kết quả</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody>
+                      {data.grades.map((g) => (
+                        <tr key={g.classCode}>
+                          <td>
+                            <code>{g.classCode}</code>
+                          </td>
+                          <td>{g.courseTitle}</td>
+                          <td>{g.midtermScore ?? '—'}</td>
+                          <td>{g.finalScore ?? '—'}</td>
+                          <td>
+                            <strong>{g.overallScore ?? '—'}</strong>
+                          </td>
+                          <td>{g.resultLabel ?? 'Đang học'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           )}
 
-          {activeTab === 'tuition' && (
-            <div className="rbac-card">
+          {activeSection === 'tuition' && (
+            <div className="rp-card rp-stack">
               <h2>
                 {isAdmin
                   ? 'Thông tin học phí & phiếu thu học viên'
                   : 'Thông tin học phí & phiếu thu của tôi (chỉ xem)'}
               </h2>
-              <div className="rbac-table-wrap">
-                <table className="rbac-table">
-                  <thead>
-                    <tr>
-                      <th>Mã phiếu</th>
-                      <th>Lớp</th>
-                      <th>Tổng phải đóng</th>
-                      <th>Đã đóng</th>
-                      <th>Đã hoàn</th>
-                      <th>Thực thu</th>
-                      <th>Hạn đóng</th>
-                      <th>Trạng thái</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.tuitionInvoices.map((inv) => {
-                      const refunded = Number(inv.amountRefunded ?? 0);
-                      const netPaid = inv.netPaid ?? Math.max(0, Number(inv.amountPaid) - refunded);
-                      const statusText =
-                        inv.paymentStatus === 'partially_refunded'
-                          ? 'Hoàn một phần'
-                          : inv.paymentStatus === 'refunded'
-                            ? 'Đã hoàn đủ'
-                            : inv.paymentStatus === 'paid'
-                              ? 'Đã đóng đủ'
-                              : inv.paymentStatus === 'partial'
-                                ? 'Đóng một phần'
-                                : 'Chưa đóng';
-                      return (
-                        <tr key={inv.id}>
-                          <td>
-                            <code>{inv.invoiceCode}</code>
-                          </td>
-                          <td>{inv.classCode}</td>
-                          <td>{formatMoney(Number(inv.amountDue))}</td>
-                          <td>{formatMoney(Number(inv.amountPaid))}</td>
-                          <td>{formatMoney(refunded)}</td>
-                          <td>
-                            <strong>{formatMoney(netPaid)}</strong>
-                          </td>
-                          <td>{inv.dueDate}</td>
-                          <td>{statusText}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+              {data.tuitionInvoices.length === 0 ? (
+                <div className="rp-empty-box">Hiện chưa có phiếu thu học phí nào.</div>
+              ) : (
+                <div className="rp-table-wrap">
+                  <table className="rp-table">
+                    <thead>
+                      <tr>
+                        <th>Mã phiếu</th>
+                        <th>Lớp</th>
+                        <th>Tổng phải đóng</th>
+                        <th>Đã đóng</th>
+                        <th>Đã chi hoàn</th>
+                        <th>Thực thu</th>
+                        <th>Hạn đóng</th>
+                        <th>Trạng thái</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.tuitionInvoices.map((inv) => {
+                        const disbursed = getDisbursedRefundAmount(inv);
+                        const pendingPayout = getPendingPayoutAmount(inv);
+                        const netPaid = getNetPaidAmount(inv);
+                        const statusText = formatInvoiceStatusLabel(inv, 'student');
+                        return (
+                          <tr key={inv.id}>
+                            <td>
+                              <code>{inv.invoiceCode}</code>
+                            </td>
+                            <td>{inv.classCode}</td>
+                            <td>{formatMoney(Number(inv.amountDue))}</td>
+                            <td>{formatMoney(Number(inv.amountPaid))}</td>
+                            <td>
+                              {formatMoney(disbursed)}
+                              {pendingPayout > 0 && (
+                                <div className="rp-muted">
+                                  Chờ chi: {formatMoney(pendingPayout)}
+                                </div>
+                              )}
+                            </td>
+                            <td>
+                              <strong>{formatMoney(netPaid)}</strong>
+                            </td>
+                            <td>{inv.dueDate}</td>
+                            <td>{statusText}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           )}
         </>
       )}
-    </section>
+    </RolePortalShell>
   );
 }

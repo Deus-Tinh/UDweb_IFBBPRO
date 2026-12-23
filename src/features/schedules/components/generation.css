@@ -1,0 +1,121 @@
+.sg-review,
+.sg-review .rp-field,
+.sg-review select,
+.sg-layout .rp-card,
+.sg-layout .rp-field,
+.sg-fields {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sg-fields {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.sg-fields legend {
+  font-size: 0.82rem;
+  font-weight: 600;
+  margin-bottom: 0.5rem;
+}
+.sg-days,
+.sg-mode {
+  display: flex;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+.sg-days label {
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+  font-size: 0.81rem;
+  padding: 0.35rem 0.55rem;
+  border: 1px solid var(--rp-border-strong);
+  border-radius: var(--rp-radius);
+  cursor: pointer;
+}
+.sg-days input {
+  margin: 0;
+  accent-color: var(--rp-blue);
+}
+.sg-days label:has(:checked) {
+  color: var(--rp-blue-dark);
+  border-color: var(--rp-blue);
+  background: var(--rp-blue-soft);
+}
+.sg-days label:has(:disabled) {
+  color: var(--rp-muted);
+  background: var(--rp-bg);
+  cursor: not-allowed;
+}
+.sg-summary {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.9rem;
+  background: var(--rp-blue-soft);
+  padding: 0.85rem;
+  border-left: 3px solid var(--rp-blue);
+}
+.sg-skips {
+  background: #fff7e7;
+  color: #82420b;
+  font-size: 0.84rem;
+  padding: 0.5rem 0.8rem;
+  max-height: 10rem;
+  overflow: auto;
+}
+.sg-skips summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+.sg-sessions {
+  max-height: 21rem;
+  overflow: auto;
+}
+.sg-sessions th {
+  position: sticky;
+  top: 0;
+}
+
+.rp-stack.sg-review {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.sg-review > :not(.rp-field) {
+  grid-column: 1 / -1;
+}
+.sg-review .sg-sessions {
+  max-height: 30rem;
+}
+
+@media (max-width: 760px) {
+  .rp-stack.sg-review {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sg-review .rp-table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .sg-review .rp-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    border-top: 1px solid var(--rp-border);
+    padding: 0.65rem 0;
+  }
+  .sg-review .rp-table td {
+    border: 0;
+    grid-column: 1;
+    padding: 0.2rem;
+  }
+  .sg-review .rp-table td:first-child {
+    font-weight: 600;
+    grid-column: 1 / -1;
+  }
+  .sg-review .rp-table td:nth-child(4) {
+    grid-column: 2;
+    grid-row: 2 / 4;
+  }
+}

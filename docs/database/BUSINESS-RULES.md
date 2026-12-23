@@ -1,13 +1,13 @@
 # Quy tắc Nghiệp vụ & Dữ liệu (Business Rules) — IFBBPRO
 
-Tài liệu hợp nhất các quy tắc nghiệp vụ bắt buộc tại tầng Database & Backend PHP làm chuẩn chung cho toàn bộ thành viên khi phát triển các module.
+Tài liệu hợp nhất các quy tắc nghiệp vụ bắt buộc tại tầng Database & Backend Python (`backend-py/`) làm chuẩn chung cho toàn bộ thành viên khi phát triển các module.
 
 ---
 
 ## 1. Phân quyền 4 vai trò & Bảo vệ tài khoản Admin
 
 - Hệ thống áp dụng 4 vai trò phân cấp: **`admin` (Cấp 4) > `staff` / Giáo vụ (Cấp 3) > `teacher` / Giáo viên (Cấp 2) > `student` / Học viên (Cấp 1)**.
-- Chỉ tồn tại **duy nhất 1 tài khoản `admin`**: mọi API quản trị (`PATCH /admin/users/:id/role`) đều chặn phong thêm Admin thứ 2 (`403 ADMIN_ROLE_LOCKED`), chặn hạ quyền hoặc khóa Admin duy nhất (`403 ADMIN_ACCOUNT_LOCKED`), và cài đặt mới chỉ tạo Admin qua script CLI `backend-php/scripts/bootstrap-admin.php` (không ghi đè qua `schema.sql`).
+- Chỉ tồn tại **duy nhất 1 tài khoản `admin`**: mọi API quản trị (`PATCH /admin/users/:id/role`) đều chặn phong thêm Admin thứ 2 (`403 ADMIN_ROLE_LOCKED`), chặn hạ quyền hoặc khóa Admin duy nhất (`403 ADMIN_ACCOUNT_LOCKED`), và cài đặt mới chỉ tạo Admin qua script CLI `backend-py/scripts/bootstrap_admin.py` (không ghi đè qua `schema.sql`).
 - Phân tách **Maker-Checker** tài chính: chỉ `staff` được lập yêu cầu hoàn tiền (`POST /staff/refunds`), chỉ `admin` được phê duyệt/từ chối (`POST /admin/refunds/:id/decision`), và cấm tự duyệt phiếu mình tạo (`403 SELF_APPROVAL_FORBIDDEN`).
 
 ---
@@ -38,11 +38,18 @@ Tài liệu hợp nhất các quy tắc nghiệp vụ bắt buộc tại tầng 
 
 ---
 
-## 5. Học phí & Hoàn tiền (`BUG-05`)
+## 5. Học phí & Hoàn tiền (`BUG-05`, `BUG-10`, `BUG-11`)
 
-- Phân biệt rạch ròi 4 đại lượng trên một hóa đơn (`tuition_invoices`): **Phải thu (`amount_due`)**, **Đã thu (`amount_paid`)**, **Đã hoàn (`SUM` các giao dịch hoàn hợp lệ)** và **Thực thu ròng (`Đã thu - Đã hoàn`)**.
-- Toàn bộ thao tác thu tiền và hoàn tiền chạy trong Transaction với khóa dòng **`SELECT ... FOR UPDATE`**; không cho phép thu vượt công nợ còn lại (`400 PAYMENT_EXCEEDS_BALANCE`) và không cho tổng tiền đã hoàn vượt quá số tiền hợp lệ đã thu.
-- **Hoàn một phần vs Hoàn toàn bộ:** Hoàn một phần (`amount_refunded < amount_paid`) **không** khóa toàn bộ hóa đơn thành `refunded`; chứng từ gốc và lịch sử từng lần thu/hoàn phải được lưu bất biến (qua bảng `tuition_payments` + `audit_logs`).
+- Phân biệt rạch ròi 6 đại lượng trên một hóa đơn (`tuition_invoices` + `tuition_payments` + `refund_requests`):
+  1. **Phải thu (`amountDue`)**,
+  2. **Đã thu (`amountPaid`)**,
+  3. **Đã duyệt hoàn (`approvedRefundAmount`)**,
+  4. **Chờ chi (`pendingPayoutAmount` — đã duyệt, đã ghi `tuition_payments.disbursement_status = 'pending_payout'`, chưa chi tiền thật)**,
+  5. **Đã chi hoàn (`disbursedRefundAmount` — có chứng từ chi `tuition_payments.disbursement_status = 'disbursed'`)**,
+  6. **Thực thu (`netPaid = amountPaid - disbursedRefundAmount`)** và **Còn có thể duyệt hoàn (`refundableBalance`)**.
+- **Nguyên tắc ghi nhận dòng tiền (`BUG-10`):** Tiền mới ở trạng thái đã duyệt (`pending_payout`) **tuyệt đối không** bị trừ khỏi `Thực thu` (`netPaid`) trước khi Admin xác nhận đã chi (`POST /admin/refunds/:id/disburse`), nhưng phải trừ trước khỏi `refundableBalance` để chặn duyệt vượt số tiền đã thu.
+- **Hoàn một phần vs Hoàn toàn bộ:** Chỉ sau khi xác nhận chi thực tế mới cập nhật `tuition_invoices.amount_refunded` và chuyển `payment_status` sang `partially_refunded` (`0 < disbursed < amount_paid`) hoặc `refunded` (`disbursed >= amount_paid`). Khoản hoàn không tự mở lại công nợ `remainingBalance` của hóa đơn.
+- **Dữ liệu legacy thiếu chứng từ (`BUG-11`):** Khoản hoàn `approved` từ dữ liệu cũ chưa có dòng `tuition_payments` (`entry_type = 'refund'`) hoặc khoản hoàn lịch sử chỉ ghi trên `tuition_invoices.amount_refunded` được phân loại là `legacy_unreconciled` (chặn chi mù và chặn duyệt/lập đề nghị hoàn mới bằng `409 RECONCILIATION_REQUIRED`, khóa `refundableBalance = 0`). Khi xác nhận chi một khoản có chứng từ hợp lệ trên hóa đơn cùng tồn tại số legacy chưa đối soát, hệ thống bảo toàn phần legacy trong `amount_refunded` thay vì ghi đè bằng riêng tổng sổ cái. Toàn bộ thao tác thu/duyệt/chi dùng khóa dòng đơn điệu `tuition_invoices FOR UPDATE -> refund_requests FOR UPDATE -> tuition_payments FOR UPDATE`. _(Chính sách hủy/chi thất bại đối với khoản `pending_payout` đang ghi nhận ở `KI-011`.)_
 
 ---
 
@@ -50,7 +57,10 @@ Tài liệu hợp nhất các quy tắc nghiệp vụ bắt buộc tại tầng 
 
 - **Quy mô thiết kế & kiểm thử mục tiêu:** 50 giáo viên, 1.000 học viên, 100 lớp, ~20 phòng học, 3 buổi/tuần × 12 tuần = 3.600 buổi/kỳ.
 - **Ràng buộc cứng (bắt buộc 100%):** Không trùng giáo viên, không trùng phòng, không trùng lớp, không trùng lịch học viên; đúng chuyên môn (`teacher_qualifications`), đủ sức chứa phòng (`rooms.capacity >= max_students`) và thiết bị; không xếp vào ngày nghỉ (`holidays`) hoặc giờ giáo viên đã duyệt nghỉ; đủ thời gian di chuyển giữa cơ sở (`campuses`) và không tự sửa lịch đã khóa (`schedule_versions`).
-- **Ràng buộc mềm (ưu tiên tối ưu):** Khung giờ mong muốn của giáo viên (`teacher_availability`), hạn chế đổi giáo viên chính/đổi phòng, giảm khoảng trống giữa ca, cân bằng giờ dạy.
+- **Giờ có thể dạy (LH04).** Giáo viên chỉ khai giờ bận thì được xếp ngoài các khoảng bận. Khi khai ít nhất một khoảng rảnh trong tuần, cả buổi phải nằm trong các khoảng rảnh đã khai, ưu tiên loại trừ giờ bận. Giới hạn phút dạy do Admin đặt áp dụng theo ngày và theo tuần từ thứ Hai đến Chủ nhật.
+- **Kiểm tra khi xếp lịch (LH04).** So khoảng thời gian từ đầu đến trước cuối của các buổi `scheduled` và `ongoing`, kể cả buổi đã khóa. Tính cả các buổi trong cùng lần tạo. Khi đổi cơ sở, giáo viên và học viên đã ghi danh cần khoảng nghỉ ít nhất bằng số phút di chuyển lớn hơn trong hai cơ sở. Khi xác nhận ghi danh phải kiểm tra lại các buổi của học viên.
+- **Dời buổi, dạy thay và học bù (LH05).** Khi dời buổi, phân công dạy thay hoặc xếp học bù đều chạy dưới khóa `schedule_mutex` và kiểm tra lại đầy đủ ràng buộc theo **giáo viên thực dạy hiệu lực** (`COALESCE(session_assignments.teacher_id, classes.teacher_id)`). Buổi đã khóa hoặc đã có điểm danh bị chặn dời/hủy. Mỗi buổi gốc chỉ có tối đa 1 buổi kế tiếp trực tiếp qua `makeup_for_schedule_id` (hỗ trợ dời nhiều lần thành chuỗi tuyến tính) và tự cập nhật lại `classes.end_date`. Giáo viên dạy thay chỉ được điểm danh và bật/tắt check-in trên đúng buổi được giao; không sửa điểm cả lớp hay thêm lịch. Cổng học viên hiển thị tên giáo viên dạy thay nhưng không lộ lý do riêng tư.
+- **Ràng buộc mềm (ưu tiên tối ưu).** Ưu tiên giờ giáo viên mong muốn trong các khoảng có thể dạy, hạn chế đổi giáo viên chính và phòng học, giảm khoảng trống giữa ca, cân bằng giờ dạy.
 - **Phân biệt 3 vai trò giảng dạy:** (1) Giáo viên phụ trách lớp (`classes.teacher_id`), (2) Giáo viên phân công theo buổi (`session_assignments`), (3) Giáo viên thực tế giảng dạy (`teacher_timesheets`). Giáo viên dạy thay vẫn dùng `role = 'teacher'` nhưng phạm vi quyền bị khóa chặt vào đúng buổi được giao (chỉ xem DS học viên buổi đó, điểm danh buổi đó, ghi sổ đầu bài, chấm công cá nhân — không xem học phí hay sửa điểm cả khóa). Học viên thấy tên người dạy thay nhưng không thấy lý do nghỉ riêng tư của GV.
 - **Tách riêng Chấm công GV với Điểm danh HV:** Nếu GV B dạy thay GV A một buổi 90 phút thì B nhận 90 phút thực dạy, A nhận 0 phút thực dạy (nghỉ phép tính riêng); buổi hủy tính 0 phút; buổi học bù tính đúng 1 lần khi hoàn thành.
 
@@ -58,14 +68,14 @@ Tài liệu hợp nhất các quy tắc nghiệp vụ bắt buộc tại tầng 
 
 ## 7. Biên giới AI Agent & Scheduling Engine (Sprint 7)
 
-- Kiến trúc mục tiêu: `React/TS -> PHP Backend -> Scheduling Engine (Python + Google OR-Tools CP-SAT) -> MariaDB`.
+- Kiến trúc mục tiêu: `React/TS -> FastAPI Backend (backend-py) -> Scheduling Engine (Python + Google OR-Tools CP-SAT) -> MariaDB`.
 - LLM/AI Agent chỉ đóng vai trò giao tiếp tiếng Việt, gọi công cụ tính toán và phân tích/giải thích phương án — **không** gửi toàn bộ hàng nghìn buổi học cho LLM tự suy luận lịch, và **không** cho AI tự công bố lịch, phân công hàng loạt hoặc xác nhận chấm công khi chưa có người có quyền phê duyệt.
 
 ---
 
 ## 8. Trạng thái quyết định nghiệp vụ Sprint 0
 
-1. **`BUG-03` — Khung giờ cho phép Check-in:** Đã triển khai cấu hình động tại `backend-php/config/config.example.php` (`attendance.*`, mặc định tạm thời: sớm `15` phút, trễ `0` phút sau `end_at`; GV chấm/mở cổng sớm `30` phút; Admin ngoại lệ bắt buộc `overrideReason` + `audit_logs`) — xem `ADR-008` và `KI-009`.
-2. **`BUG-04` — Mô hình buổi học:** Đã triển khai **Phương án A (mở rộng `schedules`)** với `start_at`, `end_at`, `session_status`, `is_locked`, `makeup_for_schedule_id` và `UNIQUE(schedule_id, student_id)` (`ADR-008`).
-3. **`BUG-05` — Học phí, hoàn một phần & sổ cái bất biến:** Đã triển khai `tuition_invoices.amount_refunded`, trạng thái `partially_refunded`, bảng sổ cái `tuition_payments` (thu `recorded`, duyệt hoàn `pending_payout`, xác nhận chi `disbursed`) và khóa dòng đơn điệu `tuition_invoices -> refund_requests` (`ADR-009`). Ca dữ liệu cũ `Invoice ID 1` ở local được giữ nguyên không sửa tự động, kèm script đối soát `20261218_bug05_tuition_reconciliation_check.sql` (`KI-010`).
+1. **`BUG-03` — Khung giờ cho phép Check-in:** Đã triển khai cấu hình động tại `backend-py/app/config.py` (`attendance.*`, mặc định tạm thời: sớm `15` phút, trễ `0` phút sau `end_at`; GV chấm/mở cổng sớm `30` phút; Admin ngoại lệ bắt buộc `overrideReason` + `audit_logs`) — xem `ADR-008` và `KI-009`.
+2. **`BUG-04` / `BUG-09` — Mô hình buổi học & Check-in nguyên tử:** Đã triển khai **Phương án A (mở rộng `schedules`)** với `UNIQUE(schedule_id, student_id)`; nhánh học viên tự check-in chỉ dùng `INSERT` thuần trên khóa buổi-học viên (`409 ALREADY_MARKED` nếu trùng hoặc GV/Admin đã chấm trước) theo `ADR-008` và `ADR-011`.
+3. **`BUG-05` / `BUG-10` — Học phí, hoàn một phần & sổ cái theo chứng từ chi:** Đã triển khai `tuition_payments` (thu `recorded`, duyệt hoàn `pending_payout`, xác nhận chi `disbursed`), tách `Thực thu` chỉ trừ khoản `disbursed`, khóa dòng đơn điệu `tuition_invoices -> refund_requests -> tuition_payments` (`ADR-009`, `ADR-011`). Ca dữ liệu cũ `Invoice ID 1` ở local giữ nguyên ở trạng thái chờ đối soát (`legacy_unreconciled`) cùng script kiểm tra `20261218_bug05_tuition_reconciliation_check.sql` (`KI-010`).
 4. **Phạm vi bảng P0/P1 tại Sprint 0:** Hoàn tất triển khai 17 bảng lõi (`tuition_payments` đã hoàn thành ở Bước 7); nhóm danh mục nâng cao (`academic_terms`, `intakes`, `campuses`, `rooms`, `time_slots`, `holidays`, ...) được chốt thiết kế ERD/Data Dictionary đầy đủ để các thành viên phát triển từ Sprint 1–3.

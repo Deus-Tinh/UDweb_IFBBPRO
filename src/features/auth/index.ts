@@ -5,6 +5,8 @@ export { AuthProvider } from './components/AuthProvider';
 export { LoginForm } from './components/LoginForm';
 export { PermissionGate } from './components/PermissionGate';
 export { PortalHeaderActions, PortalMobileActions } from './components/PortalAuthActions';
+export { ProfilePanel } from './components/ProfilePanel';
+export type { ProfilePanelProps } from './components/ProfilePanel';
 export { ProtectedRoute } from './components/ProtectedRoute';
 export { RegisterForm } from './components/RegisterForm';
 
@@ -25,6 +27,7 @@ export {
   createStaffStudent,
   createTeacherSchedule,
   decideRefundRequest,
+  decideStaffEnrollment,
   disburseRefundRequest,
   fetchAdminOverview,
   fetchStaffOverview,
@@ -34,10 +37,22 @@ export {
   markStudentAttendance,
   saveStudentGrade,
   submitStudentCheckIn,
+  submitStudentEnrollment,
+  submitStudentExamRegistration,
   toggleScheduleCheckin,
   updateUserRole,
 } from './services/workspaceService';
 export type { UpdateUserRoleOptions } from './services/workspaceService';
+export {
+  changePasswordRequest,
+  fetchProfileRequest,
+  updateProfileRequest,
+} from './services/authService';
+export {
+  computeLocalProfileCompletion,
+  formatMissingFieldLabels,
+  PROFILE_FIELD_LABELS,
+} from './utils/profileCompletion';
 
 export {
   buildAuthModalHref,
@@ -73,6 +88,19 @@ export {
   WORKSPACE_ROUTE_ROLES,
 } from './utils/permissions';
 
+export {
+  canAdminConfirmDisbursement,
+  formatInvoiceStatusLabel,
+  formatRefundPayoutLabel,
+  getDisbursedRefundAmount,
+  getLegacyUnreconciledRefundAmount,
+  getNetPaidAmount,
+  getPendingPayoutAmount,
+  getRefundableBalance,
+  getRemainingBalance,
+  resolveRefundPayoutStatus,
+} from './utils/tuitionAccounting';
+
 export type {
   AccountStatus,
   AdminOverviewData,
@@ -80,10 +108,18 @@ export type {
   AttendanceRecordRow,
   AuditLogRow,
   AuthUser,
+  ChangePasswordPayload,
+  ChangePasswordResponseData,
   ClassOverviewRow,
+  ExamRegistrationRow,
+  ExamScheduleRow,
   LoginPayload,
+  OpenClassCatalogRow,
+  PendingEnrollmentRow,
   PermissionKey,
+  PromoCourseRow,
   RefundCategory,
+  RefundPayoutStatus,
   RefundRequestRow,
   RegisterOutcome,
   RegisterPayload,
@@ -91,15 +127,20 @@ export type {
   ScheduleOverviewRow,
   SessionStatus,
   StaffOverviewData,
+  StudentCatalogData,
   StudentDashboardData,
   StudentGradeRow,
+  StudentProfileDetails,
   StudentScheduleRow,
   StudentSummaryRow,
   TeacherClassDetailData,
   TeacherClassesData,
+  TeacherProfileDetails,
   TeacherStudentRow,
   TeacherSummaryRow,
   TuitionInvoiceRow,
   TuitionPaymentRow,
+  UpdateProfilePayload,
+  UserProfileData,
   UserRole,
 } from './types/auth.types';
