@@ -233,6 +233,21 @@ Giáo vụ và Admin dùng các API dưới đây. Chỉ Admin có quyền mở 
 
 ---
 
+### 2.13 Chấm công và điểm danh giáo viên (LH10)
+
+Theo nguyên tắc Maker-Checker và tách riêng hoàn toàn khỏi điểm danh học viên:
+
+| Endpoint                                        | Phân quyền                                   | Dữ liệu và kết quả                                                                                                                                                                                                                                                                                              |
+| ----------------------------------------------- | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /teacher/schedules/:id/timesheet-checkin` | Chỉ `teacher` (đúng người thực dạy hiệu lực) | `{ note? }`. Trả `201` (`submitted`) hoặc `200` (`idempotent: true`). Chặn buổi khóa (`403 SESSION_LOCKED`), hủy/dời (`400 SESSION_NOT_ACTIVE`), quá sớm trước 30 phút (`400 TIMESHEET_TOO_EARLY`), đã xác nhận/duyệt (`409 TIMESHEET_ALREADY_PROCESSED`). Cho phép gửi lại nếu bị `rejected`.                  |
+| `GET /teacher/timesheets`                       | Chỉ `teacher`                                | Trả `{ sessions, summary }` gồm danh sách buổi do giáo viên thực dạy (kể cả dạy thay) và tổng phút `submitted`/`confirmed`/`approved`.                                                                                                                                                                          |
+| `GET /staff/timesheets`                         | `staff`, `admin`                             | Lọc tùy chọn `status`, `teacherId`, `fromDate`, `toDate`. Trả `{ rows, teachers, summary }`.                                                                                                                                                                                                                    |
+| `POST /staff/timesheets`                        | **Chỉ `staff`** (`admin` → `403`)            | `{ scheduleId, teacherId?, attendanceStatus: 'present'\|'late'\|'absent', taughtMinutes?, note? }`. Chặn chấm công cho GV đã được thay bằng GV dạy thay (`409 NOT_EFFECTIVE_TEACHER`), buổi hủy/dời khác `absent`/`0` phút (`409 SESSION_NOT_MODIFIABLE`), bản ghi đã duyệt (`409 TIMESHEET_ALREADY_APPROVED`). |
+| `GET /admin/timesheets`                         | Chỉ `admin`                                  | Lọc tùy chọn `status`, `teacherId`, `fromDate`, `toDate`. Trả `{ rows, teacherTotals, summary }`.                                                                                                                                                                                                               |
+| `POST /admin/timesheets/:id/decision`           | Chỉ `admin` (`!= confirmed_by_user_id`)      | `{ decision: 'approved'\|'rejected', reason? }`. Bắt buộc `reason` khi từ chối; chặn duyệt trực tiếp khi chưa `confirmed` (`409 TIMESHEET_INVALID_STATE`); idempotent khi lặp cùng quyết định.                                                                                                                  |
+
+---
+
 ## 3. Nhóm Endpoint DỰ KIẾN / CHƯA TRIỂN KHAI
 
 > Các endpoint dưới đây là **đặc tả dự kiến** theo SRS & Lộ trình (KHÔNG coi là API đang hoạt động):
@@ -243,7 +258,7 @@ Giáo vụ và Admin dùng các API dưới đây. Chỉ Admin có quyền mở 
   - `GET /announcements?featured=1`
   - `POST /consultations` (`consultation_requests`)
 - **AUTH04 (Sprint 1):** Quản lý hàng đợi `student_link_requests` (`GET /staff/student-link-requests`, `POST /staff/student-link-requests/:id/approve`, `POST /staff/student-link-requests/:id/reject`, quy trình đặt mật khẩu mới sau xác minh).
-- **Xếp lịch nâng cao & Điều phối (Sprint 2–7, `LH08`–`LH14`):** CRUD `academic_terms`, `intakes`, `teacher_leave_requests`, `substitution_requests`, `teacher_timesheets`, `session_logs`, `schedule_generation_jobs`.
+- **Xếp lịch nâng cao & Điều phối (Sprint 2–7, `LH08`–`LH14`):** CRUD `academic_terms`, `intakes`, `teacher_leave_requests`, `substitution_requests`, `session_logs`, `schedule_generation_jobs`.
 
 ---
 

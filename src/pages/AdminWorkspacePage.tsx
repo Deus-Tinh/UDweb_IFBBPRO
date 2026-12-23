@@ -19,11 +19,13 @@ import {
   SessionLockButton,
   TimetablePanel,
 } from '@/features/schedules';
+import { AdminTimesheetsPanel } from '@/features/teachers';
 import { HttpClientError } from '@/shared/services';
 
 type AdminTab =
   | 'users'
   | 'refunds'
+  | 'timesheets'
   | 'classes'
   | 'timetable'
   | 'facilities'
@@ -213,6 +215,15 @@ export function AdminWorkspacePage() {
               onClick={() => setActiveTab('refunds')}
             >
               Phê duyệt hoàn tiền ({data.refundRequests.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'timesheets'}
+              className={`rbac-tab${activeTab === 'timesheets' ? ' is-active' : ''}`}
+              onClick={() => setActiveTab('timesheets')}
+            >
+              Chấm công GV
             </button>
             <button
               type="button"
@@ -444,6 +455,8 @@ export function AdminWorkspacePage() {
               </div>
             </div>
           )}
+
+          {activeTab === 'timesheets' && <AdminTimesheetsPanel />}
 
           {activeTab === 'refunds' && (
             <div className="rbac-card">
