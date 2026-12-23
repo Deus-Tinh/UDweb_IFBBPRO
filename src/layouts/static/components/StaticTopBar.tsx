@@ -7,7 +7,9 @@ import {
   Globe,
   PhoneCall,
 } from '@phosphor-icons/react';
+import { PortalSmartLink } from '@/layouts/static/components/PortalSmartLink';
 import { BRAND_CONTACT } from '@/layouts/static/data/portalData';
+import { ROUTES } from '@/shared/constants';
 
 function formatVietnameseNow(date: Date): string {
   return new Intl.DateTimeFormat('vi-VN', {
@@ -52,27 +54,27 @@ export function StaticTopBar() {
 
         <div className="portal-topbar__social">
           <span className="portal-topbar__social-label">Kết nối</span>
-          <a
-            href="#support-channels"
+          <PortalSmartLink
+            href={ROUTES.SUPPORT}
             className="portal-topbar__icon-link"
             aria-label="Kênh cộng đồng IFBBPRO"
           >
             <FacebookLogo size={16} weight="bold" aria-hidden="true" />
-          </a>
-          <a
-            href="#consultation-register"
+          </PortalSmartLink>
+          <PortalSmartLink
+            href={`${ROUTES.CONTACT}#consultation-form`}
             className="portal-topbar__icon-link"
             aria-label="Tư vấn trực tuyến IFBBPRO"
           >
             <ChatCircleText size={16} weight="bold" aria-hidden="true" />
-          </a>
-          <a
-            href="#featured-news"
+          </PortalSmartLink>
+          <PortalSmartLink
+            href={ROUTES.NEWS}
             className="portal-topbar__icon-link"
             aria-label="Cổng thông tin học vụ"
           >
             <Globe size={16} weight="bold" aria-hidden="true" />
-          </a>
+          </PortalSmartLink>
         </div>
       </div>
     </div>

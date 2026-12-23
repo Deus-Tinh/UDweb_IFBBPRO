@@ -14,6 +14,13 @@ if str(_BACKEND_ROOT) not in sys.path:
 if str(_TESTS_DIR) not in sys.path:
     sys.path.insert(0, str(_TESTS_DIR))
 
+from fastapi.testclient import TestClient
+
+from app.config import (
+    DEFAULT_DEV_JWT_SECRET,
+    can_auto_activate_registration,
+    validate_runtime_config,
+)
 from app.core.audit import record_audit_log_strict
 from app.core.auth import (
     cleanup_inactive_pending_registrations,
@@ -24,6 +31,7 @@ from app.core.auth import (
     reject_pending_link_request,
     verify_user_password,
 )
+from app.main import app
 from app.db import (
     begin_tx,
     commit_tx,
@@ -522,13 +530,125 @@ def main() -> int:
                 "Admin-disabled account returns 403 ACCOUNT_DISABLED (distinct from ACCOUNT_PENDING_VERIFICATION)",
             )
 
-        # 8d. Production host detection guard
-        os.environ["IFBBPRO_SIMULATE_NON_LOCALHOST"] = "1"
-        non_local = is_local_dev_host()
-        os.environ.pop("IFBBPRO_SIMULATE_NON_LOCALHOST", None)
+        # 8d. BUG-12: Server-side environment, JWT secret validation & closed production registration
+        prev_app_env = os.environ.get("IFBBPRO_APP_ENV")
+        prev_jwt_secret = os.environ.get("IFBBPRO_JWT_SECRET")
+        prev_email_ver = os.environ.get("IFBBPRO_EMAIL_VERIFICATION_ENABLED")
+        prev_sim = os.environ.get("IFBBPRO_SIMULATE_NON_LOCALHOST")
+        try:
+            os.environ.pop("IFBBPRO_APP_ENV", None)
+            os.environ.pop("IFBBPRO_SIMULATE_NON_LOCALHOST", None)
+            unset_validate_rejected = False
+            try:
+                validate_runtime_config()
+            except ValueError:
+                unset_validate_rejected = True
+            unset_reg_rejected = False
+            try:
+                can_auto_activate_registration()
+            except ValueError:
+                unset_reg_rejected = True
+            unset_startup_failed = False
+            try:
+                with TestClient(app):
+                    pass
+            except ValueError:
+                unset_startup_failed = True
+            t.assert_true(
+                unset_validate_rejected and unset_reg_rejected and unset_startup_failed,
+                "BUG-12: Startup, config check, and registration gate fail closed when IFBBPRO_APP_ENV is unset",
+            )
+
+            os.environ["IFBBPRO_APP_ENV"] = "staging"
+            invalid_env_rejected = False
+            try:
+                validate_runtime_config()
+            except ValueError:
+                invalid_env_rejected = True
+            t.assert_true(
+                invalid_env_rejected,
+                "BUG-12: Rejects unknown IFBBPRO_APP_ENV values (fail-closed)",
+            )
+
+            os.environ["IFBBPRO_APP_ENV"] = "production"
+            os.environ["IFBBPRO_JWT_SECRET"] = DEFAULT_DEV_JWT_SECRET
+            default_prod_secret_rejected = False
+            try:
+                validate_runtime_config()
+            except ValueError:
+                default_prod_secret_rejected = True
+            t.assert_true(
+                default_prod_secret_rejected,
+                "BUG-12: Rejects default dev JWT secret when IFBBPRO_APP_ENV=production",
+            )
+
+            # Startup lifespan must also fail fast when production uses default JWT secret
+            startup_failed = False
+            try:
+                with TestClient(app):
+                    pass
+            except ValueError:
+                startup_failed = True
+            t.assert_true(
+                startup_failed,
+                "BUG-12: FastAPI startup fails fast in production when JWT secret is default/weak",
+            )
+
+            os.environ["IFBBPRO_JWT_SECRET"] = "ProdStrongSecretKey_AtLeast_32Bytes_2026!"
+            os.environ["IFBBPRO_EMAIL_VERIFICATION_ENABLED"] = "true"
+            t.assert_true(
+                can_auto_activate_registration() is False
+                and is_local_dev_host("localhost") is False,
+                "BUG-12: Production ignores Host=localhost and single email_verification_enabled flag until real OTP/Link exists",
+            )
+
+            execute_stmt(conn, "DELETE FROM auth_rate_limits")
+            prod_email = f"{run_tag}_prod@ifbbpro.edu.vn"
+            created_emails.append(prod_email)
+            with TestClient(app) as prod_client:
+                prod_reg = prod_client.post(
+                    "/auth/register",
+                    json={
+                        "fullName": "Production Blocked User",
+                        "email": prod_email,
+                        "phone": "0912333444",
+                        "password": pass_a,
+                        "passwordConfirm": pass_a,
+                    },
+                    headers={"Host": "localhost:8000"},
+                )
+            prod_user_cnt = int(
+                query_scalar(
+                    conn, "SELECT COUNT(*) FROM users WHERE email = %s", (prod_email,)
+                )
+                or 0
+            )
+            t.assert_true(
+                prod_reg.status_code == 503
+                and prod_reg.json().get("code") == "EMAIL_VERIFICATION_REQUIRED"
+                and prod_user_cnt == 0,
+                "BUG-12: Production blocks self-registration with 503 EMAIL_VERIFICATION_REQUIRED even with Host=localhost & flag=true, creating 0 users",
+            )
+        finally:
+            for key, prev_val in (
+                ("IFBBPRO_APP_ENV", prev_app_env),
+                ("IFBBPRO_JWT_SECRET", prev_jwt_secret),
+                ("IFBBPRO_EMAIL_VERIFICATION_ENABLED", prev_email_ver),
+                ("IFBBPRO_SIMULATE_NON_LOCALHOST", prev_sim),
+            ):
+                if prev_val is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = prev_val
+
+        # Tampered JWT rejected with 401 INVALID_TOKEN
+        tampered_me = http_json(
+            api_base, "GET", "/auth/me", token=admin_token + "tampered"
+        )
         t.assert_true(
-            non_local is False and is_local_dev_host() is True,
-            "Environment host guard distinguishes non-localhost production vs localhost dev",
+            tampered_me["status"] == 401
+            and tampered_me["body"].get("code") == "INVALID_TOKEN",
+            "BUG-12: Tampered JWT signature rejected with 401 INVALID_TOKEN",
         )
 
         # 9. Concurrent registration test (2 parallel HTTP requests for same brand-new email)

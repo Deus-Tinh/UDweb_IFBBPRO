@@ -50,7 +50,10 @@ Trước khi sửa hoặc tạo bất kỳ dòng code nào, bắt buộc thực 
 - **Chiến lược nhánh:**
   - `main`: nhánh chuẩn/ổn định, **không commit trực tiếp vào `main`**.
   - `develop`: nhánh tích hợp chung để cả nhóm phát triển.
-  - Mỗi task tạo nhánh riêng từ `develop` theo quy ước:
+  - Mọi PR từ nhánh task bắt buộc chọn đích `develop`. Kiểm tra nhánh đích trước khi mở PR. Nếu sai, đổi đích trước khi review.
+  - Chỉ mở PR vào `main` từ chính nhánh `develop` của repo này khi chốt mốc phát hành hoặc báo cáo. Không dùng nhánh cùng tên từ fork.
+  - Agent không tự merge khi chưa được người dùng cho phép rõ ràng.
+  - Mỗi task tạo nhánh riêng từ `develop` mới nhất theo quy ước:
     - `feat/<task-id>-<feature-name>`
     - `fix/<task-id>-<bug-name>`
     - `docs/<task-id>-<document-name>`

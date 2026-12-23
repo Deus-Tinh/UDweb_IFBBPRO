@@ -1,6 +1,13 @@
 export const ROUTES = {
   HOME: '/',
   STATIC_PREVIEW: '/static',
+  EXAMS: '/exams',
+  COURSES: '/courses',
+  DOCUMENTS: '/documents',
+  NEWS: '/news',
+  ABOUT: '/about',
+  SUPPORT: '/support',
+  CONTACT: '/contact',
   ARCHITECTURE: '/architecture',
   LOGIN: '/login',
   FORBIDDEN: '/403',

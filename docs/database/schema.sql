@@ -1,17 +1,12 @@
 -- ============================================================================
 -- UDweb_IFBBPRO — MySQL / MariaDB Schema for XAMPP (phpMyAdmin)
--- Database: ifbbpro_center
 -- Roles (4 cap): admin > staff (Giao vu) > teacher (Giao vien) > student (Hoc vien)
 -- Charset: utf8mb4_unicode_ci | Engine: InnoDB
+-- Note: Khong chua CREATE DATABASE / USE cung de tranh ghi nham DB khi chay QA/staging.
+--       Nguoi chay tao DB va chon DB muc tieu qua CLI (-D <db_name>) hoac phpMyAdmin.
 -- ============================================================================
 
 SET NAMES utf8mb4;
-
-CREATE DATABASE IF NOT EXISTS `ifbbpro_center`
-  CHARACTER SET utf8mb4
-  COLLATE utf8mb4_unicode_ci;
-
-USE `ifbbpro_center`;
 
 -- 1. Tai khoan & phan quyen (feature: auth)
 CREATE TABLE IF NOT EXISTS `users` (
@@ -19,6 +14,10 @@ CREATE TABLE IF NOT EXISTS `users` (
   `email` VARCHAR(160) NOT NULL,
   `password_hash` VARCHAR(255) NOT NULL,
   `full_name` VARCHAR(120) NOT NULL,
+  `phone` VARCHAR(24) NULL,
+  `department` VARCHAR(120) NULL,
+  `address` VARCHAR(255) NULL,
+  `bio` VARCHAR(500) NULL,
   `role` ENUM('admin', 'staff', 'teacher', 'student') NOT NULL DEFAULT 'student',
   `is_active` TINYINT(1) NOT NULL DEFAULT 1,
   `account_status` ENUM('active', 'pending_verification', 'disabled') NOT NULL DEFAULT 'active',
@@ -40,6 +39,8 @@ CREATE TABLE IF NOT EXISTS `students` (
   `phone` VARCHAR(24) NOT NULL,
   `email` VARCHAR(160) NULL,
   `date_of_birth` DATE NULL,
+  `id_card_number` VARCHAR(20) NULL,
+  `address` VARCHAR(255) NULL,
   `status` ENUM('active', 'paused', 'completed', 'inactive') NOT NULL DEFAULT 'active',
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
@@ -58,9 +59,16 @@ CREATE TABLE IF NOT EXISTS `teachers` (
   `phone` VARCHAR(24) NOT NULL,
   `email` VARCHAR(160) NOT NULL,
   `specialization` VARCHAR(120) NOT NULL,
+  `qualification` VARCHAR(160) NULL,
+  `address` VARCHAR(255) NULL,
+  `bio` VARCHAR(500) NULL,
   `is_active` TINYINT(1) NOT NULL DEFAULT 1,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `max_daily_minutes` SMALLINT UNSIGNED NULL,
+  `max_weekly_minutes` SMALLINT UNSIGNED NULL,
   PRIMARY KEY (`id`),
+  CONSTRAINT `chk_teachers_max_weekly_minutes` CHECK (`max_weekly_minutes` BETWEEN 1 AND 10080),
+  CONSTRAINT `chk_teachers_max_daily_minutes` CHECK (`max_daily_minutes` BETWEEN 1 AND 1440),
   UNIQUE KEY `uq_teachers_code` (`teacher_code`),
   UNIQUE KEY `uq_teachers_user` (`user_id`),
   CONSTRAINT `fk_teachers_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
@@ -83,9 +91,100 @@ CREATE TABLE IF NOT EXISTS `courses` (
   `thumbnail_url` VARCHAR(255) NOT NULL,
   `is_featured` TINYINT(1) NOT NULL DEFAULT 0,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `required_equipment` VARCHAR(500) NOT NULL DEFAULT '',
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_courses_code` (`course_code`),
   KEY `idx_courses_group_featured` (`language_group`, `is_featured`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- LH04. Chuyen mon va lich ranh theo tuan
+CREATE TABLE IF NOT EXISTS `teacher_qualifications` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `teacher_id` INT UNSIGNED NOT NULL,
+  `course_id` INT UNSIGNED NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_teacher_course` (`teacher_id`, `course_id`),
+  CONSTRAINT `fk_qualification_teacher` FOREIGN KEY (`teacher_id`) REFERENCES `teachers` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_qualification_course` FOREIGN KEY (`course_id`) REFERENCES `courses` (`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `teacher_availability` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `teacher_id` INT UNSIGNED NOT NULL,
+  `day_of_week` TINYINT UNSIGNED NOT NULL,
+  `start_time` TIME NOT NULL,
+  `end_time` TIME NOT NULL,
+  `availability_type` ENUM('available','unavailable') NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_teacher_availability` (`teacher_id`, `day_of_week`, `start_time`, `end_time`, `availability_type`),
+  CONSTRAINT `chk_availability_weekday` CHECK (`day_of_week` BETWEEN 1 AND 7),
+  CONSTRAINT `chk_availability_times` CHECK (`start_time` >= '00:00:00' AND `start_time` < `end_time` AND `end_time` < '24:00:00'),
+  CONSTRAINT `fk_availability_teacher` FOREIGN KEY (`teacher_id`) REFERENCES `teachers` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- LH01. Co so, phong hoc va khoang ngung su dung
+CREATE TABLE IF NOT EXISTS `campuses` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `campus_code` VARCHAR(32) NOT NULL,
+  `name` VARCHAR(120) NOT NULL,
+  `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+  `study_days` TINYINT UNSIGNED NOT NULL DEFAULT 127,
+  `travel_minutes` SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  CONSTRAINT `chk_campuses_travel_minutes` CHECK (`travel_minutes` <= 1440),
+  CONSTRAINT `chk_campuses_study_days` CHECK (`study_days` BETWEEN 1 AND 127),
+  UNIQUE KEY `uq_campuses_code` (`campus_code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `rooms` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `campus_id` INT UNSIGNED NOT NULL,
+  `room_code` VARCHAR(32) NOT NULL,
+  `capacity` SMALLINT UNSIGNED NOT NULL,
+  `equipment` VARCHAR(500) NOT NULL DEFAULT '',
+  `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_rooms_campus_code` (`campus_id`, `room_code`),
+  CONSTRAINT `chk_rooms_capacity` CHECK (`capacity` > 0),
+  CONSTRAINT `fk_rooms_campus` FOREIGN KEY (`campus_id`) REFERENCES `campuses` (`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `room_closures` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `room_id` INT UNSIGNED NOT NULL,
+  `start_at` DATETIME NOT NULL,
+  `end_at` DATETIME NOT NULL,
+  `reason` VARCHAR(255) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_room_closures_range` (`room_id`, `start_at`, `end_at`),
+  CONSTRAINT `chk_room_closures_range` CHECK (`start_at` < `end_at`),
+  CONSTRAINT `fk_room_closures_room` FOREIGN KEY (`room_id`) REFERENCES `rooms` (`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- LH02. Ca hoc va ngay nghi (campus_scope = 0 cho ngay nghi toan trung tam)
+CREATE TABLE IF NOT EXISTS `time_slots` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `campus_id` INT UNSIGNED NOT NULL,
+  `slot_code` VARCHAR(32) NOT NULL,
+  `start_time` TIME NOT NULL,
+  `end_time` TIME NOT NULL,
+  `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_time_slots_code` (`slot_code`),
+  KEY `idx_time_slots_campus_time` (`campus_id`, `start_time`, `end_time`, `is_active`),
+  CONSTRAINT `chk_time_slots_bounds` CHECK (`start_time` >= '00:00:00' AND `start_time` < `end_time` AND `end_time` < '24:00:00'),
+  CONSTRAINT `fk_time_slots_campus` FOREIGN KEY (`campus_id`) REFERENCES `campuses` (`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `holidays` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `campus_id` INT UNSIGNED NULL,
+  `holiday_date` DATE NOT NULL,
+  `title` VARCHAR(180) NOT NULL,
+  `campus_scope` INT UNSIGNED GENERATED ALWAYS AS (COALESCE(`campus_id`, 0)) VIRTUAL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_holidays_date_scope` (`holiday_date`, `campus_scope`),
+  CONSTRAINT `fk_holidays_campus` FOREIGN KEY (`campus_id`) REFERENCES `campuses` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 5. Lop hoc (feature: classes)
@@ -96,6 +195,7 @@ CREATE TABLE IF NOT EXISTS `classes` (
   `class_code` VARCHAR(32) NOT NULL,
   `campus` VARCHAR(120) NOT NULL,
   `room` VARCHAR(64) NOT NULL,
+  `room_id` INT UNSIGNED NULL,
   `start_date` DATE NOT NULL,
   `end_date` DATE NULL,
   `max_students` SMALLINT UNSIGNED NOT NULL DEFAULT 20,
@@ -104,19 +204,40 @@ CREATE TABLE IF NOT EXISTS `classes` (
   UNIQUE KEY `uq_classes_code` (`class_code`),
   KEY `idx_classes_course` (`course_id`),
   KEY `idx_classes_teacher` (`teacher_id`),
+  KEY `idx_classes_room` (`room_id`),
+  CONSTRAINT `fk_classes_room` FOREIGN KEY (`room_id`) REFERENCES `rooms` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_classes_course` FOREIGN KEY (`course_id`) REFERENCES `courses` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_classes_teacher` FOREIGN KEY (`teacher_id`) REFERENCES `teachers` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- LH07: one immutable snapshot per class revision. Only published lessons enter schedules.
+CREATE TABLE IF NOT EXISTS `schedule_versions` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `class_id` INT UNSIGNED NOT NULL,
+  `version_no` INT UNSIGNED NOT NULL,
+  `status` ENUM('draft', 'approved', 'published', 'discarded') NOT NULL,
+  `snapshot` JSON NOT NULL,
+  `actor_user_id` INT UNSIGNED NOT NULL,
+  `actor_name` VARCHAR(120) NOT NULL,
+  `reason` VARCHAR(255) NOT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_schedule_versions_class_no` (`class_id`, `version_no`),
+  CONSTRAINT `fk_schedule_version_class` FOREIGN KEY (`class_id`) REFERENCES `classes` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_schedule_version_actor` FOREIGN KEY (`actor_user_id`) REFERENCES `users` (`id`) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 6. Lich hoc & ky thi danh gia nang luc (feature: schedules + public portal)
 CREATE TABLE IF NOT EXISTS `schedules` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `class_id` INT UNSIGNED NULL,
+  `room_id` INT UNSIGNED NULL,
   `schedule_type` ENUM('class_session', 'exam') NOT NULL DEFAULT 'class_session',
   `schedule_code` VARCHAR(32) NOT NULL,
   `title` VARCHAR(180) NOT NULL,
   `event_date` DATE NOT NULL,
   `time_slot` VARCHAR(64) NOT NULL,
+  `time_slot_id` INT UNSIGNED NULL,
   `start_at` DATETIME NULL,
   `end_at` DATETIME NULL,
   `location` VARCHAR(160) NOT NULL,
@@ -132,10 +253,35 @@ CREATE TABLE IF NOT EXISTS `schedules` (
   KEY `idx_schedules_type_date` (`schedule_type`, `event_date`),
   KEY `idx_schedules_class` (`class_id`),
   KEY `idx_schedules_class_start` (`class_id`, `start_at`),
+  KEY `idx_schedules_room_start` (`room_id`, `start_at`),
+  CONSTRAINT `fk_schedules_room` FOREIGN KEY (`room_id`) REFERENCES `rooms` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_schedules_time_slot` FOREIGN KEY (`time_slot_id`) REFERENCES `time_slots` (`id`) ON DELETE RESTRICT,
   KEY `idx_schedules_status` (`session_status`),
   KEY `idx_schedules_makeup` (`makeup_for_schedule_id`),
+  UNIQUE KEY `uq_schedules_makeup_parent` (`makeup_for_schedule_id`),
   CONSTRAINT `fk_schedules_class` FOREIGN KEY (`class_id`) REFERENCES `classes` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_schedules_makeup` FOREIGN KEY (`makeup_for_schedule_id`) REFERENCES `schedules` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- LH05. Phan cong giang day / day thay theo tung buoi
+CREATE TABLE IF NOT EXISTS `session_assignments` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `schedule_id` INT UNSIGNED NOT NULL,
+  `teacher_id` INT UNSIGNED NOT NULL,
+  `assignment_role` ENUM('primary', 'substitute') NOT NULL DEFAULT 'substitute',
+  `status` ENUM('active', 'replaced', 'cancelled') NOT NULL DEFAULT 'active',
+  `assigned_by_user_id` INT UNSIGNED NULL,
+  `reason` VARCHAR(255) NOT NULL DEFAULT '',
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `active_schedule_id` INT UNSIGNED GENERATED ALWAYS AS (CASE WHEN `status` = 'active' THEN `schedule_id` ELSE NULL END) VIRTUAL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_session_assignment_active` (`active_schedule_id`),
+  KEY `idx_session_assignments_schedule` (`schedule_id`, `status`),
+  KEY `idx_session_assignments_teacher` (`teacher_id`, `status`),
+  CONSTRAINT `fk_session_assignment_schedule` FOREIGN KEY (`schedule_id`) REFERENCES `schedules` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_session_assignment_teacher` FOREIGN KEY (`teacher_id`) REFERENCES `teachers` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_session_assignment_actor` FOREIGN KEY (`assigned_by_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 7. Ghi danh (feature: enrollments)
@@ -145,6 +291,7 @@ CREATE TABLE IF NOT EXISTS `enrollments` (
   `class_id` INT UNSIGNED NOT NULL,
   `enrolled_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `status` ENUM('pending', 'confirmed', 'transferred', 'reserved', 'cancelled') NOT NULL DEFAULT 'confirmed',
+  `quoted_fee` INT UNSIGNED NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_enrollments_student_class` (`student_id`, `class_id`),
   CONSTRAINT `fk_enrollments_student` FOREIGN KEY (`student_id`) REFERENCES `students` (`id`) ON DELETE CASCADE,
@@ -242,6 +389,8 @@ CREATE TABLE IF NOT EXISTS `announcements` (
 -- 13. Yeu cau tu van & lien he (public portal consultation forms)
 CREATE TABLE IF NOT EXISTS `consultation_requests` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `student_id` INT UNSIGNED NULL,
+  `exam_schedule_id` INT UNSIGNED NULL,
   `full_name` VARCHAR(120) NOT NULL,
   `phone` VARCHAR(24) NOT NULL,
   `email` VARCHAR(160) NULL,
@@ -250,7 +399,12 @@ CREATE TABLE IF NOT EXISTS `consultation_requests` (
   `status` ENUM('new', 'contacted', 'scheduled', 'closed') NOT NULL DEFAULT 'new',
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  KEY `idx_consultation_status` (`status`, `created_at`)
+  UNIQUE KEY `uq_consultation_student_exam` (`student_id`, `exam_schedule_id`),
+  KEY `idx_consultation_student` (`student_id`),
+  KEY `idx_consultation_exam` (`exam_schedule_id`),
+  KEY `idx_consultation_status` (`status`, `created_at`),
+  CONSTRAINT `fk_consultation_student` FOREIGN KEY (`student_id`) REFERENCES `students` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_consultation_exam` FOREIGN KEY (`exam_schedule_id`) REFERENCES `schedules` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 14. Nhat ky hoat dong he thong (Audit Logs — theo doi thao tac Admin/Giao vu/GV/HV)
