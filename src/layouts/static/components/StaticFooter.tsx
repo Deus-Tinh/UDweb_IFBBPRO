@@ -10,6 +10,7 @@ import {
   PhoneCall,
 } from '@phosphor-icons/react';
 import { Link } from 'react-router-dom';
+import { PortalSmartLink } from '@/layouts/static/components/PortalSmartLink';
 import { BRAND_CONTACT } from '@/layouts/static/data/portalData';
 import { ROUTES } from '@/shared/constants';
 
@@ -90,15 +91,18 @@ export function StaticFooter() {
               quản lý học vụ đồng bộ sẵn sàng kết nối cơ sở dữ liệu MySQL trên XAMPP.
             </p>
             <div className="portal-footer__socials">
-              <a href="#support-channels" aria-label="Facebook IFBBPRO">
+              <PortalSmartLink href={ROUTES.SUPPORT} aria-label="Kênh hỗ trợ IFBBPRO">
                 <FacebookLogo size={17} weight="bold" />
-              </a>
-              <a href="#consultation-register" aria-label="Hỗ trợ trực tuyến">
+              </PortalSmartLink>
+              <PortalSmartLink
+                href={`${ROUTES.CONTACT}#consultation-form`}
+                aria-label="Hỗ trợ trực tuyến"
+              >
                 <ChatCircleText size={17} weight="bold" />
-              </a>
-              <a href="#featured-news" aria-label="Cổng học vụ">
+              </PortalSmartLink>
+              <PortalSmartLink href={ROUTES.NEWS} aria-label="Cổng học vụ">
                 <Globe size={17} weight="bold" />
-              </a>
+              </PortalSmartLink>
             </div>
           </div>
 
@@ -106,19 +110,19 @@ export function StaticFooter() {
             <h3 className="portal-footer__heading">Liên kết nhanh</h3>
             <ul className="portal-footer__links">
               <li>
-                <a href="#hero-portal">Trang chủ</a>
+                <PortalSmartLink href={ROUTES.HOME}>Trang chủ</PortalSmartLink>
               </li>
               <li>
-                <a href="#program-groups">Nhóm chương trình</a>
+                <PortalSmartLink href={ROUTES.COURSES}>Khóa học đang tuyển sinh</PortalSmartLink>
               </li>
               <li>
-                <a href="#featured-courses">Khóa học đang tuyển sinh</a>
+                <PortalSmartLink href={ROUTES.EXAMS}>Lịch thi đánh giá năng lực</PortalSmartLink>
               </li>
               <li>
-                <a href="#exam-schedules">Lịch thi đánh giá năng lực</a>
+                <PortalSmartLink href={ROUTES.DOCUMENTS}>Tài liệu học tập</PortalSmartLink>
               </li>
               <li>
-                <a href="#featured-news">Thông báo học vụ</a>
+                <PortalSmartLink href={ROUTES.NEWS}>Thông báo học vụ</PortalSmartLink>
               </li>
             </ul>
           </div>
@@ -127,16 +131,18 @@ export function StaticFooter() {
             <h3 className="portal-footer__heading">Thông tin hỗ trợ</h3>
             <ul className="portal-footer__links">
               <li>
-                <a href="#about-center">Giới thiệu trung tâm</a>
+                <PortalSmartLink href={ROUTES.ABOUT}>Giới thiệu trung tâm</PortalSmartLink>
               </li>
               <li>
-                <a href="#tuition-promo">Chính sách ưu đãi học phí</a>
+                <PortalSmartLink href={`${ROUTES.NEWS}?category=uu_dai`}>
+                  Chính sách ưu đãi học phí
+                </PortalSmartLink>
               </li>
               <li>
-                <a href="#student-feedback">Phản hồi học viên</a>
+                <PortalSmartLink href={ROUTES.SUPPORT}>Kênh hỗ trợ học viên</PortalSmartLink>
               </li>
               <li>
-                <a href="#support-channels">Kênh hỗ trợ học viên</a>
+                <PortalSmartLink href={ROUTES.CONTACT}>Liên hệ &amp; tư vấn</PortalSmartLink>
               </li>
               <li>
                 <Link to={ROUTES.ARCHITECTURE}>Bản đồ 11 module kỹ thuật</Link>

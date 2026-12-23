@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { ArrowRight, CalendarBlank, Clock } from '@phosphor-icons/react';
+import { PortalSmartLink } from '@/layouts/static/components/PortalSmartLink';
 import { FEATURED_COURSES, formatVnd } from '@/layouts/static/data/portalData';
+import { ROUTES } from '@/shared/constants';
 
 const LANGUAGE_FILTERS = [
   'Tất cả',
@@ -29,10 +31,10 @@ export function FeaturedCoursesSection() {
               <span className="portal-eyebrow">CHƯƠNG TRÌNH NỔI BẬT</span>
               <h2 className="portal-section__title">Các khóa học đang mở tuyển sinh</h2>
             </div>
-            <a href="#consultation-register" className="portal-btn portal-btn--outline">
+            <PortalSmartLink href={ROUTES.COURSES} className="portal-btn portal-btn--outline">
               <span>Nhận tư vấn chọn lớp</span>
               <ArrowRight size={15} weight="bold" aria-hidden="true" />
-            </a>
+            </PortalSmartLink>
           </div>
 
           <div
@@ -103,12 +105,18 @@ export function FeaturedCoursesSection() {
                   </div>
 
                   <div className="portal-course-card__actions">
-                    <a href="#consultation-register" className="portal-btn portal-btn--outline">
+                    <PortalSmartLink
+                      href={`${ROUTES.COURSES}/${course.slug}`}
+                      className="portal-btn portal-btn--outline"
+                    >
                       Chi tiết
-                    </a>
-                    <a href="#consultation-register" className="portal-btn portal-btn--primary">
+                    </PortalSmartLink>
+                    <PortalSmartLink
+                      href={`${ROUTES.COURSES}/${course.slug}`}
+                      className="portal-btn portal-btn--primary"
+                    >
                       Xem lớp
-                    </a>
+                    </PortalSmartLink>
                   </div>
                 </div>
               </article>
@@ -129,10 +137,13 @@ export function FeaturedCoursesSection() {
               Đánh giá đủ 4 kỹ năng trong 45 phút và nhận bản đề xuất lớp học, ca học và dự toán học
               phí cụ thể.
             </p>
-            <a href="#consultation-register" className="portal-btn portal-btn--white">
+            <PortalSmartLink
+              href={`${ROUTES.CONTACT}#consultation-form`}
+              className="portal-btn portal-btn--white"
+            >
               <span>Liên hệ ngay</span>
               <ArrowRight size={15} weight="bold" aria-hidden="true" />
-            </a>
+            </PortalSmartLink>
           </div>
         </div>
 
