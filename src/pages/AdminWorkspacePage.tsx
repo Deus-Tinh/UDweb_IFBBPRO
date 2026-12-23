@@ -1,17 +1,36 @@
 import { useCallback, useEffect, useState } from 'react';
+import { CalendarDots } from '@phosphor-icons/react';
 import {
   ASSIGNABLE_ROLES,
+  canAdminConfirmDisbursement,
   decideRefundRequest,
   disburseRefundRequest,
   fetchAdminOverview,
+  resolveRefundPayoutStatus,
   ROLE_SHORT_LABELS,
   updateUserRole,
   useAuth,
 } from '@/features/auth';
 import type { AdminOverviewData, UserRole } from '@/features/auth';
+import {
+  CalendarPanel,
+  FacilitiesPanel,
+  ScheduleRulesPanel,
+  SessionLockButton,
+  TimetablePanel,
+} from '@/features/schedules';
 import { HttpClientError } from '@/shared/services';
 
-type AdminTab = 'users' | 'refunds' | 'classes' | 'people' | 'audit';
+type AdminTab =
+  | 'users'
+  | 'refunds'
+  | 'classes'
+  | 'timetable'
+  | 'facilities'
+  | 'calendar'
+  | 'rules'
+  | 'people'
+  | 'audit';
 type AssignableRole = Exclude<UserRole, 'admin'>;
 
 function formatMoney(value: number): string {
@@ -203,6 +222,44 @@ export function AdminWorkspacePage() {
               onClick={() => setActiveTab('classes')}
             >
               Tất cả lớp &amp; lịch học
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'timetable'}
+              className={`rbac-tab${activeTab === 'timetable' ? ' is-active' : ''}`}
+              onClick={() => setActiveTab('timetable')}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+            >
+              <CalendarDots size={15} weight="bold" aria-hidden="true" />
+              <span>Thời khóa biểu</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'facilities'}
+              className={`rbac-tab${activeTab === 'facilities' ? ' is-active' : ''}`}
+              onClick={() => setActiveTab('facilities')}
+            >
+              Cơ sở &amp; phòng học
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'calendar'}
+              className={`rbac-tab${activeTab === 'calendar' ? ' is-active' : ''}`}
+              onClick={() => setActiveTab('calendar')}
+            >
+              Ca học &amp; ngày nghỉ
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'rules'}
+              className={`rbac-tab${activeTab === 'rules' ? ' is-active' : ''}`}
+              onClick={() => setActiveTab('rules')}
+            >
+              Điều kiện xếp lịch
             </button>
             <button
               type="button"
@@ -448,11 +505,11 @@ export function AdminWorkspacePage() {
                               </div>
                             )
                           ) : rf.status === 'approved' ? (
-                            rf.disbursedAt ? (
+                            resolveRefundPayoutStatus(rf) === 'disbursed' ? (
                               <span className="rbac-muted">
                                 Đã chi ({rf.payoutReferenceCode ?? rf.approvedByName ?? 'Admin'})
                               </span>
-                            ) : (
+                            ) : canAdminConfirmDisbursement(rf) ? (
                               <div className="rbac-row-actions">
                                 <span className="rbac-muted">Chờ chi tiền</span>
                                 <button
@@ -466,6 +523,8 @@ export function AdminWorkspacePage() {
                                     : 'Xác nhận đã chi tiền'}
                                 </button>
                               </div>
+                            ) : (
+                              <span className="rbac-muted">Chờ đối soát chứng từ</span>
                             )
                           ) : (
                             <span className="rbac-muted">{rf.approvedByName ?? 'Đã từ chối'}</span>
@@ -525,6 +584,7 @@ export function AdminWorkspacePage() {
                         <th>Ngày</th>
                         <th>Khung giờ</th>
                         <th>Cổng Check-in</th>
+                        <th>Khóa lịch</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -538,6 +598,10 @@ export function AdminWorkspacePage() {
                           <td>{sch.eventDate}</td>
                           <td>{sch.timeSlot}</td>
                           <td>{sch.effectiveCheckinOpen ? 'Đang mở' : 'Đóng'}</td>
+                          <td>
+                            {Boolean(sch.isLocked) && <span className="rbac-tag">Đã khóa</span>}{' '}
+                            <SessionLockButton schedule={sch} canUnlock onUpdated={loadOverview} />
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -546,6 +610,11 @@ export function AdminWorkspacePage() {
               </div>
             </div>
           )}
+
+          {activeTab === 'timetable' && <TimetablePanel role="admin" />}
+          {activeTab === 'facilities' && <FacilitiesPanel canEdit />}
+          {activeTab === 'calendar' && <CalendarPanel canEdit />}
+          {activeTab === 'rules' && <ScheduleRulesPanel canEdit />}
 
           {activeTab === 'people' && (
             <div className="rbac-two-col">

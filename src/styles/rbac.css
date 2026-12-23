@@ -1,7 +1,11 @@
 /* ============================================================================
- * IFBBPRO RBAC Workspaces & Login Stylesheet
- * Strict 0px corners & zero box-shadow matching static portal identity
+ * IFBBPRO RBAC Workspaces, Auth Modal & Login Stylesheet
+ * Unified 5px border-radius & zero box-shadow matching entire IFBBPRO UI
  * ============================================================================ */
+
+:root {
+  --rbac-radius: 5px;
+}
 
 .rbac-shell,
 .rbac-shell *,
@@ -9,7 +13,6 @@
 .rbac-card *,
 .rbac-modal-backdrop,
 .rbac-modal-backdrop * {
-  border-radius: 0 !important;
   box-shadow: none !important;
 }
 
@@ -69,6 +72,7 @@
   justify-content: center;
   background-color: #0d5ef4;
   color: #ffffff;
+  border-radius: var(--rbac-radius);
   font-family: 'JetBrains Mono', monospace;
   font-size: 0.85rem;
 }
@@ -85,6 +89,7 @@
   font-weight: 600;
   color: rgba(244, 248, 255, 0.86);
   border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: var(--rbac-radius);
 }
 
 .rbac-nav__link:hover,
@@ -101,6 +106,7 @@
   padding: 0.35rem 0.65rem;
   background-color: #132f59;
   border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: var(--rbac-radius);
   font-size: 0.82rem;
 }
 
@@ -111,6 +117,8 @@
   font-size: 0.72rem;
   font-weight: 700;
   color: #ffffff;
+  border-radius: var(--rbac-radius);
+  white-space: nowrap;
 }
 
 .rbac-role-chip--admin {
@@ -182,6 +190,7 @@
   background-color: #e8f1ff;
   color: #0d5ef4;
   border: 1px solid #0d5ef4;
+  border-radius: var(--rbac-radius);
 }
 
 .rbac-tag--navy {
@@ -199,6 +208,7 @@
 .rbac-card {
   background-color: #ffffff;
   border: 1px solid #b7c8e2;
+  border-radius: var(--rbac-radius);
   padding: 1.4rem;
 }
 
@@ -247,6 +257,7 @@
   margin-bottom: 1.25rem;
   background-color: #e8f1ff;
   border: 1px solid #0d5ef4;
+  border-radius: var(--rbac-radius);
   font-size: 0.88rem;
 }
 
@@ -291,6 +302,7 @@
   background-color: #ffffff;
   color: #111827;
   border: 1px solid #94a3b8;
+  border-radius: var(--rbac-radius);
 }
 
 .rbac-field input:focus,
@@ -331,6 +343,7 @@
   color: #4b5563;
   border: none;
   border-left: 1px solid #d5e0f0;
+  border-radius: 0 var(--rbac-radius) var(--rbac-radius) 0;
   cursor: pointer;
 }
 
@@ -369,6 +382,7 @@
   font-size: 0.86rem;
   font-weight: 600;
   border: 1px solid transparent;
+  border-radius: var(--rbac-radius);
   cursor: pointer;
   white-space: nowrap;
 }
@@ -443,6 +457,7 @@
   font-size: 0.86rem;
   font-weight: 600;
   border: 1px solid transparent;
+  border-radius: var(--rbac-radius);
 }
 
 .rbac-alert--error {
@@ -472,6 +487,7 @@
 .rbac-kpi-card {
   background-color: #ffffff;
   border: 1px solid #b7c8e2;
+  border-radius: var(--rbac-radius);
   padding: 1rem 1.1rem;
   display: flex;
   flex-direction: column;
@@ -508,6 +524,7 @@
   background-color: #ffffff;
   color: #0b1933;
   border: 1px solid #b7c8e2;
+  border-radius: var(--rbac-radius);
   cursor: pointer;
 }
 
@@ -573,6 +590,7 @@
   padding: 0.85rem 1.1rem;
   background-color: #ffffff;
   border: 1px solid #b7c8e2;
+  border-radius: var(--rbac-radius);
   cursor: pointer;
   display: flex;
   flex-direction: column;
@@ -603,6 +621,7 @@
   font-size: 0.74rem;
   font-weight: 700;
   border: 1px solid transparent;
+  border-radius: var(--rbac-radius);
 }
 
 .rbac-status--pending,
@@ -641,6 +660,7 @@
   background-color: #f1f5f9;
   color: #334155;
   border: 1px solid #94a3b8;
+  border-radius: var(--rbac-radius);
 }
 
 .rbac-selector-bar {
@@ -652,6 +672,7 @@
   padding: 0.85rem 1.15rem;
   background-color: #ffffff;
   border: 1px solid #0d5ef4;
+  border-radius: var(--rbac-radius);
 }
 
 .rbac-selector-bar label {
@@ -682,6 +703,7 @@
   background-color: #fee2e2;
   color: #dc2626;
   border: 1px solid #dc2626;
+  border-radius: var(--rbac-radius);
 }
 
 .rbac-forbidden__actions {
@@ -719,6 +741,7 @@
   flex-direction: column;
   background-color: #ffffff;
   border: 2px solid #0b1933;
+  border-radius: var(--rbac-radius);
   font-family:
     'Be Vietnam Pro',
     system-ui,
@@ -759,6 +782,7 @@
   background-color: transparent;
   color: #ffffff;
   border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: var(--rbac-radius);
   cursor: pointer;
 }
 
@@ -901,6 +925,7 @@
   padding: 1.1rem;
   background-color: #fffbeb;
   border: 1px solid #d97706;
+  border-radius: var(--rbac-radius);
 }
 
 .rbac-pending-box__badge {
@@ -915,6 +940,7 @@
   background-color: #fef3c7;
   color: #92400e;
   border: 1px solid #d97706;
+  border-radius: var(--rbac-radius);
 }
 
 .rbac-pending-box__title {
@@ -937,6 +963,7 @@
   padding: 0.65rem 0.8rem;
   background-color: #ffffff;
   border: 1px solid #e5e7eb;
+  border-radius: var(--rbac-radius);
   font-size: 0.82rem;
 }
 

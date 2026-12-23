@@ -1,59 +1,113 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import {
+  Buildings,
+  CalendarBlank,
+  CalendarCheck,
+  CalendarDots,
+  ChalkboardTeacher,
+  CreditCard,
+  Eye,
+  GraduationCap,
+  SlidersHorizontal,
+  SquaresFour,
+  UserCircle,
+} from '@phosphor-icons/react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   collectTuitionPayment,
   createRefundRequest,
   createStaffClass,
-  createStaffSchedule,
   createStaffStudent,
+  decideStaffEnrollment,
+  fetchProfileRequest,
   fetchStaffOverview,
+  formatInvoiceStatusLabel,
+  formatRefundPayoutLabel,
+  getDisbursedRefundAmount,
+  getNetPaidAmount,
+  getPendingPayoutAmount,
+  getRefundableBalance,
+  getRemainingBalance,
+  hasAnyRole,
+  markManualLogoutRedirect,
+  ProfilePanel,
+  ROLE_SHORT_LABELS,
+  useAuth,
   usePermission,
+  WORKSPACE_ROUTE_ROLES,
 } from '@/features/auth';
-import type { RefundCategory, StaffOverviewData, TuitionInvoiceRow } from '@/features/auth';
+import type {
+  RefundCategory,
+  StaffOverviewData,
+  TuitionInvoiceRow,
+  UserProfileData,
+} from '@/features/auth';
+import { PendingEnrollmentsCard, StaffOverviewView } from '@/features/enrollments';
+import {
+  CalendarPanel,
+  ClassRoomFields,
+  FacilitiesPanel,
+  draftLesson,
+  ScheduleGenerator,
+  ScheduleReviewPanel,
+  ScheduleRulesPanel,
+  ScheduleSlotField,
+  SessionAdjustmentsTable,
+  TimetablePanel,
+} from '@/features/schedules';
+import { RolePortalShell } from '@/layouts';
+import type { RolePortalNavItem, RolePortalSwitchLink } from '@/layouts';
 import { ROUTES } from '@/shared/constants';
 import { HttpClientError } from '@/shared/services';
 
-type StaffTab = 'students' | 'classes' | 'schedules' | 'tuition';
+type StaffSection =
+  | 'overview'
+  | 'profile'
+  | 'students'
+  | 'classes'
+  | 'facilities'
+  | 'calendar'
+  | 'rules'
+  | 'timetable'
+  | 'schedules'
+  | 'tuition';
+
+const VALID_SECTIONS: StaffSection[] = [
+  'overview',
+  'profile',
+  'students',
+  'classes',
+  'facilities',
+  'calendar',
+  'rules',
+  'timetable',
+  'schedules',
+  'tuition',
+];
+
+const SECTION_TITLES: Record<StaffSection, string> = {
+  overview: 'Tổng quan',
+  profile: 'Hồ sơ cá nhân',
+  students: 'Hồ sơ học viên',
+  classes: 'Mở lớp & Ghi danh',
+  facilities: 'Cơ sở & phòng học',
+  calendar: 'Ca học & ngày nghỉ',
+  rules: 'Điều kiện xếp lịch',
+  timetable: 'Thời khóa biểu',
+  schedules: 'Xếp lịch học',
+  tuition: 'Thu học phí & Hoàn tiền',
+};
+
+function parseStaffSection(raw: string | null): StaffSection {
+  if (raw && (VALID_SECTIONS as string[]).includes(raw)) {
+    return raw as StaffSection;
+  }
+  return 'overview';
+}
 
 function formatMoney(value: number): string {
   return `${new Intl.NumberFormat('vi-VN').format(value)} đ`;
-}
-
-function getRemainingBalance(inv: TuitionInvoiceRow): number {
-  if (
-    inv.paymentStatus === 'paid' ||
-    inv.paymentStatus === 'partially_refunded' ||
-    inv.paymentStatus === 'refunded'
-  ) {
-    return 0;
-  }
-  return inv.remainingBalance ?? Math.max(0, Number(inv.amountDue) - Number(inv.amountPaid));
-}
-
-function getRefundableBalance(inv: TuitionInvoiceRow): number {
-  if (inv.paymentStatus === 'refunded') {
-    return 0;
-  }
-  if (inv.refundableBalance !== undefined) {
-    return Math.max(0, Number(inv.refundableBalance));
-  }
-  return Math.max(0, Number(inv.amountPaid) - Number(inv.amountRefunded ?? 0));
-}
-
-function formatPaymentStatusLabel(status: TuitionInvoiceRow['paymentStatus']): string {
-  switch (status) {
-    case 'unpaid':
-      return 'Chưa đóng';
-    case 'partial':
-      return 'Đóng một phần';
-    case 'paid':
-      return 'Đã thu đủ';
-    case 'partially_refunded':
-      return 'Hoàn một phần';
-    case 'refunded':
-      return 'Đã hoàn đủ';
-  }
 }
 
 function buildCollectDrafts(invoices: TuitionInvoiceRow[]): Record<number, string> {
@@ -68,17 +122,22 @@ function buildCollectDrafts(invoices: TuitionInvoiceRow[]): Record<number, strin
 }
 
 export function StaffWorkspacePage() {
+  const { user, logout } = useAuth();
   const { role, can } = usePermission();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeSection = parseStaffSection(searchParams.get('section'));
   const canRequestRefund = can('refunds:request');
   const isAdmin = role === 'admin';
 
   const [data, setData] = useState<StaffOverviewData | null>(null);
-  const [activeTab, setActiveTab] = useState<StaffTab>('classes');
+  const [profile, setProfile] = useState<UserProfileData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [collectDrafts, setCollectDrafts] = useState<Record<number, string>>({});
   const [collectingInvoiceId, setCollectingInvoiceId] = useState<number | null>(null);
+  const [processingEnrollmentId, setProcessingEnrollmentId] = useState<number | null>(null);
   const [submittingRefund, setSubmittingRefund] = useState(false);
 
   const [studentForm, setStudentForm] = useState({ fullName: '', phone: '', email: '' });
@@ -86,15 +145,22 @@ export function StaffWorkspacePage() {
     courseId: 1,
     teacherId: 1,
     classCode: '',
-    room: 'P.205',
     startDate: '2026-12-20',
   });
+  const [scheduleMode, setScheduleMode] = useState<'manual' | 'automatic' | 'review'>('manual');
+  const [reviewClass, setReviewClass] = useState<number>();
+  const [savingDraft, setSavingDraft] = useState(false);
+
+  function showDraft(classId: number) {
+    setReviewClass(classId);
+    setScheduleMode('review');
+    setNotice(null);
+  }
   const [scheduleForm, setScheduleForm] = useState({
     classId: 1,
     title: '',
     eventDate: '2026-12-22',
     timeSlot: '18:30 - 20:30',
-    location: 'P.204 - Cơ sở 1',
   });
   const [refundForm, setRefundForm] = useState<{
     invoiceId: number;
@@ -102,6 +168,24 @@ export function StaffWorkspacePage() {
     reason: string;
     refundCategory: RefundCategory;
   }>({ invoiceId: 1, amount: 200000, reason: '', refundCategory: 'reserve' });
+
+  const selectSection = useCallback(
+    (next: string) => {
+      const target = parseStaffSection(next);
+      setSearchParams(
+        (prev) => {
+          const updated = new URLSearchParams(prev);
+          if (target === 'overview') updated.delete('section');
+          else updated.set('section', target);
+          return updated;
+        },
+        { replace: true },
+      );
+      setError(null);
+      setNotice(null);
+    },
+    [setSearchParams],
+  );
 
   const applyOverview = useCallback((overview: StaffOverviewData) => {
     setData(overview);
@@ -142,18 +226,20 @@ export function StaffWorkspacePage() {
 
   useEffect(() => {
     let cancelled = false;
-    void fetchStaffOverview()
-      .then((overview) => {
-        if (!cancelled) {
-          applyOverview(overview);
+    void Promise.allSettled([fetchStaffOverview(), fetchProfileRequest()])
+      .then(([ovRes, profRes]) => {
+        if (cancelled) return;
+        if (ovRes.status === 'fulfilled') {
+          applyOverview(ovRes.value);
           setError(null);
-        }
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) {
+        } else {
+          const err = ovRes.reason;
           setError(
             err instanceof HttpClientError ? err.message : 'Không tải được dữ liệu Giáo vụ.',
           );
+        }
+        if (profRes.status === 'fulfilled') {
+          setProfile(profRes.value);
         }
       })
       .finally(() => {
@@ -165,6 +251,12 @@ export function StaffWorkspacePage() {
       cancelled = true;
     };
   }, [applyOverview]);
+
+  const handleLogout = async () => {
+    markManualLogoutRedirect();
+    await logout();
+    navigate(ROUTES.HOME, { replace: true });
+  };
 
   const handleCreateStudent = async (e: FormEvent) => {
     e.preventDefault();
@@ -180,12 +272,19 @@ export function StaffWorkspacePage() {
     }
   };
 
-  const handleCreateClass = async (e: FormEvent) => {
+  const handleCreateClass = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setNotice(null);
     setError(null);
     try {
-      const msg = await createStaffClass(classForm);
+      const fields = new FormData(e.currentTarget);
+      const msg = await createStaffClass({
+        ...classForm,
+        maxStudents: Number(fields.get('maxStudents')),
+        ...(fields.has('roomId')
+          ? { roomId: Number(fields.get('roomId')) }
+          : { room: String(fields.get('room')).trim() }),
+      });
       setNotice(msg);
       setClassForm((prev) => ({ ...prev, classCode: '' }));
       await loadOverview();
@@ -194,17 +293,39 @@ export function StaffWorkspacePage() {
     }
   };
 
+  const handleEnrollmentDecision = async (
+    enrollmentId: number,
+    decision: 'confirmed' | 'cancelled',
+  ) => {
+    if (processingEnrollmentId !== null) return;
+    setNotice(null);
+    setError(null);
+    setProcessingEnrollmentId(enrollmentId);
+    try {
+      const msg = await decideStaffEnrollment(enrollmentId, decision);
+      setNotice(msg);
+      await loadOverview();
+    } catch (err) {
+      setError(err instanceof HttpClientError ? err.message : 'Xử lý đơn ghi danh thất bại.');
+    } finally {
+      setProcessingEnrollmentId(null);
+    }
+  };
+
   const handleCreateSchedule = async (e: FormEvent) => {
     e.preventDefault();
     setNotice(null);
     setError(null);
+    if (savingDraft) return;
     try {
-      const msg = await createStaffSchedule(scheduleForm);
-      setNotice(msg);
+      setSavingDraft(true);
+      await draftLesson(scheduleForm);
+      showDraft(scheduleForm.classId);
       setScheduleForm((prev) => ({ ...prev, title: '' }));
-      await loadOverview();
     } catch (err) {
-      setError(err instanceof HttpClientError ? err.message : 'Xếp lịch thất bại.');
+      setError(err instanceof HttpClientError ? err.message : 'Không lưu được bản nháp.');
+    } finally {
+      setSavingDraft(false);
     }
   };
 
@@ -260,194 +381,254 @@ export function StaffWorkspacePage() {
     ? getRefundableBalance(selectedRefundInvoice)
     : 0;
 
-  return (
-    <section className="rbac-page">
-      <div className="rbac-page__header">
-        <div>
-          <span className={isAdmin ? 'rbac-tag' : 'rbac-tag rbac-tag--navy'}>
-            {isAdmin
-              ? 'CẤP 4 — ADMIN (VẬN HÀNH HỌC VỤ, TRỪ LẬP HOÀN TIỀN)'
-              : 'CẤP 3 — GIÁO VỤ (ACADEMIC STAFF)'}
-          </span>
-          <h1>Vận hành hồ sơ, mở lớp, xếp lịch &amp; thu học phí</h1>
-          <p className="rbac-muted">
-            {isAdmin
-              ? 'Admin hỗ trợ vận hành hồ sơ, mở lớp, xếp lịch và thu học phí theo công nợ thực tế. Riêng chức năng lập yêu cầu hoàn tiền chỉ dành cho Giáo vụ nhằm đảm bảo nguyên tắc người lập không tự phê duyệt.'
-              : 'Phụ trách vận hành hằng ngày: tạo hồ sơ học viên, mở lớp, phân công giảng viên, xếp lịch học, thu học phí theo công nợ thực tế và lập đề nghị hoàn tiền chuyển Admin phê duyệt.'}
-          </p>
-        </div>
-      </div>
+  const navItems: RolePortalNavItem[] = useMemo(
+    () => [
+      { id: 'overview', label: 'Tổng quan', icon: <SquaresFour size={17} weight="bold" /> },
+      { id: 'profile', label: 'Hồ sơ cá nhân', icon: <UserCircle size={17} weight="bold" /> },
+      {
+        id: 'students',
+        label: 'Hồ sơ học viên',
+        icon: <GraduationCap size={17} weight="bold" />,
+        badge: data?.students.length || undefined,
+      },
+      {
+        id: 'classes',
+        label: 'Mở lớp & Ghi danh',
+        icon: <ChalkboardTeacher size={17} weight="bold" />,
+        badge: (data?.classes.length ?? 0) || undefined,
+      },
+      { id: 'facilities', label: 'Cơ sở & phòng học', icon: <Buildings size={17} weight="bold" /> },
+      {
+        id: 'calendar',
+        label: 'Ca học & ngày nghỉ',
+        icon: <CalendarDots size={17} weight="bold" />,
+      },
+      {
+        id: 'rules',
+        label: 'Điều kiện xếp lịch',
+        icon: <SlidersHorizontal size={17} weight="bold" />,
+      },
+      {
+        id: 'timetable',
+        label: 'Thời khóa biểu',
+        icon: <CalendarBlank size={17} weight="bold" />,
+      },
+      {
+        id: 'schedules',
+        label: 'Xếp lịch học',
+        icon: <CalendarCheck size={17} weight="bold" />,
+        badge: data?.schedules.length || undefined,
+      },
+      {
+        id: 'tuition',
+        label: 'Thu học phí & Hoàn tiền',
+        icon: <CreditCard size={17} weight="bold" />,
+        badge: data?.invoices.length || undefined,
+      },
+      {
+        id: 'watch-teaching',
+        label: 'Theo dõi giảng dạy',
+        icon: <Eye size={17} weight="bold" />,
+        href: ROUTES.TEACHER,
+      },
+    ],
+    [data],
+  );
 
+  const switchLinks: RolePortalSwitchLink[] = useMemo(() => {
+    if (!isAdmin) return [];
+    const links: RolePortalSwitchLink[] = [];
+    if (hasAnyRole(user?.role, WORKSPACE_ROUTE_ROLES.admin)) {
+      links.push({ label: 'Admin', to: ROUTES.ADMIN });
+    }
+    links.push({ label: 'Giáo vụ', to: ROUTES.STAFF, active: true });
+    if (hasAnyRole(user?.role, WORKSPACE_ROUTE_ROLES.teacher)) {
+      links.push({ label: 'Giáo viên', to: ROUTES.TEACHER });
+    }
+    if (hasAnyRole(user?.role, WORKSPACE_ROUTE_ROLES.student)) {
+      links.push({ label: 'Học viên', to: ROUTES.STUDENT });
+    }
+    return links;
+  }, [isAdmin, user?.role]);
+
+  const portalSubtitle = isAdmin
+    ? 'Admin • Vận hành học vụ'
+    : profile?.department
+      ? `Cổng giáo vụ • ${profile.department}`
+      : 'Cổng giáo vụ • Phòng Học vụ';
+
+  return (
+    <RolePortalShell
+      portalGroupLabel="GIÁO VỤ"
+      portalSubtitle={portalSubtitle}
+      roleBadgeLabel={isAdmin ? 'CẤP 4 — ADMIN (HỌC VỤ)' : 'CẤP 3 — GIÁO VỤ'}
+      roleBadgeTone="navy"
+      avatarTone={isAdmin ? 'admin' : 'staff'}
+      userName={user?.fullName ?? 'Giáo vụ'}
+      userRoleLabel={user ? ROLE_SHORT_LABELS[user.role] : 'Giáo vụ'}
+      activeSection={activeSection}
+      activeSectionTitle={SECTION_TITLES[activeSection]}
+      navItems={navItems}
+      onSelectSection={selectSection}
+      onOpenProfile={() => selectSection('profile')}
+      switchLinks={switchLinks}
+      homeHref={ROUTES.HOME}
+      onLogout={() => void handleLogout()}
+    >
       {error && (
-        <p className="rbac-alert rbac-alert--error" role="alert">
+        <p className="rp-alert rp-alert--error" role="alert">
           {error}
         </p>
       )}
       {notice && (
-        <p className="rbac-alert rbac-alert--success" role="status">
+        <p className="rp-alert rp-alert--success" role="status">
           {notice}
         </p>
       )}
 
-      {loading || !data ? (
-        <div className="rbac-card">Đang tải dữ liệu phòng Giáo vụ...</div>
+      {activeSection === 'profile' ? (
+        <ProfilePanel onProfileUpdated={setProfile} />
+      ) : activeSection === 'timetable' ? (
+        <TimetablePanel role="staff" />
+      ) : loading || !data ? (
+        <div className="rp-card" role="status">
+          Đang tải dữ liệu phòng Giáo vụ...
+        </div>
       ) : (
         <>
-          <div className="rbac-tabs" role="tablist">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'classes'}
-              className={`rbac-tab${activeTab === 'classes' ? ' is-active' : ''}`}
-              onClick={() => setActiveTab('classes')}
-            >
-              Mở lớp &amp; Phân công GV ({data.classes.length})
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'students'}
-              className={`rbac-tab${activeTab === 'students' ? ' is-active' : ''}`}
-              onClick={() => setActiveTab('students')}
-            >
-              Hồ sơ học viên ({data.students.length})
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'schedules'}
-              className={`rbac-tab${activeTab === 'schedules' ? ' is-active' : ''}`}
-              onClick={() => setActiveTab('schedules')}
-            >
-              Xếp lịch học ({data.schedules.length})
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'tuition'}
-              className={`rbac-tab${activeTab === 'tuition' ? ' is-active' : ''}`}
-              onClick={() => setActiveTab('tuition')}
-            >
-              Thu học phí &amp; Đề nghị hoàn tiền ({data.invoices.length})
-            </button>
-          </div>
+          {activeSection === 'overview' && (
+            <StaffOverviewView
+              staffName={user?.fullName ?? 'Giáo vụ'}
+              isAdmin={isAdmin}
+              data={data}
+              profile={profile}
+              onNavigate={selectSection}
+            />
+          )}
 
-          {activeTab === 'classes' && (
-            <div className="rbac-two-col">
-              <div className="rbac-card">
-                <h2>Mở lớp mới &amp; phân công giảng viên</h2>
-                <form className="rbac-form" onSubmit={(e) => void handleCreateClass(e)}>
-                  <div className="rbac-field">
-                    <label htmlFor="cls-code">Mã lớp</label>
-                    <input
-                      id="cls-code"
-                      value={classForm.classCode}
-                      onChange={(e) =>
-                        setClassForm((prev) => ({ ...prev, classCode: e.target.value }))
-                      }
-                      placeholder="IEL65-27A"
-                      required
-                    />
-                  </div>
-                  <div className="rbac-field">
-                    <label htmlFor="cls-course">Khóa học</label>
-                    <select
-                      id="cls-course"
-                      value={classForm.courseId}
-                      onChange={(e) =>
-                        setClassForm((prev) => ({ ...prev, courseId: Number(e.target.value) }))
-                      }
-                    >
-                      {data.courses.map((co) => (
-                        <option key={co.id} value={co.id}>
-                          {co.courseCode} — {co.title}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="rbac-field">
-                    <label htmlFor="cls-teacher">Phân công giáo viên</label>
-                    <select
-                      id="cls-teacher"
-                      value={classForm.teacherId}
-                      onChange={(e) =>
-                        setClassForm((prev) => ({ ...prev, teacherId: Number(e.target.value) }))
-                      }
-                    >
-                      {data.teachers.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.teacherCode} — {t.fullName}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="rbac-field-row">
-                    <div className="rbac-field">
-                      <label htmlFor="cls-room">Phòng</label>
+          {activeSection === 'facilities' && <FacilitiesPanel />}
+          {activeSection === 'calendar' && <CalendarPanel />}
+          {activeSection === 'rules' && <ScheduleRulesPanel />}
+
+          {activeSection === 'classes' && (
+            <div className="rp-stack">
+              <PendingEnrollmentsCard
+                pendingEnrollments={data.pendingEnrollments ?? []}
+                processingId={processingEnrollmentId}
+                onDecision={handleEnrollmentDecision}
+              />
+
+              <div className="rp-two-col rp-two-col--weighted">
+                <div className="rp-card rp-stack">
+                  <h2>Mở lớp mới &amp; phân công giảng viên</h2>
+                  <form className="rp-form" onSubmit={(e) => void handleCreateClass(e)}>
+                    <div className="rp-field">
+                      <label htmlFor="cls-code">Mã lớp</label>
                       <input
-                        id="cls-room"
-                        value={classForm.room}
+                        id="cls-code"
+                        value={classForm.classCode}
                         onChange={(e) =>
-                          setClassForm((prev) => ({ ...prev, room: e.target.value }))
+                          setClassForm((prev) => ({ ...prev, classCode: e.target.value }))
                         }
+                        placeholder="IEL65-27A"
+                        required
                       />
                     </div>
-                    <div className="rbac-field">
-                      <label htmlFor="cls-start">Ngày khai giảng</label>
-                      <input
-                        id="cls-start"
-                        type="date"
-                        value={classForm.startDate}
+                    <div className="rp-field">
+                      <label htmlFor="cls-course">Khóa học</label>
+                      <select
+                        id="cls-course"
+                        value={classForm.courseId}
                         onChange={(e) =>
-                          setClassForm((prev) => ({ ...prev, startDate: e.target.value }))
+                          setClassForm((prev) => ({ ...prev, courseId: Number(e.target.value) }))
                         }
-                      />
+                      >
+                        {data.courses.map((co) => (
+                          <option key={co.id} value={co.id}>
+                            {co.courseCode} — {co.title}
+                          </option>
+                        ))}
+                      </select>
                     </div>
-                  </div>
-                  <button type="submit" className="rbac-btn rbac-btn--primary">
-                    Mở lớp mới
-                  </button>
-                </form>
-              </div>
+                    <div className="rp-field">
+                      <label htmlFor="cls-teacher">Phân công giáo viên</label>
+                      <select
+                        id="cls-teacher"
+                        value={classForm.teacherId}
+                        onChange={(e) =>
+                          setClassForm((prev) => ({ ...prev, teacherId: Number(e.target.value) }))
+                        }
+                      >
+                        {data.teachers.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.teacherCode} — {t.fullName}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="rp-form-grid">
+                      <ClassRoomFields />
+                      <div className="rp-field">
+                        <label htmlFor="cls-start">Ngày khai giảng</label>
+                        <input
+                          id="cls-start"
+                          type="date"
+                          value={classForm.startDate}
+                          onChange={(e) =>
+                            setClassForm((prev) => ({ ...prev, startDate: e.target.value }))
+                          }
+                        />
+                      </div>
+                    </div>
+                    <button type="submit" className="rp-btn rp-btn--primary">
+                      Mở lớp mới
+                    </button>
+                  </form>
+                </div>
 
-              <div className="rbac-card">
-                <h2>Danh sách lớp hiện có</h2>
-                <div className="rbac-table-wrap">
-                  <table className="rbac-table">
-                    <thead>
-                      <tr>
-                        <th>Mã lớp</th>
-                        <th>Khóa học</th>
-                        <th>Giảng viên</th>
-                        <th>Phòng</th>
-                        <th>Sĩ số</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.classes.map((cls) => (
-                        <tr key={cls.id}>
-                          <td>
-                            <code>{cls.classCode}</code>
-                          </td>
-                          <td>{cls.courseTitle}</td>
-                          <td>{cls.teacherName ?? 'Chưa phân công'}</td>
-                          <td>{cls.room}</td>
-                          <td>{cls.studentCount}</td>
+                <div className="rp-card rp-stack">
+                  <h2>Danh sách lớp hiện có</h2>
+                  <div className="rp-table-wrap">
+                    <table className="rp-table">
+                      <thead>
+                        <tr>
+                          <th>Mã lớp</th>
+                          <th>Khóa học</th>
+                          <th>Giảng viên</th>
+                          <th>Phòng</th>
+                          <th>Sĩ số</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody>
+                        {data.classes.map((cls) => (
+                          <tr key={cls.id}>
+                            <td>
+                              <code>{cls.classCode}</code>
+                            </td>
+                            <td>{cls.courseTitle}</td>
+                            <td>{cls.teacherName ?? 'Chưa phân công'}</td>
+                            <td>
+                              {cls.room} · {cls.campus}
+                            </td>
+                            <td>
+                              {cls.studentCount} / {cls.maxStudents}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               </div>
             </div>
           )}
 
-          {activeTab === 'students' && (
-            <div className="rbac-two-col">
-              <div className="rbac-card">
+          {activeSection === 'students' && (
+            <div className="rp-two-col rp-two-col--weighted">
+              <div className="rp-card rp-stack">
                 <h2>Tạo hồ sơ học viên</h2>
-                <form className="rbac-form" onSubmit={(e) => void handleCreateStudent(e)}>
-                  <div className="rbac-field">
+                <form className="rp-form" onSubmit={(e) => void handleCreateStudent(e)}>
+                  <div className="rp-field">
                     <label htmlFor="st-name">Họ và tên *</label>
                     <input
                       id="st-name"
@@ -459,7 +640,7 @@ export function StaffWorkspacePage() {
                       required
                     />
                   </div>
-                  <div className="rbac-field">
+                  <div className="rp-field">
                     <label htmlFor="st-phone">Số điện thoại *</label>
                     <input
                       id="st-phone"
@@ -471,7 +652,7 @@ export function StaffWorkspacePage() {
                       required
                     />
                   </div>
-                  <div className="rbac-field">
+                  <div className="rp-field">
                     <label htmlFor="st-email">Email</label>
                     <input
                       id="st-email"
@@ -483,16 +664,16 @@ export function StaffWorkspacePage() {
                       placeholder="hocvien@email.com"
                     />
                   </div>
-                  <button type="submit" className="rbac-btn rbac-btn--primary">
+                  <button type="submit" className="rp-btn rp-btn--primary">
                     Lưu hồ sơ học viên
                   </button>
                 </form>
               </div>
 
-              <div className="rbac-card">
+              <div className="rp-card rp-stack">
                 <h2>Danh sách học viên</h2>
-                <div className="rbac-table-wrap">
-                  <table className="rbac-table">
+                <div className="rp-table-wrap">
+                  <table className="rp-table">
                     <thead>
                       <tr>
                         <th>Mã HV</th>
@@ -519,111 +700,134 @@ export function StaffWorkspacePage() {
             </div>
           )}
 
-          {activeTab === 'schedules' && (
-            <div className="rbac-two-col">
-              <div className="rbac-card">
-                <h2>Xếp lịch buổi học mới</h2>
-                <form className="rbac-form" onSubmit={(e) => void handleCreateSchedule(e)}>
-                  <div className="rbac-field">
-                    <label htmlFor="sch-class">Lớp học</label>
-                    <select
-                      id="sch-class"
-                      value={scheduleForm.classId}
-                      onChange={(e) =>
-                        setScheduleForm((prev) => ({ ...prev, classId: Number(e.target.value) }))
-                      }
-                    >
-                      {data.classes.map((cls) => (
-                        <option key={cls.id} value={cls.id}>
-                          {cls.classCode} — {cls.courseTitle}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="rbac-field">
-                    <label htmlFor="sch-title">Nội dung buổi học</label>
-                    <input
-                      id="sch-title"
-                      value={scheduleForm.title}
-                      onChange={(e) =>
-                        setScheduleForm((prev) => ({ ...prev, title: e.target.value }))
-                      }
-                      placeholder="Buổi 07: Reading Academic"
-                      required
-                    />
-                  </div>
-                  <div className="rbac-field-row">
-                    <div className="rbac-field">
-                      <label htmlFor="sch-date">Ngày học</label>
-                      <input
-                        id="sch-date"
-                        type="date"
-                        value={scheduleForm.eventDate}
-                        onChange={(e) =>
-                          setScheduleForm((prev) => ({ ...prev, eventDate: e.target.value }))
-                        }
-                      />
-                    </div>
-                    <div className="rbac-field">
-                      <label htmlFor="sch-slot">Ca học</label>
-                      <input
-                        id="sch-slot"
-                        value={scheduleForm.timeSlot}
-                        onChange={(e) =>
-                          setScheduleForm((prev) => ({ ...prev, timeSlot: e.target.value }))
-                        }
-                      />
-                    </div>
-                  </div>
-                  <button type="submit" className="rbac-btn rbac-btn--primary">
-                    Xếp lịch học
+          {activeSection === 'schedules' && (
+            <div className="rp-stack">
+              <div className="sg-mode" role="group" aria-label="Cách xếp lịch">
+                {(
+                  [
+                    ['manual', 'Xếp từng buổi'],
+                    ['automatic', 'Tạo lịch tự động'],
+                    ['review', 'Duyệt và công bố'],
+                  ] as const
+                ).map(([mode, label]) => (
+                  <button
+                    key={mode}
+                    className={`rp-btn rp-btn--${scheduleMode === mode ? 'navy' : 'outline'}`}
+                    aria-pressed={scheduleMode === mode}
+                    onClick={() => {
+                      setScheduleMode(mode);
+                      setNotice(null);
+                      setError(null);
+                    }}
+                  >
+                    {label}
                   </button>
-                </form>
+                ))}
               </div>
+              {scheduleMode === 'review' ? (
+                <ScheduleReviewPanel
+                  classes={data.classes}
+                  initialClassId={reviewClass}
+                  onPublished={loadOverview}
+                />
+              ) : scheduleMode === 'automatic' ? (
+                <ScheduleGenerator data={data} onSaved={showDraft} />
+              ) : (
+                <div className="rp-stack">
+                  <div className="rp-card rp-stack">
+                    <h2>Xếp lịch buổi học mới</h2>
+                    <form className="rp-form" onSubmit={(e) => void handleCreateSchedule(e)}>
+                      <div className="rp-form-grid">
+                        <div className="rp-field">
+                          <label htmlFor="sch-class">Lớp học</label>
+                          <select
+                            id="sch-class"
+                            value={scheduleForm.classId}
+                            onChange={(e) =>
+                              setScheduleForm((prev) => ({
+                                ...prev,
+                                classId: Number(e.target.value),
+                                timeSlot: '',
+                              }))
+                            }
+                          >
+                            {data.classes.map((cls) => (
+                              <option key={cls.id} value={cls.id}>
+                                {cls.classCode} — {cls.courseTitle}
+                                {cls.roomId && ` · ${cls.room} · ${cls.campus}`}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="rp-field">
+                          <label htmlFor="sch-title">Nội dung buổi học</label>
+                          <input
+                            id="sch-title"
+                            maxLength={180}
+                            value={scheduleForm.title}
+                            onChange={(e) =>
+                              setScheduleForm((prev) => ({ ...prev, title: e.target.value }))
+                            }
+                            placeholder="Buổi 07: Reading Academic"
+                            required
+                          />
+                        </div>
+                      </div>
+                      <div className="rp-form-grid">
+                        <div className="rp-field">
+                          <label htmlFor="sch-date">Ngày học</label>
+                          <input
+                            id="sch-date"
+                            required
+                            type="date"
+                            value={scheduleForm.eventDate}
+                            onChange={(e) =>
+                              setScheduleForm((prev) => ({ ...prev, eventDate: e.target.value }))
+                            }
+                          />
+                        </div>
+                        <ScheduleSlotField
+                          campusId={
+                            data.classes.find((cls) => cls.id === scheduleForm.classId)?.campusId
+                          }
+                          date={scheduleForm.eventDate}
+                          value={scheduleForm.timeSlot}
+                          onChange={(timeSlot) =>
+                            setScheduleForm((prev) => ({ ...prev, timeSlot }))
+                          }
+                        />
+                      </div>
+                      <div>
+                        <button
+                          type="submit"
+                          className="rp-btn rp-btn--primary"
+                          disabled={savingDraft}
+                        >
+                          {savingDraft ? 'Đang lưu…' : 'Lưu bản nháp'}
+                        </button>
+                      </div>
+                    </form>
+                  </div>
 
-              <div className="rbac-card">
-                <h2>Lịch học đã xếp</h2>
-                <div className="rbac-table-wrap">
-                  <table className="rbac-table">
-                    <thead>
-                      <tr>
-                        <th>Lớp</th>
-                        <th>Nội dung</th>
-                        <th>Ngày</th>
-                        <th>Ca học</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.schedules.map((sch) => (
-                        <tr key={sch.id}>
-                          <td>
-                            <code>{sch.classCode}</code>
-                          </td>
-                          <td>{sch.title}</td>
-                          <td>{sch.eventDate}</td>
-                          <td>{sch.timeSlot}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                  <SessionAdjustmentsTable data={data} onUpdated={loadOverview} />
                 </div>
-              </div>
+              )}
             </div>
           )}
 
-          {activeTab === 'tuition' && (
-            <div className="rbac-stack">
-              <div className="rbac-card">
+          {activeSection === 'tuition' && (
+            <div className="rp-stack">
+              <div className="rp-card rp-stack">
                 <h2>Phiếu thu học phí (thu theo công nợ thực tế)</h2>
-                <div className="rbac-table-wrap">
-                  <table className="rbac-table">
+                <div className="rp-table-wrap">
+                  <table className="rp-table">
                     <thead>
                       <tr>
                         <th>Mã phiếu</th>
                         <th>Học viên / Lớp</th>
                         <th>Phải thu</th>
                         <th>Đã thu</th>
-                        <th>Đã hoàn</th>
+                        <th>Đã chi hoàn</th>
                         <th>Thực thu</th>
                         <th>Còn nợ</th>
                         <th>Trạng thái</th>
@@ -633,9 +837,9 @@ export function StaffWorkspacePage() {
                     <tbody>
                       {data.invoices.map((inv) => {
                         const remaining = getRemainingBalance(inv);
-                        const refundedAmount = Number(inv.amountRefunded ?? 0);
-                        const netPaidAmount =
-                          inv.netPaid ?? Math.max(0, Number(inv.amountPaid) - refundedAmount);
+                        const disbursedAmount = getDisbursedRefundAmount(inv);
+                        const pendingPayoutAmount = getPendingPayoutAmount(inv);
+                        const netPaidAmount = getNetPaidAmount(inv);
                         const isOpen =
                           inv.paymentStatus !== 'paid' &&
                           inv.paymentStatus !== 'partially_refunded' &&
@@ -653,26 +857,33 @@ export function StaffWorkspacePage() {
                             </td>
                             <td>{formatMoney(Number(inv.amountDue))}</td>
                             <td>{formatMoney(Number(inv.amountPaid))}</td>
-                            <td>{formatMoney(refundedAmount)}</td>
+                            <td>
+                              {formatMoney(disbursedAmount)}
+                              {pendingPayoutAmount > 0 && (
+                                <div className="rp-muted">
+                                  Chờ chi: {formatMoney(pendingPayoutAmount)}
+                                </div>
+                              )}
+                            </td>
                             <td>
                               <strong>{formatMoney(netPaidAmount)}</strong>
                             </td>
                             <td>
-                              <strong className={remaining > 0 ? 'rbac-balance-due' : ''}>
+                              <strong className={remaining > 0 ? 'rp-balance-due' : ''}>
                                 {formatMoney(remaining)}
                               </strong>
                             </td>
-                            <td>{formatPaymentStatusLabel(inv.paymentStatus)}</td>
+                            <td>{formatInvoiceStatusLabel(inv, 'staff')}</td>
                             <td>
                               {isOpen ? (
-                                <div className="rbac-collect-group">
+                                <div className="rp-collect-group">
                                   <input
                                     type="number"
                                     min={1}
                                     max={remaining}
                                     step={1}
                                     aria-label={`Số tiền thu cho phiếu ${inv.invoiceCode}`}
-                                    className="rbac-input-sm rbac-collect-input"
+                                    className="rp-input-sm rp-collect-input"
                                     value={collectDrafts[inv.id] ?? String(remaining)}
                                     disabled={collectingInvoiceId !== null}
                                     onChange={(e) => {
@@ -694,7 +905,7 @@ export function StaffWorkspacePage() {
                                   />
                                   <button
                                     type="button"
-                                    className="rbac-btn rbac-btn--primary rbac-btn--sm"
+                                    className="rp-btn rp-btn--primary rp-btn--sm"
                                     disabled={collectingInvoiceId !== null}
                                     onClick={() => void handleCollect(inv.id, remaining)}
                                   >
@@ -702,7 +913,7 @@ export function StaffWorkspacePage() {
                                   </button>
                                 </div>
                               ) : (
-                                <span className="rbac-muted">
+                                <span className="rp-muted">
                                   {inv.paymentStatus === 'refunded'
                                     ? 'Đã hoàn đủ'
                                     : inv.paymentStatus === 'partially_refunded'
@@ -719,16 +930,16 @@ export function StaffWorkspacePage() {
                 </div>
               </div>
 
-              <div className="rbac-two-col">
+              <div className="rp-two-col">
                 {canRequestRefund ? (
-                  <div className="rbac-card">
+                  <div className="rp-card rp-stack">
                     <h2>Lập đề nghị hoàn tiền (chuyển Admin duyệt)</h2>
-                    <p className="rbac-muted">
+                    <p className="rp-muted">
                       Tách biệt người lập phiếu và người duyệt tiền: Giáo vụ tạo đề nghị ở trạng
                       thái <code>pending</code>, chỉ Admin mới có quyền phê duyệt.
                     </p>
-                    <form className="rbac-form" onSubmit={(e) => void handleCreateRefund(e)}>
-                      <div className="rbac-field">
+                    <form className="rp-form" onSubmit={(e) => void handleCreateRefund(e)}>
+                      <div className="rp-field">
                         <label htmlFor="rf-inv">Phiếu thu</label>
                         <select
                           id="rf-inv"
@@ -755,7 +966,7 @@ export function StaffWorkspacePage() {
                             ))}
                         </select>
                       </div>
-                      <div className="rbac-field">
+                      <div className="rp-field">
                         <label htmlFor="rf-category">Phân loại lý do hoàn</label>
                         <select
                           id="rf-category"
@@ -774,7 +985,7 @@ export function StaffWorkspacePage() {
                           <option value="other">Lý do khác</option>
                         </select>
                       </div>
-                      <div className="rbac-field">
+                      <div className="rp-field">
                         <label htmlFor="rf-amount">
                           Số tiền đề nghị hoàn (VNĐ)
                           {maxRefundableAmount > 0
@@ -794,7 +1005,7 @@ export function StaffWorkspacePage() {
                           required
                         />
                       </div>
-                      <div className="rbac-field">
+                      <div className="rp-field">
                         <label htmlFor="rf-reason">Lý do hoàn tiền *</label>
                         <input
                           id="rf-reason"
@@ -808,7 +1019,7 @@ export function StaffWorkspacePage() {
                       </div>
                       <button
                         type="submit"
-                        className="rbac-btn rbac-btn--primary"
+                        className="rp-btn rp-btn--primary"
                         disabled={submittingRefund || maxRefundableAmount <= 0}
                       >
                         {submittingRefund ? 'Đang gửi yêu cầu...' : 'Gửi Admin phê duyệt'}
@@ -816,23 +1027,25 @@ export function StaffWorkspacePage() {
                     </form>
                   </div>
                 ) : (
-                  <div className="rbac-card rbac-card--tint">
+                  <div className="rp-card rp-card--tint rp-stack">
                     <h2>Phân tách quyền hoàn tiền (Maker-Checker)</h2>
-                    <p className="rbac-muted" style={{ marginBottom: '0.9rem' }}>
+                    <p className="rp-muted">
                       Theo quy tắc kiểm soát nội bộ, chỉ <strong>Giáo vụ</strong> mới được lập đề
                       nghị hoàn tiền. Tài khoản <strong>Admin</strong> chỉ thực hiện phê duyệt hoặc
                       từ chối yêu cầu do Giáo vụ gửi lên và không được tự lập để tự duyệt.
                     </p>
-                    <Link to={ROUTES.ADMIN} className="rbac-btn rbac-btn--outline">
-                      Sang trang Admin để duyệt hoàn tiền
-                    </Link>
+                    <div>
+                      <Link to={ROUTES.ADMIN} className="rp-btn rp-btn--outline">
+                        Sang trang Admin để duyệt hoàn tiền
+                      </Link>
+                    </div>
                   </div>
                 )}
 
-                <div className="rbac-card">
+                <div className="rp-card rp-stack">
                   <h2>Đề nghị hoàn tiền đã gửi</h2>
-                  <div className="rbac-table-wrap">
-                    <table className="rbac-table">
+                  <div className="rp-table-wrap">
+                    <table className="rp-table">
                       <thead>
                         <tr>
                           <th>Phiếu</th>
@@ -849,17 +1062,11 @@ export function StaffWorkspacePage() {
                             </td>
                             <td>{formatMoney(Number(rf.amount))}</td>
                             <td>
-                              <span className={`rbac-status rbac-status--${rf.status}`}>
+                              <span className={`rp-status rp-status--${rf.status}`}>
                                 {rf.status}
                               </span>
                             </td>
-                            <td>
-                              {rf.disbursedAt
-                                ? 'Đã chi'
-                                : rf.status === 'approved'
-                                  ? 'Chờ chi'
-                                  : '—'}
-                            </td>
+                            <td>{formatRefundPayoutLabel(rf)}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -869,10 +1076,10 @@ export function StaffWorkspacePage() {
               </div>
 
               {data.tuitionPayments && data.tuitionPayments.length > 0 && (
-                <div className="rbac-card">
+                <div className="rp-card rp-stack">
                   <h2>Lịch sử giao dịch thu &amp; hoàn học phí</h2>
-                  <div className="rbac-table-wrap">
-                    <table className="rbac-table">
+                  <div className="rp-table-wrap">
+                    <table className="rp-table">
                       <thead>
                         <tr>
                           <th>Thời điểm</th>
@@ -915,6 +1122,6 @@ export function StaffWorkspacePage() {
           )}
         </>
       )}
-    </section>
+    </RolePortalShell>
   );
 }
