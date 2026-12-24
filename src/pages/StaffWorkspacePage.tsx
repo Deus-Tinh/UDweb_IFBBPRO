@@ -6,6 +6,7 @@ import {
   CalendarCheck,
   CalendarDots,
   ChalkboardTeacher,
+  Clock,
   CreditCard,
   Eye,
   GraduationCap,
@@ -44,6 +45,7 @@ import type {
   UserProfileData,
 } from '@/features/auth';
 import { PendingEnrollmentsCard, StaffOverviewView } from '@/features/enrollments';
+import { StaffTimesheetsPanel } from '@/features/teachers';
 import {
   CalendarPanel,
   ClassRoomFields,
@@ -71,6 +73,7 @@ type StaffSection =
   | 'rules'
   | 'timetable'
   | 'schedules'
+  | 'timesheets'
   | 'tuition';
 
 const VALID_SECTIONS: StaffSection[] = [
@@ -83,6 +86,7 @@ const VALID_SECTIONS: StaffSection[] = [
   'rules',
   'timetable',
   'schedules',
+  'timesheets',
   'tuition',
 ];
 
@@ -96,6 +100,7 @@ const SECTION_TITLES: Record<StaffSection, string> = {
   rules: 'Điều kiện xếp lịch',
   timetable: 'Thời khóa biểu',
   schedules: 'Xếp lịch học',
+  timesheets: 'Chấm công giáo viên',
   tuition: 'Thu học phí & Hoàn tiền',
 };
 
@@ -418,6 +423,11 @@ export function StaffWorkspacePage() {
         label: 'Xếp lịch học',
         icon: <CalendarCheck size={17} weight="bold" />,
         badge: data?.schedules.length || undefined,
+      },
+      {
+        id: 'timesheets',
+        label: 'Chấm công giáo viên',
+        icon: <Clock size={17} weight="bold" />,
       },
       {
         id: 'tuition',
@@ -814,6 +824,8 @@ export function StaffWorkspacePage() {
               )}
             </div>
           )}
+
+          {activeSection === 'timesheets' && <StaffTimesheetsPanel canWrite={role === 'staff'} />}
 
           {activeSection === 'tuition' && (
             <div className="rp-stack">
