@@ -30,14 +30,13 @@ export function StaticHeader({ headerActions, renderMobileActions }: StaticHeade
           {mobileMenuOpen ? <X size={20} weight="bold" /> : <List size={20} weight="bold" />}
         </button>
 
-        <Link to={ROUTES.HOME} className="portal-brand" aria-label={BRAND_CONTACT.brandFull}>
-          <span className="portal-brand__mark" aria-hidden="true">
-            IF
-          </span>
-          <span className="portal-brand__text">
-            <span className="portal-brand__sub">{BRAND_CONTACT.subBrand}</span>
-            <span className="portal-brand__name">{BRAND_CONTACT.brandFull}</span>
-          </span>
+        <Link to={ROUTES.HOME} className="portal-brand">
+          <img
+            src="/images/ifbbpro-logo.svg"
+            width="258"
+            height="80"
+            alt={BRAND_CONTACT.brandFull}
+          />
         </Link>
 
         <nav className="portal-nav" aria-label="Điều hướng chính">

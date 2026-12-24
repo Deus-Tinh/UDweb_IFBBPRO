@@ -153,52 +153,20 @@
 }
 
 .portal-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.65rem;
-  flex: 0 1 auto;
+  width: 194px;
   min-width: 0;
 }
 
-.portal-brand__mark {
-  width: 40px;
-  height: 40px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background-color: var(--portal-blue);
-  color: #ffffff;
-  font-family: var(--portal-font-mono);
-  font-weight: 700;
-  font-size: 1rem;
-  letter-spacing: 0.04em;
-  border: 1px solid var(--portal-navy);
+.portal-brand img,
+.portal-footer__brand img {
+  display: block;
+  width: 100%;
+  height: auto;
 }
 
-.portal-brand__text {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.2;
-  min-width: 0;
-}
-
-.portal-brand__sub {
-  font-size: 0.62rem;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  color: var(--portal-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.portal-brand__name {
-  font-size: 0.88rem;
-  font-weight: 700;
-  color: var(--portal-navy);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.portal-brand:focus-visible {
+  outline: 2px solid var(--portal-blue);
+  outline-offset: 3px;
 }
 
 .portal-nav {
@@ -2116,22 +2084,14 @@
 }
 
 .portal-footer__brand {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
+  display: block;
+  width: min(100%, 216px);
   margin-bottom: 0.9rem;
 }
 
-.portal-footer__brand-name {
-  display: block;
-  font-size: 0.94rem;
-  color: #ffffff;
-}
-
-.portal-footer__brand-sub {
-  display: block;
-  font-size: 0.68rem;
-  color: rgba(244, 248, 255, 0.72);
+.portal-footer__brand:focus-visible {
+  outline: 2px solid var(--portal-gold);
+  outline-offset: 4px;
 }
 
 .portal-footer__desc {
@@ -2335,23 +2295,6 @@
     display: none;
   }
 
-  .portal-brand {
-    flex: 1 1 auto;
-    min-width: 0;
-    justify-content: center;
-  }
-
-  .portal-brand__text {
-    min-width: 0;
-  }
-
-  .portal-brand__name,
-  .portal-brand__sub {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
   .portal-topbar__inner {
     justify-content: flex-end;
   }
@@ -2430,22 +2373,7 @@
   }
 
   .portal-brand {
-    gap: 0.5rem;
-  }
-
-  .portal-brand__mark {
-    width: 34px;
-    height: 34px;
-    font-size: 0.85rem;
-    flex-shrink: 0;
-  }
-
-  .portal-brand__name {
-    font-size: 0.78rem;
-  }
-
-  .portal-brand__sub {
-    display: none;
+    width: 168px;
   }
 
   .portal-mobile-toggle,
@@ -2473,7 +2401,6 @@
 }
 
 /* ---------------- Unified 5px Border Radius (A–Z) ---------------- */
-.portal-brand__mark,
 .portal-nav__link,
 .portal-account-trigger,
 .portal-account-dropdown,
