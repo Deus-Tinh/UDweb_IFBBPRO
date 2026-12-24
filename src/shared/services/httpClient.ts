@@ -151,3 +151,8 @@ export async function httpDownload(
     contentType: response.headers.get('content-type') || 'application/octet-stream',
   };
 }
+
+export async function httpDownloadBlob(endpoint: string): Promise<Blob> {
+  const result = await httpDownload(endpoint, { method: 'GET' });
+  return result.blob;
+}

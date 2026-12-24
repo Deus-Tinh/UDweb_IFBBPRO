@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Briefcase,
   CalendarBlank,
   CalendarCheck,
   CheckSquare,
@@ -13,6 +14,7 @@ import {
 } from '@phosphor-icons/react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
+  ApplyRolePanel,
   fetchProfileRequest,
   fetchStudentDashboard,
   formatCheckinClosedReason,
@@ -54,7 +56,8 @@ type StudentSection =
   | 'timetable'
   | 'schedules'
   | 'attendance'
-  | 'grades';
+  | 'grades'
+  | 'apply';
 
 const VALID_SECTIONS: StudentSection[] = [
   'overview',
@@ -67,6 +70,7 @@ const VALID_SECTIONS: StudentSection[] = [
   'schedules',
   'attendance',
   'grades',
+  'apply',
 ];
 
 const SECTION_TITLES: Record<StudentSection, string> = {
@@ -80,6 +84,7 @@ const SECTION_TITLES: Record<StudentSection, string> = {
   schedules: 'Lịch học & thi',
   attendance: 'Chuyên cần',
   grades: 'Điểm số',
+  apply: 'Ứng tuyển GV / Giáo vụ',
 };
 
 function parseStudentSection(raw: string | null): StudentSection {
@@ -286,8 +291,17 @@ export function StudentWorkspacePage() {
       },
       { id: 'attendance', label: 'Chuyên cần', icon: <CheckSquare size={17} weight="bold" /> },
       { id: 'grades', label: 'Điểm số', icon: <Medal size={17} weight="bold" /> },
+      ...(!isAdmin
+        ? [
+            {
+              id: 'apply',
+              label: 'Ứng tuyển GV / Giáo vụ',
+              icon: <Briefcase size={17} weight="bold" />,
+            },
+          ]
+        : []),
     ],
-    [data],
+    [data, isAdmin],
   );
 
   const switchLinks: RolePortalSwitchLink[] = useMemo(() => {
@@ -373,6 +387,8 @@ export function StudentWorkspacePage() {
 
       {activeSection === 'profile' ? (
         <ProfilePanel onProfileUpdated={setProfile} />
+      ) : activeSection === 'apply' && !isAdmin ? (
+        <ApplyRolePanel />
       ) : activeSection === 'mock-test' ? (
         <StudentMockTestView />
       ) : activeSection === 'timetable' ? (

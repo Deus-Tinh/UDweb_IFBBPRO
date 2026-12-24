@@ -144,6 +144,8 @@ try {
     (Join-Path $PSScriptRoot 'test_lh05_adjustments_qa.py'),
     (Join-Path $PSScriptRoot 'test_lh06_timetable_qa.py'),
     (Join-Path $PSScriptRoot 'test_lh07_approval_qa.py'),
+    (Join-Path $PSScriptRoot 'test_lh10_timesheets_qa.py'),
+    (Join-Path $PSScriptRoot 'test_admin01_applications_qa.py'),
     (Join-Path $PSScriptRoot 'test_foundation_step02_qa.py'),
     (Join-Path $PSScriptRoot 'test_hs06_students_excel_qa.py'),
     (Join-Path $PSScriptRoot 'test_kq02_session_logs_qa.py'),

@@ -836,6 +836,10 @@ def main() -> int:
                 "LH09 migration runs twice idempotently, reaches 28 tables, and preserves teacher_leave_requests",
             )
 
+        lh10_mig = versions_mig.with_name("20261223_lh10_teacher_timesheets.sql")
+        execute_sql_file_on_db(target_conn, legacy_db, lh10_mig)
+        admin01_mig = versions_mig.with_name("20261224_admin01_job_applications.sql")
+        execute_sql_file_on_db(target_conn, legacy_db, admin01_mig)
         lh12_mig = versions_mig.with_name("20261223_lh12_teacher_timesheets.sql")
         execute_sql_file_on_db(target_conn, legacy_db, lh12_mig)
         with target_conn.cursor() as cursor:
@@ -845,6 +849,8 @@ def main() -> int:
                    SELECT s.id, 1, 'primary', '2030-05-01 18:00:00', '2030-05-01 19:30:00', 90, 90, 'submitted'
                    FROM schedules s LIMIT 1"""
             )
+        execute_sql_file_on_db(target_conn, legacy_db, lh10_mig)
+        execute_sql_file_on_db(target_conn, legacy_db, admin01_mig)
         execute_sql_file_on_db(target_conn, legacy_db, lh12_mig)
         with target_conn.cursor() as cursor:
             cursor.execute(
@@ -853,8 +859,8 @@ def main() -> int:
                            WHERE table_schema=DATABASE()) AS tables_count"""
             )
             t.assert_true(
-                cursor.fetchone() == {"ts_cnt": 1, "tables_count": 29},
-                "LH12 migration runs twice idempotently, reaches 29 tables, and preserves teacher_timesheets",
+                cursor.fetchone() == {"ts_cnt": 1, "tables_count": 30},
+                "LH10 + ADMIN01 + LH12 migrations run twice idempotently, reach 30 tables, and preserve teacher_timesheets",
             )
     finally:
         if target_conn is not None:

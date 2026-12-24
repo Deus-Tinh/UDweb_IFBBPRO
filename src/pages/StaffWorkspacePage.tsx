@@ -7,6 +7,7 @@ import {
   CalendarCheck,
   CalendarDots,
   ChalkboardTeacher,
+  Clock,
   CreditCard,
   Eye,
   GraduationCap,
@@ -48,6 +49,7 @@ import { StaffAttendanceAlertsPanel } from '@/features/attendance';
 import { ClassLifecyclePanel } from '@/features/classes';
 import { CourseCatalogPanel } from '@/features/courses';
 import { PendingEnrollmentsCard, StaffOverviewView } from '@/features/enrollments';
+import { StaffTimesheetsPanel } from '@/features/teachers';
 import {
   CalendarPanel,
   ClassRoomFields,
@@ -62,9 +64,9 @@ import {
 } from '@/features/schedules';
 import { StudentDirectoryPanel } from '@/features/students';
 import {
+  TeacherActualHoursPanel,
   TeacherCatalogPanel,
   TeacherLeaveRequestsPanel,
-  TeacherTimesheetsPanel,
 } from '@/features/teachers';
 import { RolePortalShell } from '@/layouts';
 import type { RolePortalNavItem, RolePortalSwitchLink } from '@/layouts';
@@ -83,6 +85,7 @@ type StaffSection =
   | 'rules'
   | 'timetable'
   | 'schedules'
+  | 'timesheets'
   | 'tuition';
 
 const VALID_SECTIONS: StaffSection[] = [
@@ -97,6 +100,7 @@ const VALID_SECTIONS: StaffSection[] = [
   'rules',
   'timetable',
   'schedules',
+  'timesheets',
   'tuition',
 ];
 
@@ -104,7 +108,7 @@ const SECTION_TITLES: Record<StaffSection, string> = {
   overview: 'Tổng quan',
   profile: 'Hồ sơ cá nhân',
   students: 'Hồ sơ học viên',
-  teachers: 'Danh mục giảng viên',
+  teachers: 'Giảng viên phụ trách',
   courses: 'Khóa học & Đánh giá',
   classes: 'Mở lớp & Ghi danh',
   facilities: 'Cơ sở & phòng học',
@@ -112,6 +116,7 @@ const SECTION_TITLES: Record<StaffSection, string> = {
   rules: 'Điều kiện xếp lịch',
   timetable: 'Thời khóa biểu',
   schedules: 'Xếp lịch học',
+  timesheets: 'Chấm công giáo viên',
   tuition: 'Thu học phí & Hoàn tiền',
 };
 
@@ -383,6 +388,11 @@ export function StaffWorkspacePage() {
   const maxRefundableAmount = selectedRefundInvoice
     ? getRefundableBalance(selectedRefundInvoice)
     : 0;
+  const selectedClassTeacher = data?.teachers.find((t) => t.id === classForm.teacherId);
+  const teacherMatchesCourse =
+    !selectedClassTeacher ||
+    !selectedClassTeacher.courseIds?.length ||
+    selectedClassTeacher.courseIds.includes(classForm.courseId);
 
   const navItems: RolePortalNavItem[] = useMemo(
     () => [
@@ -396,7 +406,7 @@ export function StaffWorkspacePage() {
       },
       {
         id: 'teachers',
-        label: 'Danh mục giảng viên',
+        label: 'Giảng viên phụ trách',
         icon: <UsersThree size={17} weight="bold" />,
         badge: data?.teachers.length || undefined,
       },
@@ -433,6 +443,11 @@ export function StaffWorkspacePage() {
         label: 'Xếp lịch học',
         icon: <CalendarCheck size={17} weight="bold" />,
         badge: data?.schedules.length || undefined,
+      },
+      {
+        id: 'timesheets',
+        label: 'Chấm công giáo viên',
+        icon: <Clock size={17} weight="bold" />,
       },
       {
         id: 'tuition',
@@ -526,7 +541,7 @@ export function StaffWorkspacePage() {
           {activeSection === 'rules' && <ScheduleRulesPanel />}
           {activeSection === 'teachers' && (
             <div className="rp-stack">
-              <TeacherTimesheetsPanel mode="staff" onDataChanged={() => void loadOverview()} />
+              <TeacherActualHoursPanel mode="staff" onDataChanged={() => void loadOverview()} />
               <TeacherLeaveRequestsPanel mode="staff" onDataChanged={() => void loadOverview()} />
               <TeacherCatalogPanel onDataChanged={() => void loadOverview()} />
             </div>
@@ -586,10 +601,24 @@ export function StaffWorkspacePage() {
                       >
                         {data.teachers.map((t) => (
                           <option key={t.id} value={t.id}>
-                            {t.teacherCode} — {t.fullName}
+                            {t.teacherCode} — {t.fullName} ({t.specialization})
                           </option>
                         ))}
                       </select>
+                      {selectedClassTeacher && (
+                        <p
+                          className={teacherMatchesCourse ? 'rp-muted' : 'rp-alert rp-alert--error'}
+                          style={{ marginTop: '0.35rem', marginBottom: 0 }}
+                        >
+                          Chuyên môn: <strong>{selectedClassTeacher.specialization}</strong> • Khóa
+                          được dạy:{' '}
+                          {selectedClassTeacher.courseCodes?.length
+                            ? selectedClassTeacher.courseCodes.join(', ')
+                            : 'Theo phân công của lớp'}
+                          {!teacherMatchesCourse &&
+                            ' — Giáo viên này chưa được cấu hình phụ trách khóa học đang chọn.'}
+                        </p>
+                      )}
                     </div>
                     <div className="rp-form-grid">
                       <ClassRoomFields />
@@ -616,6 +645,79 @@ export function StaffWorkspacePage() {
                   onDataChanged={() => void loadOverview()}
                 />
               </div>
+            </div>
+          )}
+
+          {activeSection === 'teachers' && (
+            <div className="rp-card rp-stack">
+              <div className="rp-card__head" style={{ marginBottom: 0 }}>
+                <div>
+                  <h2>Danh sách giảng viên phụ trách ({data.teachers.length})</h2>
+                  <p className="rp-muted" style={{ marginTop: '0.2rem' }}>
+                    Chỉ hiển thị chuyên môn và khóa được phép dạy để phục vụ mở lớp, xếp lịch. Chứng
+                    chỉ, hồ sơ ứng tuyển và thông tin cá nhân chỉ Admin có quyền xem.
+                  </p>
+                </div>
+              </div>
+              {data.teachers.length === 0 ? (
+                <div className="rp-empty-box">Chưa có giáo viên nào đang hoạt động.</div>
+              ) : (
+                <div className="rp-table-wrap">
+                  <table className="rp-table">
+                    <thead>
+                      <tr>
+                        <th>Mã GV</th>
+                        <th>Họ tên</th>
+                        <th>Chuyên môn giảng dạy</th>
+                        <th>Khóa được phép dạy</th>
+                        <th>Lớp đang phụ trách</th>
+                        <th>Trạng thái</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.teachers.map((t) => {
+                        const assignedClasses = data.classes.filter((c) => c.teacherId === t.id);
+                        return (
+                          <tr key={t.id}>
+                            <td>
+                              <code>{t.teacherCode}</code>
+                            </td>
+                            <td>
+                              <strong>{t.fullName}</strong>
+                            </td>
+                            <td>{t.specialization}</td>
+                            <td>
+                              {t.courseCodes?.length ? (
+                                t.courseCodes.map((code) => (
+                                  <code key={code} style={{ marginRight: '0.35rem' }}>
+                                    {code}
+                                  </code>
+                                ))
+                              ) : (
+                                <span className="rp-muted">Theo phân công của lớp</span>
+                              )}
+                            </td>
+                            <td>
+                              {assignedClasses.length > 0 ? (
+                                assignedClasses.map((c) => (
+                                  <code key={c.id} style={{ marginRight: '0.35rem' }}>
+                                    {c.classCode}
+                                  </code>
+                                ))
+                              ) : (
+                                <span className="rp-muted">Chưa gán lớp</span>
+                              )}
+                            </td>
+                            <td>
+                              <span className="rp-status rp-status--ok">Đang hoạt động</span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           )}
 
@@ -740,6 +842,8 @@ export function StaffWorkspacePage() {
               )}
             </div>
           )}
+
+          {activeSection === 'timesheets' && <StaffTimesheetsPanel canWrite={role === 'staff'} />}
 
           {activeSection === 'tuition' && (
             <div className="rp-stack">

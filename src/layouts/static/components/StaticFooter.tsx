@@ -76,15 +76,14 @@ export function StaticFooter() {
       <div className="portal-container portal-footer__body">
         <div className="portal-footer__grid">
           <div className="portal-footer__col">
-            <div className="portal-footer__brand">
-              <span className="portal-brand__mark" aria-hidden="true">
-                IF
-              </span>
-              <div>
-                <strong className="portal-footer__brand-name">{BRAND_CONTACT.brandFull}</strong>
-                <span className="portal-footer__brand-sub">{BRAND_CONTACT.subBrand}</span>
-              </div>
-            </div>
+            <Link to={ROUTES.HOME} className="portal-footer__brand">
+              <img
+                src="/images/ifbbpro-logo.svg#inverse"
+                width="258"
+                height="80"
+                alt={BRAND_CONTACT.brandFull}
+              />
+            </Link>
             <p className="portal-footer__desc">
               Đơn vị đào tạo ngoại ngữ thực hành và tổ chức đánh giá năng lực chuẩn hóa. Hệ thống
               quản lý học vụ đồng bộ sẵn sàng kết nối cơ sở dữ liệu MySQL trên XAMPP.

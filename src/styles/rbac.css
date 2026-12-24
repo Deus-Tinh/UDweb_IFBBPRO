@@ -64,19 +64,6 @@
   color: #ffffff;
 }
 
-.rbac-brand__mark {
-  width: 32px;
-  height: 32px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background-color: #0d5ef4;
-  color: #ffffff;
-  border-radius: var(--rbac-radius);
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 0.85rem;
-}
-
 .rbac-nav {
   display: flex;
   align-items: center;

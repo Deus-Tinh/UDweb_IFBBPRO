@@ -1,132 +1,93 @@
-import { useEffect, useState } from 'react';
-import type { FormEvent } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { HttpClientError } from '@/shared/services';
-import {
-  decideTeacherTimesheet,
-  fetchTeacherHoursSummary,
-  fetchTeacherTimesheets,
-  submitScheduleTimesheet,
-} from '../services/teacherTimesheetsApi';
+import { fetchTeacherTimesheets, submitTeacherTimesheetCheckIn } from '../services/timesheets';
 import type {
-  TeacherHoursSummaryResponse,
-  TeacherTimesheetListResponse,
-  TimesheetStatus,
-} from '../types/teacherTimesheets.types';
+  TeacherTimesheetsData,
+  TimesheetAttendanceStatus,
+  TimesheetWorkflowStatus,
+} from '../types/timesheets';
 
-const STATUS_LABELS: Record<TimesheetStatus, string> = {
-  draft: 'Nháp',
-  submitted: 'Chờ duyệt công',
-  approved: 'Đã duyệt công',
-  rejected: 'Cần bổ sung',
+const ATT_LABELS: Record<TimesheetAttendanceStatus, string> = {
+  present: 'Có mặt',
+  late: 'Đi trễ',
+  absent: 'Vắng',
 };
 
-export interface TeacherTimesheetScheduleOption {
-  id: number;
-  scheduleCode: string;
-  title: string;
-  eventDate: string;
-  timeSlot: string;
-  sessionStatus?: string;
-}
+const STATUS_META: Record<TimesheetWorkflowStatus, { label: string; cls: string }> = {
+  submitted: { label: 'Đã check-in (chờ GVụ)', cls: 'rp-status--warn' },
+  confirmed: { label: 'GVụ xác nhận (chờ Admin)', cls: 'rp-status--info' },
+  approved: { label: 'Đã duyệt chốt', cls: 'rp-status--ok' },
+  rejected: { label: 'Bị từ chối', cls: 'rp-status--danger' },
+};
 
-export interface TeacherTimesheetsPanelProps {
-  mode: 'teacher' | 'staff';
-  schedules?: TeacherTimesheetScheduleOption[];
-  onDataChanged?: () => void;
-}
-
-export function TeacherTimesheetsPanel({
-  mode,
-  schedules = [],
-  onDataChanged,
-}: TeacherTimesheetsPanelProps) {
-  const [statusFilter, setStatusFilter] = useState<TimesheetStatus | 'all'>('all');
-  const [listData, setListData] = useState<TeacherTimesheetListResponse | null>(null);
-  const [summaryData, setSummaryData] = useState<TeacherHoursSummaryResponse | null>(null);
+export function TeacherTimesheetsPanel() {
+  const [data, setData] = useState<TeacherTimesheetsData | null>(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [reloadTick, setReloadTick] = useState(0);
+  const [submittingId, setSubmittingId] = useState<number | null>(null);
 
-  const [selectedScheduleId, setSelectedScheduleId] = useState<string>('');
-  const [checkInAt, setCheckInAt] = useState('2026-12-23T18:00');
-  const [checkOutAt, setCheckOutAt] = useState('2026-12-23T19:30');
-  const [teacherNote, setTeacherNote] = useState('');
-  const [reviewNotes, setReviewNotes] = useState<Record<number, string>>({});
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      setData(await fetchTeacherTimesheets());
+    } catch (err) {
+      setError(err instanceof HttpClientError ? err.message : 'Không tải được bảng công cá nhân.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([fetchTeacherTimesheets({ status: statusFilter }), fetchTeacherHoursSummary()])
-      .then(([tsRes, sumRes]) => {
-        if (cancelled) return;
-        setListData(tsRes);
-        setSummaryData(sumRes);
-        setError(null);
+    void fetchTeacherTimesheets()
+      .then((res) => {
+        if (!cancelled) {
+          setData(res);
+          setError(null);
+        }
       })
       .catch((err: unknown) => {
-        if (cancelled) return;
-        setError(
-          err instanceof HttpClientError
-            ? err.message
-            : 'Không tải được dữ liệu chấm công giờ dạy.',
-        );
+        if (!cancelled) {
+          setError(
+            err instanceof HttpClientError ? err.message : 'Không tải được bảng công cá nhân.',
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoading(false);
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, [statusFilter, reloadTick]);
+  }, []);
 
-  const activeSchedules = schedules.filter(
-    (s) => s.sessionStatus !== 'cancelled' && s.sessionStatus !== 'rescheduled',
-  );
-
-  const handleSubmitTimesheet = async (e: FormEvent) => {
-    e.preventDefault();
-    const sid = Number(selectedScheduleId);
-    if (!sid) {
-      setError('Vui lòng chọn buổi học để ghi giờ vào / ra.');
-      return;
-    }
-    setSubmitting(true);
-    setError(null);
+  const handleCheckIn = async (scheduleId: number) => {
+    if (submittingId !== null) return;
     setNotice(null);
+    setError(null);
+    setSubmittingId(scheduleId);
     try {
-      const res = await submitScheduleTimesheet(sid, {
-        checkInAt: checkInAt.replace('T', ' '),
-        checkOutAt: checkOutAt.replace('T', ' '),
-        teacherNote: teacherNote || undefined,
-      });
-      setNotice(res.message);
-      setTeacherNote('');
-      setReloadTick((t) => t + 1);
-      onDataChanged?.();
-    } catch (err: unknown) {
-      setError(err instanceof HttpClientError ? err.message : 'Không thể ghi nhận giờ thực dạy.');
+      const msg = await submitTeacherTimesheetCheckIn(scheduleId);
+      setNotice(msg);
+      await load();
+    } catch (err) {
+      setError(err instanceof HttpClientError ? err.message : 'Check-in giảng dạy thất bại.');
     } finally {
-      setSubmitting(false);
+      setSubmittingId(null);
     }
   };
 
-  const handleDecision = async (timesheetId: number, decision: 'approved' | 'rejected') => {
-    const note = (reviewNotes[timesheetId] ?? '').trim();
-    if (decision === 'rejected' && note.length < 5) {
-      setError('Vui lòng nhập lý do từ chối chấm công (tối thiểu 5 ký tự).');
-      return;
-    }
-    setError(null);
-    setNotice(null);
-    try {
-      const res = await decideTeacherTimesheet(timesheetId, {
-        decision,
-        reviewNote: note || undefined,
-      });
-      setNotice(res.message);
-      setReloadTick((t) => t + 1);
-      onDataChanged?.();
-    } catch (err: unknown) {
-      setError(err instanceof HttpClientError ? err.message : 'Không thể xử lý bản chấm công.');
-    }
-  };
+  if (loading) {
+    return (
+      <div className="rp-card" role="status">
+        Đang tải bảng chấm công cá nhân...
+      </div>
+    );
+  }
 
   return (
     <div className="rp-stack">
@@ -141,248 +102,126 @@ export function TeacherTimesheetsPanel({
         </p>
       )}
 
-      {mode === 'teacher' && (
-        <div className="rp-card rp-stack">
-          <h2>Ghi giờ vào / ra lớp thực tế (LH12)</h2>
-          <p className="rp-muted">
-            Chỉ giáo viên trực tiếp đứng lớp (GV chính hoặc GV dạy thay) ghi giờ vào/ra. Giáo vụ sẽ
-            đối chiếu với Sổ đầu bài (KQ02) để duyệt công. Giờ dạy tách biệt hoàn toàn khỏi điểm
-            danh học viên và nghỉ phép.
-          </p>
-          <form className="rp-form" onSubmit={(e) => void handleSubmitTimesheet(e)}>
-            <div className="rp-field">
-              <label htmlFor="lh12-schedule">Buổi học đã dạy *</label>
-              <select
-                id="lh12-schedule"
-                value={selectedScheduleId}
-                onChange={(e) => setSelectedScheduleId(e.target.value)}
-                required
-              >
-                <option value="">-- Chọn buổi học thực dạy --</option>
-                {activeSchedules.map((sch) => (
-                  <option key={sch.id} value={sch.id}>
-                    {sch.scheduleCode} • {sch.eventDate} ({sch.timeSlot}) — {sch.title}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="rp-form-grid">
-              <div className="rp-field">
-                <label htmlFor="lh12-in">Giờ vào lớp thực tế *</label>
-                <input
-                  id="lh12-in"
-                  type="datetime-local"
-                  value={checkInAt}
-                  onChange={(e) => setCheckInAt(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="rp-field">
-                <label htmlFor="lh12-out">Giờ ra lớp thực tế *</label>
-                <input
-                  id="lh12-out"
-                  type="datetime-local"
-                  value={checkOutAt}
-                  onChange={(e) => setCheckOutAt(e.target.value)}
-                  required
-                />
-              </div>
-            </div>
-            <div className="rp-field">
-              <label htmlFor="lh12-note">Ghi chú chấm công</label>
-              <input
-                id="lh12-note"
-                value={teacherNote}
-                onChange={(e) => setTeacherNote(e.target.value)}
-                placeholder="VD: Dạy thay cô Lan, hoàn thành đủ 90 phút và đã ghi sổ đầu bài"
-              />
-            </div>
-            <button type="submit" className="rp-btn rp-btn--primary" disabled={submitting}>
-              {submitting ? 'Đang gửi...' : 'Gửi chấm công giờ thực dạy'}
-            </button>
-          </form>
-        </div>
-      )}
-
-      {summaryData && summaryData.items.length > 0 && (
-        <div className="rp-card rp-stack">
-          <h3>
-            Tổng hợp giờ thực dạy đã duyệt (LH12) — Tổng:{' '}
-            <code>{summaryData.totalApprovedMinutes} phút</code> ({summaryData.totalApprovedHours}{' '}
-            giờ)
-          </h3>
-          <div className="rp-table-wrap">
-            <table className="rp-table">
-              <thead>
-                <tr>
-                  <th>Giảng viên</th>
-                  <th>Buổi đã duyệt / Chờ duyệt</th>
-                  <th>Giờ dạy chính (phút)</th>
-                  <th>Giờ dạy thay (phút)</th>
-                  <th>Tổng giờ thực dạy</th>
-                </tr>
-              </thead>
-              <tbody>
-                {summaryData.items.map((row) => (
-                  <tr key={row.teacherId}>
-                    <td>
-                      <code>{row.teacherCode}</code> — <strong>{row.teacherName}</strong>
-                    </td>
-                    <td>
-                      {row.approvedSessionsCount} duyệt · {row.pendingSessionsCount} chờ
-                    </td>
-                    <td>{row.primaryMinutes} phút</td>
-                    <td>{row.substituteMinutes} phút</td>
-                    <td>
-                      <strong>
-                        {row.totalApprovedMinutes} phút ({row.totalApprovedHours}h)
-                      </strong>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      {data && (
+        <div className="rp-three-col">
+          <div className="rp-card">
+            <div className="rp-muted">Giờ đã duyệt chốt</div>
+            <strong style={{ fontSize: '1.35rem' }}>
+              {data.summary.totalApprovedMinutes} phút
+            </strong>
+            <div className="rp-muted">{data.summary.countApproved} buổi đã duyệt</div>
+          </div>
+          <div className="rp-card">
+            <div className="rp-muted">Chờ Admin duyệt</div>
+            <strong style={{ fontSize: '1.35rem' }}>
+              {data.summary.totalConfirmedMinutes} phút
+            </strong>
+          </div>
+          <div className="rp-card">
+            <div className="rp-muted">Đã check-in (chờ GVụ)</div>
+            <strong style={{ fontSize: '1.35rem' }}>
+              {data.summary.totalSubmittedMinutes} phút
+            </strong>
+            <div className="rp-muted">{data.summary.countPending} buổi đang chờ xử lý</div>
           </div>
         </div>
       )}
 
       <div className="rp-card rp-stack">
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: 12,
-          }}
-        >
+        <div className="rp-card__head" style={{ marginBottom: 0 }}>
           <div>
-            <h2>
-              {mode === 'staff'
-                ? 'Đối chiếu & Duyệt công giảng dạy (LH12 · Quy tắc 14)'
-                : 'Bảng chấm công các buổi đã gửi'}
-            </h2>
-            {listData && (
-              <p className="rp-muted">
-                Chờ duyệt: <strong>{listData.summary.submittedCount}</strong> · Đã duyệt:{' '}
-                <strong>{listData.summary.approvedCount}</strong> · Từ chối:{' '}
-                <strong>{listData.summary.rejectedCount}</strong> · Tổng phút đã duyệt:{' '}
-                <strong>{listData.summary.totalApprovedMinutes} phút</strong>
-              </p>
-            )}
+            <h2>Chấm công giảng dạy của tôi</h2>
+            <p className="rp-muted" style={{ marginTop: '0.2rem' }}>
+              Check-in mở từ trước giờ học 30 phút. Sau khi gửi, Giáo vụ sẽ đối soát xác nhận và
+              Admin duyệt chốt bảng công.
+            </p>
           </div>
-          <select
-            aria-label="Lọc trạng thái chấm công"
-            className="rp-select-inline"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as TimesheetStatus | 'all')}
+          <button
+            type="button"
+            className="rp-btn rp-btn--outline rp-btn--sm"
+            onClick={() => void load()}
           >
-            <option value="all">Tất cả trạng thái</option>
-            <option value="submitted">Chờ duyệt công</option>
-            <option value="approved">Đã duyệt công</option>
-            <option value="rejected">Cần bổ sung</option>
-          </select>
+            Tải lại
+          </button>
         </div>
 
-        {!listData ? (
-          <p className="rp-muted">Đang tải danh sách chấm công...</p>
-        ) : listData.items.length === 0 ? (
-          <p className="rp-muted">Chưa có bản chấm công nào theo bộ lọc hiện tại.</p>
+        {!data || data.sessions.length === 0 ? (
+          <div className="rp-empty-box">Chưa có buổi dạy nào được phân công cho bạn.</div>
         ) : (
           <div className="rp-table-wrap">
             <table className="rp-table">
               <thead>
                 <tr>
-                  <th>Buổi học &amp; Người thực dạy</th>
-                  <th>Giờ vào / ra &amp; Phút dạy</th>
-                  <th>Đối chiếu Sổ đầu bài (KQ02)</th>
-                  <th>Trạng thái</th>
-                  {mode === 'staff' && <th>Duyệt công</th>}
+                  <th>Lớp</th>
+                  <th>Buổi học</th>
+                  <th>Ngày / Ca</th>
+                  <th>Thời lượng</th>
+                  <th>Điểm danh GV</th>
+                  <th>Trạng thái công</th>
+                  <th>Thao tác</th>
                 </tr>
               </thead>
               <tbody>
-                {listData.items.map((ts) => (
-                  <tr key={ts.id}>
-                    <td>
-                      <code>{ts.classCode}</code> · <code>{ts.scheduleCode}</code>
-                      <div>
-                        <strong>{ts.teacherName}</strong> (
-                        {ts.assignmentRole === 'substitute' ? 'Dạy thay' : 'GV chính'})
-                      </div>
-                      <div className="rp-muted">
-                        {ts.eventDate} • {ts.timeSlot}
-                      </div>
-                    </td>
-                    <td>
-                      <div>
-                        {ts.checkInAt} → {ts.checkOutAt}
-                      </div>
-                      <div>
-                        <strong>{ts.taughtMinutes} phút</strong> (lịch: {ts.scheduledMinutes} phút)
-                      </div>
-                      {ts.teacherNote && <div className="rp-muted">{ts.teacherNote}</div>}
-                    </td>
-                    <td>
-                      {ts.hasSessionLog ? (
-                        <span className="rp-status rp-status--ok">
-                          Có sổ đầu bài: {ts.sessionLogTopic}
-                        </span>
-                      ) : (
-                        <span className="rp-status rp-status--absent_unexcused">
-                          Thiếu sổ đầu bài (Chưa đủ điều kiện duyệt)
-                        </span>
-                      )}
-                    </td>
-                    <td>
-                      <span
-                        className={`rp-status ${
-                          ts.status === 'approved'
-                            ? 'rp-status--ok'
-                            : ts.status === 'submitted'
-                              ? 'rp-status--late'
-                              : 'rp-status--absent_unexcused'
-                        }`}
-                      >
-                        {STATUS_LABELS[ts.status]}
-                      </span>
-                      {ts.reviewNote && <div className="rp-muted">{ts.reviewNote}</div>}
-                    </td>
-                    {mode === 'staff' && (
+                {data.sessions.map((row) => {
+                  const statusMeta = row.timesheetStatus ? STATUS_META[row.timesheetStatus] : null;
+                  return (
+                    <tr key={row.scheduleId}>
                       <td>
-                        {ts.status === 'submitted' ? (
-                          <div className="rp-stack">
-                            <input
-                              type="text"
-                              placeholder="Ghi chú duyệt / lý do từ chối..."
-                              value={reviewNotes[ts.id] ?? ''}
-                              onChange={(e) =>
-                                setReviewNotes((prev) => ({ ...prev, [ts.id]: e.target.value }))
-                              }
-                            />
-                            <button
-                              type="button"
-                              className="rp-btn rp-btn--primary rp-btn--sm"
-                              onClick={() => void handleDecision(ts.id, 'approved')}
-                            >
-                              Duyệt công ({ts.taughtMinutes}p)
-                            </button>
-                            <button
-                              type="button"
-                              className="rp-btn rp-btn--danger rp-btn--sm"
-                              onClick={() => void handleDecision(ts.id, 'rejected')}
-                            >
-                              Từ chối
-                            </button>
-                          </div>
+                        <code>{row.classCode}</code>
+                        {row.isSubstitute && <div className="rp-muted">Dạy thay</div>}
+                      </td>
+                      <td>
+                        <div>{row.title}</div>
+                        {row.decisionReason && (
+                          <div className="rp-muted">Lý do từ chối: {row.decisionReason}</div>
+                        )}
+                      </td>
+                      <td>
+                        <strong>{row.eventDate}</strong> — {row.timeSlot}
+                      </td>
+                      <td>
+                        {row.taughtMinutes !== null
+                          ? `${row.taughtMinutes} phút`
+                          : `${row.scheduledMinutes} phút (dự kiến)`}
+                      </td>
+                      <td>{row.attendanceStatus ? ATT_LABELS[row.attendanceStatus] : '—'}</td>
+                      <td>
+                        {statusMeta ? (
+                          <span className={`rp-status ${statusMeta.cls}`}>{statusMeta.label}</span>
+                        ) : (
+                          <span className="rp-muted">Chưa check-in</span>
+                        )}
+                      </td>
+                      <td>
+                        {row.canCheckInTeaching ? (
+                          <button
+                            type="button"
+                            className="rp-btn rp-btn--primary rp-btn--sm"
+                            disabled={submittingId !== null}
+                            onClick={() => void handleCheckIn(row.scheduleId)}
+                          >
+                            {submittingId === row.scheduleId
+                              ? 'Đang gửi...'
+                              : row.timesheetStatus === 'rejected'
+                                ? 'Gửi lại check-in'
+                                : 'Check-in giảng dạy'}
+                          </button>
                         ) : (
                           <span className="rp-muted">
-                            {ts.reviewedByName ? `Đã xử lý bởi ${ts.reviewedByName}` : '—'}
+                            {row.timesheetStatus
+                              ? 'Đã ghi nhận'
+                              : row.sessionStatus === 'cancelled' ||
+                                  row.sessionStatus === 'rescheduled'
+                                ? 'Buổi hủy/dời'
+                                : row.isLocked
+                                  ? 'Đã khóa'
+                                  : 'Chưa đến giờ'}
                           </span>
                         )}
                       </td>
-                    )}
-                  </tr>
-                ))}
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

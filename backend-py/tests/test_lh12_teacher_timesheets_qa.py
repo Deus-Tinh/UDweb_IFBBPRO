@@ -164,6 +164,16 @@ def main() -> int:
         day_row = query_one(t.conn, "SELECT DATE_FORMAT(DATE(NOW()), '%Y-%m-%d') AS today")
         today = str(day_row["today"])
 
+        # Capture baseline summary for seeded Teacher A so suite is order-independent after LH10
+        base_a_res = call_api(
+            t, "staff", "GET", f"/teacher-timesheets/summary?teacherId={t.teacher_id}", 200
+        )
+        base_a = base_a_res["items"][0]
+        base_a_primary = int(base_a["primaryMinutes"])
+        base_a_sub = int(base_a["substituteMinutes"])
+        base_a_total = int(base_a["totalApprovedMinutes"])
+        base_a_sessions = int(base_a["approvedSessionsCount"])
+
         # ------------------------------------------------------------------
         # 1. RBAC & Validation Checks
         # ------------------------------------------------------------------
@@ -459,12 +469,11 @@ def main() -> int:
         a_row = sum_a_staff["items"][0]
         t.assert_true(
             a_row["teacherId"] == t.teacher_id
-            and a_row["approvedSessionsCount"] == 1
-            and a_row["primaryMinutes"] == 120
-            and a_row["substituteMinutes"] == 0
-            and a_row["totalApprovedMinutes"] == 120
-            and a_row["totalApprovedHours"] == 2.0,
-            f"Rule 14 summary: Teacher A gets 120 primary min (0 for substituted S_SUB, 0 for cancelled, 0 for leave): {a_row}",
+            and (a_row["approvedSessionsCount"] - base_a_sessions) == 1
+            and (a_row["primaryMinutes"] - base_a_primary) == 120
+            and (a_row["substituteMinutes"] - base_a_sub) == 0
+            and (a_row["totalApprovedMinutes"] - base_a_total) == 120,
+            f"Rule 14 summary: Teacher A gains +120 primary min (0 for substituted S_SUB, 0 for cancelled, 0 for leave): {a_row}",
         )
 
         # Anti-IDOR: Teacher B passing ?teacherId=TeacherA still ONLY receives Teacher B!

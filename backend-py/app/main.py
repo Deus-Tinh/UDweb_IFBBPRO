@@ -17,6 +17,7 @@ from app.db import create_connection, query_scalar
 from app.responses import ApiError, error_response, success_response
 from app.routes import (
     admin,
+    applications,
     attendance_analytics,
     auth,
     foundation,
@@ -29,6 +30,7 @@ from app.routes import (
     teacher,
     teacher_leaves,
     teacher_timesheets,
+    timesheets,
     timetable,
 )
 
@@ -165,6 +167,7 @@ app.include_router(auth.router)
 app.include_router(students_io.router)
 app.include_router(foundation.router)
 app.include_router(admin.router)
+app.include_router(applications.router)
 app.include_router(staff.router)
 app.include_router(schedule_rules.router)
 app.include_router(schedule_adjustments.router)
@@ -173,5 +176,6 @@ app.include_router(session_logs.router)
 app.include_router(attendance_analytics.router)
 app.include_router(teacher_leaves.router)
 app.include_router(teacher_timesheets.router)
+app.include_router(timesheets.router)
 app.include_router(teacher.router)
 app.include_router(student.router)

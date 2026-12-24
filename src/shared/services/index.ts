@@ -1,6 +1,7 @@
 export {
   HttpClientError,
   httpDownload,
+  httpDownloadBlob,
   httpRequest,
   registerAuthTokenProvider,
 } from './httpClient';

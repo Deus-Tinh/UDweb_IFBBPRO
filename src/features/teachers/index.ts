@@ -1,5 +1,12 @@
 export const TEACHERS_FEATURE_KEY = 'teachers' as const;
 
+export { AdminTimesheetsPanel } from './components/AdminTimesheetsPanel';
+export { StaffTimesheetsPanel } from './components/StaffTimesheetsPanel';
+export { TeacherActualHoursPanel } from './components/TeacherActualHoursPanel';
+export type {
+  TeacherActualHoursPanelProps,
+  TeacherTimesheetScheduleOption,
+} from './components/TeacherActualHoursPanel';
 export { TeacherCatalogPanel } from './components/TeacherCatalogPanel';
 export type { TeacherCatalogPanelProps } from './components/TeacherCatalogPanel';
 export { TeacherLeaveRequestsPanel } from './components/TeacherLeaveRequestsPanel';
@@ -7,10 +14,6 @@ export type { TeacherLeaveRequestsPanelProps } from './components/TeacherLeaveRe
 export { TeacherOverviewView } from './components/TeacherOverviewView';
 export type { TeacherOverviewViewProps } from './components/TeacherOverviewView';
 export { TeacherTimesheetsPanel } from './components/TeacherTimesheetsPanel';
-export type {
-  TeacherTimesheetScheduleOption,
-  TeacherTimesheetsPanelProps,
-} from './components/TeacherTimesheetsPanel';
 export {
   cancelTeacherLeave,
   createTeacherLeave,
@@ -41,3 +44,4 @@ export type {
   TeacherTimesheetRow,
   TimesheetStatus,
 } from './types/teacherTimesheets.types';
+export type * from './types/timesheets';

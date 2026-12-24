@@ -93,6 +93,10 @@ export interface AdminUserRow {
   teacherCode?: string | null;
   studentId?: number | null;
   studentCode?: string | null;
+  phone?: string | null;
+  department?: string | null;
+  address?: string | null;
+  bio?: string | null;
   createdAt: string;
 }
 
@@ -171,6 +175,7 @@ export interface OpenClassCatalogRow {
   promoFee: number;
   discountPercent: number;
   teacherName: string | null;
+  teacherSpecialization?: string | null;
   room: string;
   campus: string;
   startDate: string;
@@ -260,6 +265,7 @@ export interface ClassOverviewRow {
   classCode: string;
   courseTitle: string;
   teacherName: string | null;
+  teacherSpecialization?: string | null;
   room: string;
   campus: string;
   startDate: string;
@@ -278,6 +284,11 @@ export interface TeacherSummaryRow {
   email?: string;
   phone?: string;
   specialization: string;
+  qualification?: string | null;
+  address?: string | null;
+  bio?: string | null;
+  courseIds?: number[];
+  courseCodes?: string[];
   isActive?: number | boolean;
 }
 
@@ -410,6 +421,7 @@ export interface AdminOverviewData {
     studentsCount: number;
     schedulesCount: number;
     pendingRefundsCount: number;
+    pendingApplicationsCount?: number;
     auditLogsCount: number;
   };
   users: AdminUserRow[];

@@ -1,6 +1,6 @@
 import { createBrowserRouter } from 'react-router-dom';
 import { ProtectedRoute, WORKSPACE_ROUTE_ROLES } from '@/features/auth';
-import { MainLayout, WorkspaceLayout } from '@/layouts';
+import { MainLayout } from '@/layouts';
 import { AdminWorkspacePage } from '@/pages/AdminWorkspacePage';
 import { ArchitecturePage } from '@/pages/ArchitecturePage';
 import { ForbiddenPage } from '@/pages/ForbiddenPage';
@@ -67,13 +67,8 @@ export const router = createBrowserRouter([
     element: <ProtectedRoute allowedRoles={WORKSPACE_ROUTE_ROLES.admin} />,
     children: [
       {
-        element: <WorkspaceLayout />,
-        children: [
-          {
-            index: true,
-            element: <AdminWorkspacePage />,
-          },
-        ],
+        index: true,
+        element: <AdminWorkspacePage />,
       },
     ],
   },
