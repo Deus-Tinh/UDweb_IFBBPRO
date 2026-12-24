@@ -15,7 +15,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.config import load_app_config, validate_runtime_config
 from app.db import create_connection, query_scalar
 from app.responses import ApiError, error_response, success_response
-from app.routes import admin, auth, schedule_adjustments, schedule_rules, staff, student, teacher, timetable
+from app.routes import admin, applications, auth, schedule_adjustments, schedule_rules, staff, student, teacher, timetable
 
 
 @asynccontextmanager
@@ -147,6 +147,7 @@ def health() -> JSONResponse:
 
 app.include_router(auth.router)
 app.include_router(admin.router)
+app.include_router(applications.router)
 app.include_router(staff.router)
 app.include_router(schedule_rules.router)
 app.include_router(schedule_adjustments.router)
