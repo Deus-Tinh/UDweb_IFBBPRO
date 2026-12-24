@@ -202,6 +202,7 @@ def admin_overview(
             """SELECT u.id, u.email, u.full_name AS fullName, u.role, u.is_active AS isActive,
                       u.account_status AS accountStatus, u.verification_expires_at AS verificationExpiresAt,
                       u.session_version AS sessionVersion, u.created_at AS createdAt,
+                      u.phone, u.department, u.address, u.bio,
                       t.id AS teacherId, t.teacher_code AS teacherCode,
                       s.id AS studentId, s.student_code AS studentCode
                FROM users u
@@ -315,6 +316,11 @@ def admin_overview(
         )
     )
 
+    pending_apps_row = query_one(
+        conn, "SELECT COUNT(*) AS cnt FROM job_applications WHERE status = 'pending'"
+    )
+    pending_apps_count = int((pending_apps_row or {}).get("cnt") or 0)
+
     return success_response(
         {
             "summary": {
@@ -324,6 +330,7 @@ def admin_overview(
                 "studentsCount": len(students),
                 "schedulesCount": len(schedules),
                 "pendingRefundsCount": sum(1 for r in refunds if r["status"] == "pending"),
+                "pendingApplicationsCount": pending_apps_count,
                 "auditLogsCount": len(audit_logs),
             },
             "users": users,
@@ -449,13 +456,20 @@ def admin_update_user_role(
 
             cand = query_one(
                 conn,
-                "SELECT id, user_id, teacher_code FROM teachers WHERE id = %s LIMIT 1 FOR UPDATE",
+                "SELECT id, user_id, teacher_code, is_active FROM teachers WHERE id = %s LIMIT 1 FOR UPDATE",
                 (teacher_profile_id,),
             )
             if cand is None:
                 rollback_tx(conn)
                 raise ApiError(
                     "PROFILE_NOT_FOUND", "Không tìm thấy hồ sơ giảng viên được chọn.", 404
+                )
+            if not bool(cand["is_active"]):
+                rollback_tx(conn)
+                raise ApiError(
+                    "TEACHER_INACTIVE",
+                    "Không thể gắn tài khoản vào hồ sơ giáo viên đang ngừng hoạt động.",
+                    409,
                 )
             if cand["user_id"] is not None and int(cand["user_id"]) != target_id:
                 rollback_tx(conn)

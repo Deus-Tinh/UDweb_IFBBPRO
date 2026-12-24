@@ -145,6 +145,7 @@ try {
     (Join-Path $PSScriptRoot 'test_lh06_timetable_qa.py'),
     (Join-Path $PSScriptRoot 'test_lh07_approval_qa.py'),
     (Join-Path $PSScriptRoot 'test_lh10_timesheets_qa.py'),
+    (Join-Path $PSScriptRoot 'test_admin01_applications_qa.py'),
     (Join-Path $PSScriptRoot 'test_endpoints_smoke.py')
   )
   if (-not $SkipLegacyUpgrade) {

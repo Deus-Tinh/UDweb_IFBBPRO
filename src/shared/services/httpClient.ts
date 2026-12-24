@@ -77,3 +77,36 @@ export async function httpRequest<T>(endpoint: string, options: RequestOptions =
 
   return data as T;
 }
+
+export async function httpDownloadBlob(endpoint: string): Promise<Blob> {
+  const { apiBaseUrl } = getAppConfig();
+  const normalizedBase = apiBaseUrl.replace(/\/+$/, '');
+  const normalizedEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+  const authToken = registeredTokenProvider ? registeredTokenProvider() : null;
+  const headers: Record<string, string> = {};
+  if (authToken) {
+    headers.Authorization = `Bearer ${authToken}`;
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${normalizedBase}${normalizedEndpoint}`, {
+      method: 'GET',
+      headers,
+    });
+  } catch {
+    throw new HttpClientError(`Không kết nối được tới API (${normalizedBase}).`, 0);
+  }
+
+  if (!response.ok) {
+    const isJson = response.headers.get('content-type')?.includes('application/json');
+    const payload = isJson ? ((await response.json()) as ApiErrorPayload) : undefined;
+    throw new HttpClientError(
+      payload?.message || `Không tải được tệp (mã trạng thái ${response.status}).`,
+      response.status,
+      payload,
+    );
+  }
+
+  return response.blob();
+}
