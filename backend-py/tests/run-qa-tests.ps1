@@ -144,6 +144,12 @@ try {
     (Join-Path $PSScriptRoot 'test_lh05_adjustments_qa.py'),
     (Join-Path $PSScriptRoot 'test_lh06_timetable_qa.py'),
     (Join-Path $PSScriptRoot 'test_lh07_approval_qa.py'),
+    (Join-Path $PSScriptRoot 'test_foundation_step02_qa.py'),
+    (Join-Path $PSScriptRoot 'test_hs06_students_excel_qa.py'),
+    (Join-Path $PSScriptRoot 'test_kq02_session_logs_qa.py'),
+    (Join-Path $PSScriptRoot 'test_kq03_attendance_alerts_qa.py'),
+    (Join-Path $PSScriptRoot 'test_lh09_teacher_leaves_qa.py'),
+    (Join-Path $PSScriptRoot 'test_lh12_teacher_timesheets_qa.py'),
     (Join-Path $PSScriptRoot 'test_endpoints_smoke.py')
   )
   if (-not $SkipLegacyUpgrade) {

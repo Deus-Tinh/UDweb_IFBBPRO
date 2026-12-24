@@ -41,6 +41,9 @@ CREATE TABLE IF NOT EXISTS `students` (
   `date_of_birth` DATE NULL,
   `id_card_number` VARCHAR(20) NULL,
   `address` VARCHAR(255) NULL,
+  `guardian_name` VARCHAR(120) NULL,
+  `guardian_phone` VARCHAR(24) NULL,
+  `notes` VARCHAR(500) NULL,
   `status` ENUM('active', 'paused', 'completed', 'inactive') NOT NULL DEFAULT 'active',
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
@@ -92,6 +95,11 @@ CREATE TABLE IF NOT EXISTS `courses` (
   `is_featured` TINYINT(1) NOT NULL DEFAULT 0,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `required_equipment` VARCHAR(500) NOT NULL DEFAULT '',
+  `min_attendance_percent` TINYINT UNSIGNED NOT NULL DEFAULT 80,
+  `passing_score` DECIMAL(4,2) NOT NULL DEFAULT 5.00,
+  `midterm_weight` TINYINT UNSIGNED NOT NULL DEFAULT 40,
+  `final_weight` TINYINT UNSIGNED NOT NULL DEFAULT 60,
+  `session_log_edit_hours` SMALLINT UNSIGNED NOT NULL DEFAULT 48,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_courses_code` (`course_code`),
   KEY `idx_courses_group_featured` (`language_group`, `is_featured`)
@@ -199,6 +207,7 @@ CREATE TABLE IF NOT EXISTS `classes` (
   `start_date` DATE NOT NULL,
   `end_date` DATE NULL,
   `max_students` SMALLINT UNSIGNED NOT NULL DEFAULT 20,
+  `tuition_fee` INT UNSIGNED NULL,
   `status` ENUM('open', 'ongoing', 'completed', 'cancelled') NOT NULL DEFAULT 'open',
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_classes_code` (`class_code`),
@@ -484,4 +493,81 @@ CREATE TABLE IF NOT EXISTS `tuition_payments` (
   CONSTRAINT `fk_tuition_payments_invoice` FOREIGN KEY (`invoice_id`) REFERENCES `tuition_invoices` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_tuition_payments_refund` FOREIGN KEY (`refund_request_id`) REFERENCES `refund_requests` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_tuition_payments_actor` FOREIGN KEY (`actor_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 27. Bang session_logs (KQ02: Noi dung buoi hoc va han sua so dau bai)
+CREATE TABLE IF NOT EXISTS `session_logs` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `schedule_id` INT UNSIGNED NOT NULL,
+  `teacher_id` INT UNSIGNED NULL,
+  `lesson_topic` VARCHAR(180) NOT NULL,
+  `lesson_summary` TEXT NOT NULL,
+  `homework` TEXT NULL,
+  `teacher_notes` TEXT NULL,
+  `edit_deadline_at` DATETIME NOT NULL,
+  `submitted_by_user_id` INT UNSIGNED NULL,
+  `updated_by_user_id` INT UNSIGNED NULL,
+  `override_reason` VARCHAR(255) NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_session_logs_schedule` (`schedule_id`),
+  KEY `idx_session_logs_teacher` (`teacher_id`),
+  KEY `idx_session_logs_deadline` (`edit_deadline_at`),
+  CONSTRAINT `fk_session_logs_schedule` FOREIGN KEY (`schedule_id`) REFERENCES `schedules` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_session_logs_teacher` FOREIGN KEY (`teacher_id`) REFERENCES `teachers` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_session_logs_submitted_by` FOREIGN KEY (`submitted_by_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_session_logs_updated_by` FOREIGN KEY (`updated_by_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 28. Bang teacher_leave_requests (LH09: Don xin nghi day va chan phan cong moi)
+CREATE TABLE IF NOT EXISTS `teacher_leave_requests` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `teacher_id` INT UNSIGNED NOT NULL,
+  `leave_type` ENUM('personal', 'sick', 'annual', 'emergency', 'other') NOT NULL DEFAULT 'personal',
+  `start_at` DATETIME NOT NULL,
+  `end_at` DATETIME NOT NULL,
+  `reason` VARCHAR(500) NOT NULL,
+  `status` ENUM('pending', 'approved', 'rejected', 'cancelled') NOT NULL DEFAULT 'pending',
+  `reviewed_by_user_id` INT UNSIGNED NULL,
+  `reviewed_at` DATETIME NULL,
+  `review_note` VARCHAR(255) NULL,
+  `affected_sessions_count` SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_tlr_teacher_status` (`teacher_id`, `status`),
+  KEY `idx_tlr_teacher_range` (`teacher_id`, `start_at`, `end_at`),
+  KEY `idx_tlr_reviewed_by` (`reviewed_by_user_id`),
+  CONSTRAINT `chk_tlr_time_range` CHECK (`end_at` > `start_at`),
+  CONSTRAINT `fk_tlr_teacher` FOREIGN KEY (`teacher_id`) REFERENCES `teachers` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_tlr_reviewed_by` FOREIGN KEY (`reviewed_by_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 29. Bang teacher_timesheets (LH12: Cham cong va xac nhan gio thuc day)
+CREATE TABLE IF NOT EXISTS `teacher_timesheets` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `schedule_id` INT UNSIGNED NOT NULL,
+  `teacher_id` INT UNSIGNED NOT NULL,
+  `assignment_role` ENUM('primary', 'substitute') NOT NULL DEFAULT 'primary',
+  `check_in_at` DATETIME NOT NULL,
+  `check_out_at` DATETIME NOT NULL,
+  `scheduled_minutes` SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+  `taught_minutes` SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+  `status` ENUM('draft', 'submitted', 'approved', 'rejected') NOT NULL DEFAULT 'submitted',
+  `teacher_note` VARCHAR(255) NULL,
+  `reviewed_by_user_id` INT UNSIGNED NULL,
+  `reviewed_at` DATETIME NULL,
+  `review_note` VARCHAR(255) NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_teacher_timesheets_schedule_teacher` (`schedule_id`, `teacher_id`),
+  KEY `idx_tt_teacher_status` (`teacher_id`, `status`),
+  KEY `idx_tt_schedule` (`schedule_id`),
+  KEY `idx_tt_reviewed_by` (`reviewed_by_user_id`),
+  CONSTRAINT `chk_tt_time_order` CHECK (`check_out_at` > `check_in_at`),
+  CONSTRAINT `fk_tt_schedule` FOREIGN KEY (`schedule_id`) REFERENCES `schedules` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_tt_teacher` FOREIGN KEY (`teacher_id`) REFERENCES `teachers` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_tt_reviewed_by` FOREIGN KEY (`reviewed_by_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

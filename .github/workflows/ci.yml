@@ -1,0 +1,47 @@
+name: CI — Frontend & Python Backend Checks
+
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    name: Frontend (Typecheck, Lint, Format, Build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run build
+
+  backend-python:
+    name: Backend Python FastAPI (Compile & Import Check)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: backend-py/requirements.txt
+      - run: python -m pip install -r backend-py/requirements.txt
+      - run: python -m pip check
+      - run: python -m compileall -q backend-py/app backend-py/scripts backend-py/tests
+      - name: Verify FastAPI app imports cleanly
+        working-directory: backend-py
+        env:
+          IFBBPRO_APP_ENV: test
+        run: python -c "from app.main import app; assert len(app.routes) > 20; print('Routes:', len(app.routes))"

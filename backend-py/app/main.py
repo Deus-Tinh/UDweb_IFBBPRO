@@ -15,7 +15,22 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.config import load_app_config, validate_runtime_config
 from app.db import create_connection, query_scalar
 from app.responses import ApiError, error_response, success_response
-from app.routes import admin, auth, schedule_adjustments, schedule_rules, staff, student, teacher, timetable
+from app.routes import (
+    admin,
+    attendance_analytics,
+    auth,
+    foundation,
+    schedule_adjustments,
+    schedule_rules,
+    session_logs,
+    staff,
+    student,
+    students_io,
+    teacher,
+    teacher_leaves,
+    teacher_timesheets,
+    timetable,
+)
 
 
 @asynccontextmanager
@@ -38,6 +53,7 @@ app.add_middleware(
     allow_origins=_cors_origins,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization"],
+    expose_headers=["Content-Disposition"],
     max_age=86400,
 )
 
@@ -146,10 +162,16 @@ def health() -> JSONResponse:
 
 
 app.include_router(auth.router)
+app.include_router(students_io.router)
+app.include_router(foundation.router)
 app.include_router(admin.router)
 app.include_router(staff.router)
 app.include_router(schedule_rules.router)
 app.include_router(schedule_adjustments.router)
 app.include_router(timetable.router)
+app.include_router(session_logs.router)
+app.include_router(attendance_analytics.router)
+app.include_router(teacher_leaves.router)
+app.include_router(teacher_timesheets.router)
 app.include_router(teacher.router)
 app.include_router(student.router)

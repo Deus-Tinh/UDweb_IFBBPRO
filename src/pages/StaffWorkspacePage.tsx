@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
+  BookOpen,
   Buildings,
   CalendarBlank,
   CalendarCheck,
@@ -12,13 +13,13 @@ import {
   SlidersHorizontal,
   SquaresFour,
   UserCircle,
+  UsersThree,
 } from '@phosphor-icons/react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   collectTuitionPayment,
   createRefundRequest,
   createStaffClass,
-  createStaffStudent,
   decideStaffEnrollment,
   fetchProfileRequest,
   fetchStaffOverview,
@@ -43,6 +44,9 @@ import type {
   TuitionInvoiceRow,
   UserProfileData,
 } from '@/features/auth';
+import { StaffAttendanceAlertsPanel } from '@/features/attendance';
+import { ClassLifecyclePanel } from '@/features/classes';
+import { CourseCatalogPanel } from '@/features/courses';
 import { PendingEnrollmentsCard, StaffOverviewView } from '@/features/enrollments';
 import {
   CalendarPanel,
@@ -56,6 +60,12 @@ import {
   SessionAdjustmentsTable,
   TimetablePanel,
 } from '@/features/schedules';
+import { StudentDirectoryPanel } from '@/features/students';
+import {
+  TeacherCatalogPanel,
+  TeacherLeaveRequestsPanel,
+  TeacherTimesheetsPanel,
+} from '@/features/teachers';
 import { RolePortalShell } from '@/layouts';
 import type { RolePortalNavItem, RolePortalSwitchLink } from '@/layouts';
 import { ROUTES } from '@/shared/constants';
@@ -65,6 +75,8 @@ type StaffSection =
   | 'overview'
   | 'profile'
   | 'students'
+  | 'teachers'
+  | 'courses'
   | 'classes'
   | 'facilities'
   | 'calendar'
@@ -77,6 +89,8 @@ const VALID_SECTIONS: StaffSection[] = [
   'overview',
   'profile',
   'students',
+  'teachers',
+  'courses',
   'classes',
   'facilities',
   'calendar',
@@ -90,6 +104,8 @@ const SECTION_TITLES: Record<StaffSection, string> = {
   overview: 'Tổng quan',
   profile: 'Hồ sơ cá nhân',
   students: 'Hồ sơ học viên',
+  teachers: 'Danh mục giảng viên',
+  courses: 'Khóa học & Đánh giá',
   classes: 'Mở lớp & Ghi danh',
   facilities: 'Cơ sở & phòng học',
   calendar: 'Ca học & ngày nghỉ',
@@ -140,7 +156,7 @@ export function StaffWorkspacePage() {
   const [processingEnrollmentId, setProcessingEnrollmentId] = useState<number | null>(null);
   const [submittingRefund, setSubmittingRefund] = useState(false);
 
-  const [studentForm, setStudentForm] = useState({ fullName: '', phone: '', email: '' });
+  const [classRefreshTick, setClassRefreshTick] = useState(0);
   const [classForm, setClassForm] = useState({
     courseId: 1,
     teacherId: 1,
@@ -258,20 +274,6 @@ export function StaffWorkspacePage() {
     navigate(ROUTES.HOME, { replace: true });
   };
 
-  const handleCreateStudent = async (e: FormEvent) => {
-    e.preventDefault();
-    setNotice(null);
-    setError(null);
-    try {
-      const msg = await createStaffStudent(studentForm);
-      setNotice(msg);
-      setStudentForm({ fullName: '', phone: '', email: '' });
-      await loadOverview();
-    } catch (err) {
-      setError(err instanceof HttpClientError ? err.message : 'Tạo học viên thất bại.');
-    }
-  };
-
   const handleCreateClass = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setNotice(null);
@@ -287,6 +289,7 @@ export function StaffWorkspacePage() {
       });
       setNotice(msg);
       setClassForm((prev) => ({ ...prev, classCode: '' }));
+      setClassRefreshTick((t) => t + 1);
       await loadOverview();
     } catch (err) {
       setError(err instanceof HttpClientError ? err.message : 'Mở lớp thất bại.');
@@ -390,6 +393,18 @@ export function StaffWorkspacePage() {
         label: 'Hồ sơ học viên',
         icon: <GraduationCap size={17} weight="bold" />,
         badge: data?.students.length || undefined,
+      },
+      {
+        id: 'teachers',
+        label: 'Danh mục giảng viên',
+        icon: <UsersThree size={17} weight="bold" />,
+        badge: data?.teachers.length || undefined,
+      },
+      {
+        id: 'courses',
+        label: 'Khóa học & Đánh giá',
+        icon: <BookOpen size={17} weight="bold" />,
+        badge: data?.courses.length || undefined,
       },
       {
         id: 'classes',
@@ -509,6 +524,16 @@ export function StaffWorkspacePage() {
           {activeSection === 'facilities' && <FacilitiesPanel />}
           {activeSection === 'calendar' && <CalendarPanel />}
           {activeSection === 'rules' && <ScheduleRulesPanel />}
+          {activeSection === 'teachers' && (
+            <div className="rp-stack">
+              <TeacherTimesheetsPanel mode="staff" onDataChanged={() => void loadOverview()} />
+              <TeacherLeaveRequestsPanel mode="staff" onDataChanged={() => void loadOverview()} />
+              <TeacherCatalogPanel onDataChanged={() => void loadOverview()} />
+            </div>
+          )}
+          {activeSection === 'courses' && (
+            <CourseCatalogPanel onDataChanged={() => void loadOverview()} />
+          )}
 
           {activeSection === 'classes' && (
             <div className="rp-stack">
@@ -586,117 +611,18 @@ export function StaffWorkspacePage() {
                   </form>
                 </div>
 
-                <div className="rp-card rp-stack">
-                  <h2>Danh sách lớp hiện có</h2>
-                  <div className="rp-table-wrap">
-                    <table className="rp-table">
-                      <thead>
-                        <tr>
-                          <th>Mã lớp</th>
-                          <th>Khóa học</th>
-                          <th>Giảng viên</th>
-                          <th>Phòng</th>
-                          <th>Sĩ số</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {data.classes.map((cls) => (
-                          <tr key={cls.id}>
-                            <td>
-                              <code>{cls.classCode}</code>
-                            </td>
-                            <td>{cls.courseTitle}</td>
-                            <td>{cls.teacherName ?? 'Chưa phân công'}</td>
-                            <td>
-                              {cls.room} · {cls.campus}
-                            </td>
-                            <td>
-                              {cls.studentCount} / {cls.maxStudents}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
+                <ClassLifecyclePanel
+                  refreshSignal={classRefreshTick}
+                  onDataChanged={() => void loadOverview()}
+                />
               </div>
             </div>
           )}
 
           {activeSection === 'students' && (
-            <div className="rp-two-col rp-two-col--weighted">
-              <div className="rp-card rp-stack">
-                <h2>Tạo hồ sơ học viên</h2>
-                <form className="rp-form" onSubmit={(e) => void handleCreateStudent(e)}>
-                  <div className="rp-field">
-                    <label htmlFor="st-name">Họ và tên *</label>
-                    <input
-                      id="st-name"
-                      value={studentForm.fullName}
-                      onChange={(e) =>
-                        setStudentForm((prev) => ({ ...prev, fullName: e.target.value }))
-                      }
-                      placeholder="Phạm Minh Nhật"
-                      required
-                    />
-                  </div>
-                  <div className="rp-field">
-                    <label htmlFor="st-phone">Số điện thoại *</label>
-                    <input
-                      id="st-phone"
-                      value={studentForm.phone}
-                      onChange={(e) =>
-                        setStudentForm((prev) => ({ ...prev, phone: e.target.value }))
-                      }
-                      placeholder="0909123456"
-                      required
-                    />
-                  </div>
-                  <div className="rp-field">
-                    <label htmlFor="st-email">Email</label>
-                    <input
-                      id="st-email"
-                      type="email"
-                      value={studentForm.email}
-                      onChange={(e) =>
-                        setStudentForm((prev) => ({ ...prev, email: e.target.value }))
-                      }
-                      placeholder="hocvien@email.com"
-                    />
-                  </div>
-                  <button type="submit" className="rp-btn rp-btn--primary">
-                    Lưu hồ sơ học viên
-                  </button>
-                </form>
-              </div>
-
-              <div className="rp-card rp-stack">
-                <h2>Danh sách học viên</h2>
-                <div className="rp-table-wrap">
-                  <table className="rp-table">
-                    <thead>
-                      <tr>
-                        <th>Mã HV</th>
-                        <th>Họ tên</th>
-                        <th>SĐT</th>
-                        <th>Trạng thái</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.students.map((st) => (
-                        <tr key={st.id}>
-                          <td>
-                            <code>{st.studentCode}</code>
-                          </td>
-                          <td>{st.fullName}</td>
-                          <td>{st.phone}</td>
-                          <td>{st.status}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+            <div className="rp-stack">
+              <StaffAttendanceAlertsPanel />
+              <StudentDirectoryPanel onDataChanged={() => void loadOverview()} />
             </div>
           )}
 

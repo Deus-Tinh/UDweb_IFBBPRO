@@ -789,6 +789,73 @@ def main() -> int:
                 cursor.fetchone() == {"versions": 1, "sessions": published, "tables_count": 26},
                 "LH07 rerun keeps both existing published lessons and the new version",
             )
+
+        step02_mig = versions_mig.with_name("20261223_step02_foundation_py.sql")
+        execute_sql_file_on_db(target_conn, legacy_db, step02_mig)
+        execute_sql_file_on_db(target_conn, legacy_db, step02_mig)
+
+        kq02_mig = versions_mig.with_name("20261223_kq02_session_logs.sql")
+        execute_sql_file_on_db(target_conn, legacy_db, kq02_mig)
+        with target_conn.cursor() as cursor:
+            cursor.execute(
+                """INSERT INTO session_logs
+                   (schedule_id, teacher_id, lesson_topic, lesson_summary, edit_deadline_at)
+                   SELECT s.id, 1, 'Legacy KQ02 Topic', 'Summary', '2030-01-01 23:59:59'
+                   FROM schedules s LIMIT 1"""
+            )
+        execute_sql_file_on_db(target_conn, legacy_db, kq02_mig)
+        with target_conn.cursor() as cursor:
+            cursor.execute(
+                """SELECT (SELECT COUNT(*) FROM session_logs) AS logs_cnt,
+                          (SELECT session_log_edit_hours FROM courses ORDER BY id LIMIT 1) AS edit_hours,
+                          (SELECT COUNT(*) FROM information_schema.tables
+                           WHERE table_schema=DATABASE()) AS tables_count"""
+            )
+            t.assert_true(
+                cursor.fetchone() == {"logs_cnt": 1, "edit_hours": 48, "tables_count": 27},
+                "Step02 + KQ02 migrations run twice idempotently, reach 27 tables, default 48h, and preserve session_logs",
+            )
+
+        lh09_mig = versions_mig.with_name("20261223_lh09_teacher_leaves.sql")
+        execute_sql_file_on_db(target_conn, legacy_db, lh09_mig)
+        with target_conn.cursor() as cursor:
+            cursor.execute(
+                """INSERT INTO teacher_leave_requests
+                   (teacher_id, leave_type, start_at, end_at, reason, status)
+                   VALUES (1, 'personal', '2030-05-01 08:00:00', '2030-05-02 20:00:00', 'Legacy LH09 check', 'pending')"""
+            )
+        execute_sql_file_on_db(target_conn, legacy_db, lh09_mig)
+        with target_conn.cursor() as cursor:
+            cursor.execute(
+                """SELECT (SELECT COUNT(*) FROM teacher_leave_requests) AS leaves_cnt,
+                          (SELECT COUNT(*) FROM information_schema.tables
+                           WHERE table_schema=DATABASE()) AS tables_count"""
+            )
+            t.assert_true(
+                cursor.fetchone() == {"leaves_cnt": 1, "tables_count": 28},
+                "LH09 migration runs twice idempotently, reaches 28 tables, and preserves teacher_leave_requests",
+            )
+
+        lh12_mig = versions_mig.with_name("20261223_lh12_teacher_timesheets.sql")
+        execute_sql_file_on_db(target_conn, legacy_db, lh12_mig)
+        with target_conn.cursor() as cursor:
+            cursor.execute(
+                """INSERT INTO teacher_timesheets
+                   (schedule_id, teacher_id, assignment_role, check_in_at, check_out_at, scheduled_minutes, taught_minutes, status)
+                   SELECT s.id, 1, 'primary', '2030-05-01 18:00:00', '2030-05-01 19:30:00', 90, 90, 'submitted'
+                   FROM schedules s LIMIT 1"""
+            )
+        execute_sql_file_on_db(target_conn, legacy_db, lh12_mig)
+        with target_conn.cursor() as cursor:
+            cursor.execute(
+                """SELECT (SELECT COUNT(*) FROM teacher_timesheets) AS ts_cnt,
+                          (SELECT COUNT(*) FROM information_schema.tables
+                           WHERE table_schema=DATABASE()) AS tables_count"""
+            )
+            t.assert_true(
+                cursor.fetchone() == {"ts_cnt": 1, "tables_count": 29},
+                "LH12 migration runs twice idempotently, reaches 29 tables, and preserves teacher_timesheets",
+            )
     finally:
         if target_conn is not None:
             target_conn.close()

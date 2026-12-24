@@ -37,6 +37,7 @@ import {
   StudentPromoView,
   StudentRegisterView,
 } from '@/features/students';
+import { StudentAttendanceSummaryCard } from '@/features/attendance';
 import { formatEffectiveTeacher, TimetablePanel } from '@/features/schedules';
 import { RolePortalShell } from '@/layouts';
 import type { RolePortalNavItem, RolePortalSwitchLink } from '@/layouts';
@@ -559,6 +560,11 @@ export function StudentWorkspacePage() {
                   </div>
                 )}
               </div>
+
+              <StudentAttendanceSummaryCard
+                studentId={isAdmin ? data.activeStudentId : undefined}
+                refreshSignal={data.attendance.length}
+              />
 
               {(data.catalog?.examRegistrations.length ?? 0) > 0 && (
                 <div className="rp-card rp-stack">
