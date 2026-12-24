@@ -1,4 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <rect width="64" height="64" rx="14" fill="#0F172A" />
-  <path d="M18 44V20h6v24h-6zm13 0V20h15v5.5H37v4.5h8v5.5h-8V44h-6z" fill="#38BDF8" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>IFBBPRO</title>
+  <rect width="64" height="64" rx="12" fill="#fff"/>
+  <path fill="#040951" d="M5 52Q20 47 31 56H33Q44 47 59 52L62 58Q44 53 34 61H30Q19 53 2 58Z"/>
+  <path fill="#003bd6" d="M6 49Q21 38 31 54Q22 46 6 49ZM34 54Q43 38 58 49Q43 46 34 54ZM3 35Q23 40 38 30Q38 35 33 37L5 44L21 38Q12 39 3 35ZM32 52C29 34 49 41 56 19Q51 20 48 25L43 20Q51 12 57 16L63 15C51 21 60 31 41 42Q35 45 32 52Z"/>
+  <path fill="#ff7200" d="M12 3C23 18 42 13 48 27Q45 37 34 41C53 24 16 34 12 3Z"/>
+  <path fill="#ffb900" d="M15 17C21 25 35 23 38 31Q22 33 15 17Z"/>
 </svg>

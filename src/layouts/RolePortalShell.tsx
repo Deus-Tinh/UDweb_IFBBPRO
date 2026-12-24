@@ -88,9 +88,7 @@ export function RolePortalShell({
         aria-label={`Điều hướng ${portalGroupLabel}`}
       >
         <div className="rp-sidebar__brand">
-          <div className="rp-brand-mark" aria-hidden="true">
-            IF
-          </div>
+          <img src="/favicon.svg" width="40" height="40" alt="" />
           <div className="rp-brand-text">
             <strong>IFBBPRO CENTER</strong>
             <span>Trung tâm Ngoại ngữ</span>

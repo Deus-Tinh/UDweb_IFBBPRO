@@ -26,7 +26,7 @@ export function WorkspaceLayout() {
         <div className="rbac-container rbac-topbar__inner">
           <div className="rbac-topbar__left">
             <Link to={ROUTES.HOME} className="rbac-brand">
-              <span className="rbac-brand__mark">IF</span>
+              <img src="/favicon.svg" width="36" height="36" alt="" />
               <span>IFBBPRO WORKSPACE</span>
             </Link>
 
