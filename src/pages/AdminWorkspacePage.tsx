@@ -4,6 +4,7 @@ import {
   CalendarBlank,
   CalendarDots,
   ChalkboardTeacher,
+  Clock,
   CreditCard,
   FileText,
   GraduationCap,
@@ -39,6 +40,7 @@ import {
   SessionLockButton,
   TimetablePanel,
 } from '@/features/schedules';
+import { AdminTimesheetsPanel } from '@/features/teachers';
 import { RolePortalShell } from '@/layouts';
 import type { RolePortalNavItem, RolePortalSwitchLink } from '@/layouts';
 import { ROUTES } from '@/shared/constants';
@@ -53,6 +55,7 @@ type AdminSection =
   | 'staff'
   | 'students'
   | 'refunds'
+  | 'timesheets'
   | 'classes'
   | 'timetable'
   | 'facilities'
@@ -71,6 +74,7 @@ const VALID_SECTIONS: AdminSection[] = [
   'staff',
   'students',
   'refunds',
+  'timesheets',
   'classes',
   'timetable',
   'facilities',
@@ -88,6 +92,7 @@ const SECTION_TITLES: Record<AdminSection, string> = {
   staff: 'Hồ sơ Giáo vụ',
   students: 'Hồ sơ Học viên',
   refunds: 'Phê duyệt hoàn tiền',
+  timesheets: 'Chấm công GV',
   classes: 'Tất cả lớp & lịch học',
   timetable: 'Thời khóa biểu',
   facilities: 'Cơ sở & phòng học',
@@ -295,6 +300,11 @@ export function AdminWorkspacePage() {
         badge: data?.summary.pendingRefundsCount || undefined,
       },
       {
+        id: 'timesheets',
+        label: 'Chấm công GV',
+        icon: <Clock size={17} weight="bold" />,
+      },
+      {
         id: 'classes',
         label: 'Tất cả lớp & lịch học',
         icon: <ChalkboardTeacher size={17} weight="bold" />,
@@ -376,6 +386,8 @@ export function AdminWorkspacePage() {
         <ProfilePanel />
       ) : activeSection === 'applications' ? (
         <AdminApplicationsPanel onUpdated={loadOverview} />
+      ) : activeSection === 'timesheets' ? (
+        <AdminTimesheetsPanel />
       ) : activeSection === 'timetable' ? (
         <TimetablePanel role="admin" />
       ) : activeSection === 'facilities' ? (

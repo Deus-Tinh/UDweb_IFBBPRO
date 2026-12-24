@@ -64,21 +64,6 @@
   gap: 0.65rem;
 }
 
-.rp-brand-mark {
-  width: 38px;
-  height: 38px;
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--rp-radius);
-  background-color: var(--rp-blue);
-  color: #ffffff;
-  font-family: 'JetBrains Mono', monospace;
-  font-weight: 700;
-  font-size: 0.92rem;
-}
-
 .rp-brand-text {
   min-width: 0;
   display: flex;

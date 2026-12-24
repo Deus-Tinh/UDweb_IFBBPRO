@@ -175,6 +175,7 @@ export interface OpenClassCatalogRow {
   promoFee: number;
   discountPercent: number;
   teacherName: string | null;
+  teacherSpecialization?: string | null;
   room: string;
   campus: string;
   startDate: string;
@@ -264,6 +265,7 @@ export interface ClassOverviewRow {
   classCode: string;
   courseTitle: string;
   teacherName: string | null;
+  teacherSpecialization?: string | null;
   room: string;
   campus: string;
   startDate: string;

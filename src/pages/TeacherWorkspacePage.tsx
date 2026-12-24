@@ -36,7 +36,7 @@ import type {
   UserProfileData,
   UserRole,
 } from '@/features/auth';
-import { TeacherOverviewView } from '@/features/teachers';
+import { TeacherOverviewView, TeacherTimesheetsPanel } from '@/features/teachers';
 import {
   formatEffectiveTeacher,
   formatSessionStatusVi,
@@ -55,6 +55,7 @@ type TeacherSection =
   | 'timetable'
   | 'schedules'
   | 'availability'
+  | 'timesheets'
   | 'attendance'
   | 'grades';
 
@@ -65,6 +66,7 @@ const VALID_SECTIONS: TeacherSection[] = [
   'timetable',
   'schedules',
   'availability',
+  'timesheets',
   'attendance',
   'grades',
 ];
@@ -76,6 +78,7 @@ const SECTION_TITLES: Record<TeacherSection, string> = {
   timetable: 'Thời khóa biểu',
   schedules: 'Lịch dạy & Check-in',
   availability: 'Giờ rảnh và bận',
+  timesheets: 'Chấm công của tôi',
   attendance: 'Điểm danh lớp',
   grades: 'Nhập điểm',
 };
@@ -116,7 +119,10 @@ export function TeacherWorkspacePage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedSection = parseTeacherSection(searchParams.get('section'));
   const activeSection =
-    requestedSection === 'availability' && user?.role !== 'teacher' ? 'overview' : requestedSection;
+    (requestedSection === 'availability' || requestedSection === 'timesheets') &&
+    user?.role !== 'teacher'
+      ? 'overview'
+      : requestedSection;
 
   const [classes, setClasses] = useState<ClassOverviewRow[]>([]);
   const [profile, setProfile] = useState<UserProfileData | null>(null);
@@ -400,6 +406,11 @@ export function TeacherWorkspacePage() {
               label: 'Giờ rảnh và bận',
               icon: <Clock size={17} weight="bold" />,
             },
+            {
+              id: 'timesheets',
+              label: 'Chấm công của tôi',
+              icon: <CheckSquare size={17} weight="bold" />,
+            },
           ]
         : []),
       {
@@ -497,6 +508,8 @@ export function TeacherWorkspacePage() {
         <ProfilePanel onProfileUpdated={setProfile} />
       ) : activeSection === 'availability' ? (
         <TeachingAvailability />
+      ) : activeSection === 'timesheets' ? (
+        <TeacherTimesheetsPanel />
       ) : activeSection === 'timetable' ? (
         <TimetablePanel role="teacher" />
       ) : loading ? (
