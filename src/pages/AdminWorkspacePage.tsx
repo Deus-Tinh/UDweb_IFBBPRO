@@ -617,9 +617,13 @@ export function AdminWorkspacePage() {
           {activeTab === 'rules' && <ScheduleRulesPanel canEdit />}
 
           {activeTab === 'people' && (
-            <div className="rbac-two-col">
+            <div className="rbac-stack">
               <div className="rbac-card">
-                <h2>Danh sách Giáo viên</h2>
+                <h2>Danh sách Giáo viên (Hồ sơ đầy đủ — chỉ Admin)</h2>
+                <p className="rbac-muted" style={{ marginBottom: '0.85rem' }}>
+                  Chứng chỉ, thông tin liên hệ, địa chỉ và giới thiệu cá nhân chỉ hiển thị tại cổng
+                  Admin. Giáo vụ chỉ thấy chuyên môn và khóa được phép dạy để xếp lớp.
+                </p>
                 <div className="rbac-table-wrap">
                   <table className="rbac-table">
                     <thead>
@@ -627,18 +631,53 @@ export function AdminWorkspacePage() {
                         <th>Mã GV</th>
                         <th>Họ tên</th>
                         <th>Chuyên môn</th>
+                        <th>Bằng cấp / chứng chỉ</th>
+                        <th>Khóa được dạy</th>
+                        <th>Liên hệ &amp; địa chỉ</th>
+                        <th>Giới thiệu</th>
+                        <th>Trạng thái</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {data.teachers.map((t) => (
-                        <tr key={t.id}>
-                          <td>
-                            <code>{t.teacherCode}</code>
-                          </td>
-                          <td>{t.fullName}</td>
-                          <td>{t.specialization}</td>
-                        </tr>
-                      ))}
+                      {data.teachers.map((t) => {
+                        const isActive = t.isActive === undefined || Boolean(t.isActive);
+                        return (
+                          <tr key={t.id}>
+                            <td>
+                              <code>{t.teacherCode}</code>
+                            </td>
+                            <td>
+                              <strong>{t.fullName}</strong>
+                            </td>
+                            <td>{t.specialization}</td>
+                            <td>{t.qualification || <span className="rbac-muted">—</span>}</td>
+                            <td>
+                              {t.courseCodes?.length ? (
+                                t.courseCodes.map((code) => (
+                                  <code key={code} style={{ marginRight: '0.35rem' }}>
+                                    {code}
+                                  </code>
+                                ))
+                              ) : (
+                                <span className="rbac-muted">Theo phân công của lớp</span>
+                              )}
+                            </td>
+                            <td>
+                              <div>{t.phone || '—'}</div>
+                              {t.email && <div className="rbac-muted">{t.email}</div>}
+                              {t.address && <div className="rbac-muted">{t.address}</div>}
+                            </td>
+                            <td>{t.bio || <span className="rbac-muted">—</span>}</td>
+                            <td>
+                              <span
+                                className={`rbac-status ${isActive ? 'rbac-status--approved' : 'rbac-status--rejected'}`}
+                              >
+                                {isActive ? 'Hoạt động' : 'Ngừng'}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>

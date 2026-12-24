@@ -80,7 +80,8 @@ def _build_student_catalog(conn: Connection, student_id: int | None) -> dict[str
                       co.duration_weeks AS durationWeeks, co.sessions_count AS sessionsCount,
                       co.original_fee AS originalFee, co.promo_fee AS promoFee,
                       co.discount_percent AS discountPercent,
-                      t.full_name AS teacherName, c.room, c.campus,
+                      t.full_name AS teacherName, t.specialization AS teacherSpecialization,
+                      c.room, c.campus,
                       c.start_date AS startDate, c.max_students AS maxStudents,
                       c.status,
                       (SELECT COUNT(*) FROM enrollments e

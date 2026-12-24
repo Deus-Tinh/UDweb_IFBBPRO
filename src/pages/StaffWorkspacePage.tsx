@@ -12,6 +12,7 @@ import {
   SlidersHorizontal,
   SquaresFour,
   UserCircle,
+  UsersThree,
 } from '@phosphor-icons/react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -65,6 +66,7 @@ type StaffSection =
   | 'overview'
   | 'profile'
   | 'students'
+  | 'teachers'
   | 'classes'
   | 'facilities'
   | 'calendar'
@@ -77,6 +79,7 @@ const VALID_SECTIONS: StaffSection[] = [
   'overview',
   'profile',
   'students',
+  'teachers',
   'classes',
   'facilities',
   'calendar',
@@ -90,6 +93,7 @@ const SECTION_TITLES: Record<StaffSection, string> = {
   overview: 'Tổng quan',
   profile: 'Hồ sơ cá nhân',
   students: 'Hồ sơ học viên',
+  teachers: 'Giảng viên phụ trách',
   classes: 'Mở lớp & Ghi danh',
   facilities: 'Cơ sở & phòng học',
   calendar: 'Ca học & ngày nghỉ',
@@ -380,6 +384,11 @@ export function StaffWorkspacePage() {
   const maxRefundableAmount = selectedRefundInvoice
     ? getRefundableBalance(selectedRefundInvoice)
     : 0;
+  const selectedClassTeacher = data?.teachers.find((t) => t.id === classForm.teacherId);
+  const teacherMatchesCourse =
+    !selectedClassTeacher ||
+    !selectedClassTeacher.courseIds?.length ||
+    selectedClassTeacher.courseIds.includes(classForm.courseId);
 
   const navItems: RolePortalNavItem[] = useMemo(
     () => [
@@ -390,6 +399,12 @@ export function StaffWorkspacePage() {
         label: 'Hồ sơ học viên',
         icon: <GraduationCap size={17} weight="bold" />,
         badge: data?.students.length || undefined,
+      },
+      {
+        id: 'teachers',
+        label: 'Giảng viên phụ trách',
+        icon: <UsersThree size={17} weight="bold" />,
+        badge: data?.teachers.length || undefined,
       },
       {
         id: 'classes',
@@ -561,10 +576,24 @@ export function StaffWorkspacePage() {
                       >
                         {data.teachers.map((t) => (
                           <option key={t.id} value={t.id}>
-                            {t.teacherCode} — {t.fullName}
+                            {t.teacherCode} — {t.fullName} ({t.specialization})
                           </option>
                         ))}
                       </select>
+                      {selectedClassTeacher && (
+                        <p
+                          className={teacherMatchesCourse ? 'rp-muted' : 'rp-alert rp-alert--error'}
+                          style={{ marginTop: '0.35rem', marginBottom: 0 }}
+                        >
+                          Chuyên môn: <strong>{selectedClassTeacher.specialization}</strong> • Khóa
+                          được dạy:{' '}
+                          {selectedClassTeacher.courseCodes?.length
+                            ? selectedClassTeacher.courseCodes.join(', ')
+                            : 'Theo phân công của lớp'}
+                          {!teacherMatchesCourse &&
+                            ' — Giáo viên này chưa được cấu hình phụ trách khóa học đang chọn.'}
+                        </p>
+                      )}
                     </div>
                     <div className="rp-form-grid">
                       <ClassRoomFields />
@@ -620,6 +649,79 @@ export function StaffWorkspacePage() {
                   </div>
                 </div>
               </div>
+            </div>
+          )}
+
+          {activeSection === 'teachers' && (
+            <div className="rp-card rp-stack">
+              <div className="rp-card__head" style={{ marginBottom: 0 }}>
+                <div>
+                  <h2>Danh sách giảng viên phụ trách ({data.teachers.length})</h2>
+                  <p className="rp-muted" style={{ marginTop: '0.2rem' }}>
+                    Chỉ hiển thị chuyên môn và khóa được phép dạy để phục vụ mở lớp, xếp lịch. Chứng
+                    chỉ, hồ sơ ứng tuyển và thông tin cá nhân chỉ Admin có quyền xem.
+                  </p>
+                </div>
+              </div>
+              {data.teachers.length === 0 ? (
+                <div className="rp-empty-box">Chưa có giáo viên nào đang hoạt động.</div>
+              ) : (
+                <div className="rp-table-wrap">
+                  <table className="rp-table">
+                    <thead>
+                      <tr>
+                        <th>Mã GV</th>
+                        <th>Họ tên</th>
+                        <th>Chuyên môn giảng dạy</th>
+                        <th>Khóa được phép dạy</th>
+                        <th>Lớp đang phụ trách</th>
+                        <th>Trạng thái</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.teachers.map((t) => {
+                        const assignedClasses = data.classes.filter((c) => c.teacherId === t.id);
+                        return (
+                          <tr key={t.id}>
+                            <td>
+                              <code>{t.teacherCode}</code>
+                            </td>
+                            <td>
+                              <strong>{t.fullName}</strong>
+                            </td>
+                            <td>{t.specialization}</td>
+                            <td>
+                              {t.courseCodes?.length ? (
+                                t.courseCodes.map((code) => (
+                                  <code key={code} style={{ marginRight: '0.35rem' }}>
+                                    {code}
+                                  </code>
+                                ))
+                              ) : (
+                                <span className="rp-muted">Theo phân công của lớp</span>
+                              )}
+                            </td>
+                            <td>
+                              {assignedClasses.length > 0 ? (
+                                assignedClasses.map((c) => (
+                                  <code key={c.id} style={{ marginRight: '0.35rem' }}>
+                                    {c.classCode}
+                                  </code>
+                                ))
+                              ) : (
+                                <span className="rp-muted">Chưa gán lớp</span>
+                              )}
+                            </td>
+                            <td>
+                              <span className="rp-status rp-status--ok">Đang hoạt động</span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           )}
 

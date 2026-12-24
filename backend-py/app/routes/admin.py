@@ -230,10 +230,28 @@ def admin_overview(
         query_all(
             conn,
             """SELECT id, user_id AS userId, teacher_code AS teacherCode,
-                      full_name AS fullName, email, phone, specialization, is_active AS isActive
+                      full_name AS fullName, email, phone, specialization,
+                      qualification, address, bio, is_active AS isActive
                FROM teachers ORDER BY id ASC""",
         )
     )
+    teacher_by_id = {
+        int(row["id"]): {**row, "courseIds": [], "courseCodes": []}
+        for row in teachers
+    }
+    for qual in query_all(
+        conn,
+        """SELECT tq.teacher_id AS teacherId, tq.course_id AS courseId,
+                  co.course_code AS courseCode
+           FROM teacher_qualifications tq
+           JOIN courses co ON co.id = tq.course_id
+           ORDER BY co.course_code ASC, tq.course_id ASC""",
+    ):
+        target = teacher_by_id.get(int(qual["teacherId"]))
+        if target is not None:
+            target["courseIds"].append(int(qual["courseId"]))
+            target["courseCodes"].append(str(qual["courseCode"]))
+    teachers = list(teacher_by_id.values())
 
     students = serialize_rows(
         query_all(
