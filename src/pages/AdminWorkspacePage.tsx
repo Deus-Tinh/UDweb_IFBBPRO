@@ -491,7 +491,7 @@ export function AdminWorkspacePage() {
 
           {activeSection === 'users' && (
             <div className="rp-card rp-stack">
-              <div className="rp-card__head" style={{ marginBottom: 0 }}>
+              <div className="rp-stack" style={{ gap: '0.75rem' }}>
                 <div>
                   <h2>Quản lý phân quyền tài khoản ({filteredUsers.length})</h2>
                   <p className="rp-muted" style={{ marginTop: '0.2rem' }}>
@@ -500,15 +500,18 @@ export function AdminWorkspacePage() {
                     giáo viên / giáo vụ và cấp quyền.
                   </p>
                 </div>
-                <div className="rp-row-actions">
+                <div className="rp-toolbar">
                   <input
                     type="search"
+                    className="rp-search-input"
+                    aria-label="Tìm tài khoản theo tên, email hoặc mã GV/HV"
                     placeholder="Tìm tên, email, mã GV/HV..."
                     value={userSearch}
                     onChange={(e) => setUserSearch(e.target.value)}
                   />
                   <select
-                    className="rp-select-inline"
+                    className="rp-select-toolbar"
+                    aria-label="Lọc theo vai trò"
                     value={userRoleFilter}
                     onChange={(e) => setUserRoleFilter(e.target.value as 'all' | UserRole)}
                   >
