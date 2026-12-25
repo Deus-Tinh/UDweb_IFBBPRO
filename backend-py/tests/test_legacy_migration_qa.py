@@ -789,6 +789,196 @@ def main() -> int:
                 cursor.fetchone() == {"versions": 1, "sessions": published, "tables_count": 26},
                 "LH07 rerun keeps both existing published lessons and the new version",
             )
+
+        step02_mig = versions_mig.with_name("20261223_step02_foundation_py.sql")
+        execute_sql_file_on_db(target_conn, legacy_db, step02_mig)
+        execute_sql_file_on_db(target_conn, legacy_db, step02_mig)
+
+        kq02_mig = versions_mig.with_name("20261223_kq02_session_logs.sql")
+        execute_sql_file_on_db(target_conn, legacy_db, kq02_mig)
+        with target_conn.cursor() as cursor:
+            cursor.execute(
+                """INSERT INTO session_logs
+                   (schedule_id, teacher_id, lesson_topic, lesson_summary, edit_deadline_at)
+                   SELECT s.id, 1, 'Legacy KQ02 Topic', 'Summary', '2030-01-01 23:59:59'
+                   FROM schedules s LIMIT 1"""
+            )
+        execute_sql_file_on_db(target_conn, legacy_db, kq02_mig)
+        with target_conn.cursor() as cursor:
+            cursor.execute(
+                """SELECT (SELECT COUNT(*) FROM session_logs) AS logs_cnt,
+                          (SELECT session_log_edit_hours FROM courses ORDER BY id LIMIT 1) AS edit_hours,
+                          (SELECT COUNT(*) FROM information_schema.tables
+                           WHERE table_schema=DATABASE()) AS tables_count"""
+            )
+            t.assert_true(
+                cursor.fetchone() == {"logs_cnt": 1, "edit_hours": 48, "tables_count": 27},
+                "Step02 + KQ02 migrations run twice idempotently, reach 27 tables, default 48h, and preserve session_logs",
+            )
+
+        lh09_mig = versions_mig.with_name("20261223_lh09_teacher_leaves.sql")
+        execute_sql_file_on_db(target_conn, legacy_db, lh09_mig)
+        with target_conn.cursor() as cursor:
+            cursor.execute(
+                """INSERT INTO teacher_leave_requests
+                   (teacher_id, leave_type, start_at, end_at, reason, status)
+                   VALUES (1, 'personal', '2030-05-01 08:00:00', '2030-05-02 20:00:00', 'Legacy LH09 check', 'pending')"""
+            )
+        execute_sql_file_on_db(target_conn, legacy_db, lh09_mig)
+        with target_conn.cursor() as cursor:
+            cursor.execute(
+                """SELECT (SELECT COUNT(*) FROM teacher_leave_requests) AS leaves_cnt,
+                          (SELECT COUNT(*) FROM information_schema.tables
+                           WHERE table_schema=DATABASE()) AS tables_count"""
+            )
+            t.assert_true(
+                cursor.fetchone() == {"leaves_cnt": 1, "tables_count": 28},
+                "LH09 migration runs twice idempotently, reaches 28 tables, and preserves teacher_leave_requests",
+            )
+
+        lh10_mig = versions_mig.with_name("20261223_lh10_teacher_timesheets.sql")
+        execute_sql_file_on_db(target_conn, legacy_db, lh10_mig)
+        admin01_mig = versions_mig.with_name("20261224_admin01_job_applications.sql")
+        execute_sql_file_on_db(target_conn, legacy_db, admin01_mig)
+        lh12_mig = versions_mig.with_name("20261223_lh12_teacher_timesheets.sql")
+        execute_sql_file_on_db(target_conn, legacy_db, lh12_mig)
+        with target_conn.cursor() as cursor:
+            cursor.execute(
+                """INSERT INTO teacher_timesheets
+                   (schedule_id, teacher_id, assignment_role, check_in_at, check_out_at, scheduled_minutes, taught_minutes, status)
+                   SELECT s.id, 1, 'primary', '2030-05-01 18:00:00', '2030-05-01 19:30:00', 90, 90, 'submitted'
+                   FROM schedules s LIMIT 1"""
+            )
+        execute_sql_file_on_db(target_conn, legacy_db, lh10_mig)
+        execute_sql_file_on_db(target_conn, legacy_db, admin01_mig)
+        execute_sql_file_on_db(target_conn, legacy_db, lh12_mig)
+        with target_conn.cursor() as cursor:
+            cursor.execute(
+                """SELECT (SELECT COUNT(*) FROM teacher_timesheets) AS ts_cnt,
+                          (SELECT COUNT(*) FROM information_schema.tables
+                           WHERE table_schema=DATABASE()) AS tables_count"""
+            )
+            t.assert_true(
+                cursor.fetchone() == {"ts_cnt": 1, "tables_count": 30},
+                "LH10 + ADMIN01 + LH12 migrations run twice idempotently, reach 30 tables, and preserve teacher_timesheets",
+            )
+
+        ts01_mig = versions_mig.with_name("20261224_ts01_placement_tests.sql")
+        execute_sql_file_on_db(target_conn, legacy_db, ts01_mig)
+        with target_conn.cursor() as cursor:
+            cursor.execute(
+                """INSERT INTO placement_tests
+                   (student_id, language_group, test_date, listening_score, reading_score, overall_score, recommended_level)
+                   SELECT s.id, 'IELTS', '2026-12-24', 6.5, 7.0, 6.75, 'Trung cấp (B1-B2)'
+                   FROM students s LIMIT 1"""
+            )
+        execute_sql_file_on_db(target_conn, legacy_db, ts01_mig)
+        with target_conn.cursor() as cursor:
+            cursor.execute(
+                """SELECT (SELECT COUNT(*) FROM placement_tests) AS pt_cnt,
+                          (SELECT COUNT(*) FROM information_schema.tables
+                           WHERE table_schema=DATABASE()) AS tables_count"""
+            )
+            t.assert_true(
+                cursor.fetchone() == {"pt_cnt": 1, "tables_count": 31},
+                "TS01 migration runs twice idempotently, reaches 31 tables, and preserves placement_tests",
+            )
+
+        ts03_mig = versions_mig.with_name("20261224_ts03_waitlist_entries.sql")
+        execute_sql_file_on_db(target_conn, legacy_db, ts03_mig)
+        with target_conn.cursor() as cursor:
+            cursor.execute(
+                """INSERT INTO waitlist_entries
+                   (student_id, course_id, preferred_shift, preferred_days, status, notes)
+                   SELECT s.id, c.id, 'evening', 'T2-T4-T6', 'waiting', 'Legacy TS03 check'
+                   FROM students s CROSS JOIN courses c LIMIT 1"""
+            )
+        execute_sql_file_on_db(target_conn, legacy_db, ts03_mig)
+        with target_conn.cursor() as cursor:
+            cursor.execute(
+                """SELECT (SELECT COUNT(*) FROM waitlist_entries) AS wl_cnt,
+                          (SELECT COUNT(*) FROM information_schema.tables
+                           WHERE table_schema=DATABASE()) AS tables_count"""
+            )
+            t.assert_true(
+                cursor.fetchone() == {"wl_cnt": 1, "tables_count": 32},
+                "TS03 migration runs twice idempotently, reaches 32 tables, and preserves waitlist_entries",
+            )
+
+        ts05_mig = versions_mig.with_name("20261225_ts05_class_transfers.sql")
+        execute_sql_file_on_db(target_conn, legacy_db, ts05_mig)
+        execute_sql_file_on_db(target_conn, legacy_db, ts05_mig)
+        with target_conn.cursor() as cursor:
+            cursor.execute(
+                """SELECT (SELECT COUNT(*) FROM information_schema.tables
+                           WHERE table_schema=DATABASE() AND table_name='class_transfers') AS has_ct,
+                          (SELECT COUNT(*) FROM information_schema.tables
+                           WHERE table_schema=DATABASE()) AS tables_count"""
+            )
+            t.assert_true(
+                cursor.fetchone() == {"has_ct": 1, "tables_count": 33},
+                "TS05 migration runs twice idempotently and reaches 33 tables",
+            )
+
+        ts07_mig = versions_mig.with_name("20261225_ts07_enrollment_reserves.sql")
+        execute_sql_file_on_db(target_conn, legacy_db, ts07_mig)
+        execute_sql_file_on_db(target_conn, legacy_db, ts07_mig)
+        with target_conn.cursor() as cursor:
+            cursor.execute(
+                """SELECT (SELECT COUNT(*) FROM information_schema.tables
+                           WHERE table_schema=DATABASE() AND table_name='enrollment_reserves') AS has_res,
+                          (SELECT COUNT(*) FROM information_schema.tables
+                           WHERE table_schema=DATABASE()) AS tables_count"""
+            )
+            t.assert_true(
+                cursor.fetchone() == {"has_res": 1, "tables_count": 34},
+                "TS07 migration runs twice idempotently and reaches 34 tables",
+            )
+
+        cc01_mig = versions_mig.with_name("20261225_cc01_certificates.sql")
+        execute_sql_file_on_db(target_conn, legacy_db, cc01_mig)
+        execute_sql_file_on_db(target_conn, legacy_db, cc01_mig)
+        with target_conn.cursor() as cursor:
+            cursor.execute(
+                """SELECT (SELECT COUNT(*) FROM information_schema.tables
+                           WHERE table_schema=DATABASE() AND table_name='certificates') AS has_cert,
+                          (SELECT COUNT(*) FROM information_schema.tables
+                           WHERE table_schema=DATABASE()) AS tables_count"""
+            )
+            t.assert_true(
+                cursor.fetchone() == {"has_cert": 1, "tables_count": 35},
+                "CC01 migration runs twice idempotently and reaches 35 tables",
+            )
+
+        lh13_mig = versions_mig.with_name("20261225_lh13_schedule_generation_jobs.sql")
+        execute_sql_file_on_db(target_conn, legacy_db, lh13_mig)
+        execute_sql_file_on_db(target_conn, legacy_db, lh13_mig)
+        with target_conn.cursor() as cursor:
+            cursor.execute(
+                """SELECT (SELECT COUNT(*) FROM information_schema.tables
+                           WHERE table_schema=DATABASE() AND table_name='schedule_generation_jobs') AS has_sgj,
+                          (SELECT COUNT(*) FROM information_schema.tables
+                           WHERE table_schema=DATABASE()) AS tables_count"""
+            )
+            t.assert_true(
+                cursor.fetchone() == {"has_sgj": 1, "tables_count": 36},
+                "LH13 migration runs twice idempotently and reaches 36 tables",
+            )
+
+        lh14_mig = versions_mig.with_name("20261225_lh14_ai_coordinator_proposals.sql")
+        execute_sql_file_on_db(target_conn, legacy_db, lh14_mig)
+        execute_sql_file_on_db(target_conn, legacy_db, lh14_mig)
+        with target_conn.cursor() as cursor:
+            cursor.execute(
+                """SELECT (SELECT COUNT(*) FROM information_schema.tables
+                           WHERE table_schema=DATABASE() AND table_name='ai_coordinator_proposals') AS has_ai,
+                          (SELECT COUNT(*) FROM information_schema.tables
+                           WHERE table_schema=DATABASE()) AS tables_count"""
+            )
+            t.assert_true(
+                cursor.fetchone() == {"has_ai": 1, "tables_count": 37},
+                "LH14 migration runs twice idempotently and reaches 37 tables",
+            )
     finally:
         if target_conn is not None:
             target_conn.close()

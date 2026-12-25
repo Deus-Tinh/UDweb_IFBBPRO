@@ -1,7 +1,5 @@
 import { ArrowRight, CheckSquare, Percent } from '@phosphor-icons/react';
-import { PortalSmartLink } from '@/layouts/static/components/PortalSmartLink';
 import { PROGRAM_GROUPS, TUITION_DISCOUNT_TIERS } from '@/layouts/static/data/portalData';
-import { ROUTES } from '@/shared/constants';
 
 export function ProgramsAndAboutSection() {
   return (
@@ -16,15 +14,15 @@ export function ProgramsAndAboutSection() {
               Hệ thống khóa học được chia rõ theo mục tiêu đầu ra, giúp học viên dễ chọn đúng cấp độ
               và theo dõi tiến độ trên cổng quản lý IFBBPRO.
             </p>
-            <PortalSmartLink href={ROUTES.COURSES} className="portal-btn portal-btn--primary">
+            <a href="#featured-courses" className="portal-btn portal-btn--primary">
               <span>Xem tất cả khóa học</span>
               <ArrowRight size={15} weight="bold" aria-hidden="true" />
-            </PortalSmartLink>
+            </a>
           </div>
 
           <div className="portal-programs__grid">
             {PROGRAM_GROUPS.map((group) => (
-              <PortalSmartLink key={group.id} href={group.href} className="portal-program-card">
+              <a key={group.id} href={group.href} className="portal-program-card">
                 <div className="portal-program-card__top">
                   <span className="portal-mono-code">{group.code}</span>
                   <ArrowRight size={15} weight="bold" aria-hidden="true" />
@@ -32,7 +30,7 @@ export function ProgramsAndAboutSection() {
                 <h3 className="portal-program-card__title">{group.title}</h3>
                 <span className="portal-program-card__meta">{group.courseCountLabel}</span>
                 <p className="portal-program-card__desc">{group.summary}</p>
-              </PortalSmartLink>
+              </a>
             ))}
           </div>
         </div>
@@ -91,16 +89,13 @@ export function ProgramsAndAboutSection() {
             </ul>
 
             <div className="portal-about__actions">
-              <PortalSmartLink href={ROUTES.ABOUT} className="portal-btn portal-btn--primary">
-                <span>Tìm hiểu thêm về trung tâm</span>
+              <a href="#quick-contact" className="portal-btn portal-btn--primary">
+                <span>Xem thông tin liên hệ</span>
                 <ArrowRight size={15} weight="bold" aria-hidden="true" />
-              </PortalSmartLink>
-              <PortalSmartLink href={ROUTES.CONTACT} className="portal-btn portal-btn--outline">
-                Xem thông tin liên hệ
-              </PortalSmartLink>
-              <PortalSmartLink href={ROUTES.EXAMS} className="portal-btn portal-btn--outline">
+              </a>
+              <a href="#exam-schedules" className="portal-btn portal-btn--outline">
                 Lịch kiểm tra gần nhất
-              </PortalSmartLink>
+              </a>
             </div>
           </div>
         </div>
@@ -121,13 +116,13 @@ export function ProgramsAndAboutSection() {
                   sớm hoặc theo nhóm
                 </h2>
               </div>
-              <PortalSmartLink
-                href={`${ROUTES.NEWS}?category=uu_dai`}
+              <a
+                href="#consultation-register"
                 className="portal-btn portal-btn--orange portal-promo-banner__cta"
               >
                 <span>Xem chi tiết ưu đãi</span>
                 <ArrowRight size={15} weight="bold" aria-hidden="true" />
-              </PortalSmartLink>
+              </a>
             </div>
 
             <div className="portal-promo-banner__tiers">

@@ -1,5 +1,8 @@
 export const AUTH_FEATURE_KEY = 'auth' as const;
 
+export { AdminApplicationsPanel } from './components/AdminApplicationsPanel';
+export type { AdminApplicationsPanelProps } from './components/AdminApplicationsPanel';
+export { ApplyRolePanel } from './components/ApplyRolePanel';
 export { AuthModal } from './components/AuthModal';
 export { AuthProvider } from './components/AuthProvider';
 export { LoginForm } from './components/LoginForm';

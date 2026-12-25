@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
+  BookOpenText,
   CalendarBlank,
   CalendarCheck,
   ChalkboardTeacher,
@@ -36,7 +37,13 @@ import type {
   UserProfileData,
   UserRole,
 } from '@/features/auth';
-import { TeacherOverviewView } from '@/features/teachers';
+import { ClassAttendanceSummaryPanel, SessionLogsPanel } from '@/features/attendance';
+import {
+  TeacherActualHoursPanel,
+  TeacherLeaveRequestsPanel,
+  TeacherOverviewView,
+  TeacherTimesheetsPanel,
+} from '@/features/teachers';
 import {
   formatEffectiveTeacher,
   formatSessionStatusVi,
@@ -44,6 +51,7 @@ import {
   TimetablePanel,
 } from '@/features/schedules';
 import { RolePortalShell } from '@/layouts';
+import { ReportExportPanel } from '@/features/reports';
 import type { RolePortalNavItem, RolePortalSwitchLink } from '@/layouts';
 import { ROUTES } from '@/shared/constants';
 import { HttpClientError } from '@/shared/services';
@@ -55,7 +63,11 @@ type TeacherSection =
   | 'timetable'
   | 'schedules'
   | 'availability'
+  | 'leaves'
+  | 'timesheets'
+  | 'actualHours'
   | 'attendance'
+  | 'sessionLogs'
   | 'grades';
 
 const VALID_SECTIONS: TeacherSection[] = [
@@ -65,7 +77,11 @@ const VALID_SECTIONS: TeacherSection[] = [
   'timetable',
   'schedules',
   'availability',
+  'leaves',
+  'timesheets',
+  'actualHours',
   'attendance',
+  'sessionLogs',
   'grades',
 ];
 
@@ -76,7 +92,11 @@ const SECTION_TITLES: Record<TeacherSection, string> = {
   timetable: 'Thời khóa biểu',
   schedules: 'Lịch dạy & Check-in',
   availability: 'Giờ rảnh và bận',
+  leaves: 'Xin nghỉ dạy (LH09)',
+  timesheets: 'Chấm công của tôi',
+  actualHours: 'Xác nhận giờ thực dạy (LH12)',
   attendance: 'Điểm danh lớp',
+  sessionLogs: 'Sổ buổi học & Hạn sửa',
   grades: 'Nhập điểm',
 };
 
@@ -116,7 +136,10 @@ export function TeacherWorkspacePage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedSection = parseTeacherSection(searchParams.get('section'));
   const activeSection =
-    requestedSection === 'availability' && user?.role !== 'teacher' ? 'overview' : requestedSection;
+    (requestedSection === 'availability' || requestedSection === 'timesheets') &&
+    user?.role !== 'teacher'
+      ? 'overview'
+      : requestedSection;
 
   const [classes, setClasses] = useState<ClassOverviewRow[]>([]);
   const [profile, setProfile] = useState<UserProfileData | null>(null);
@@ -400,12 +423,32 @@ export function TeacherWorkspacePage() {
               label: 'Giờ rảnh và bận',
               icon: <Clock size={17} weight="bold" />,
             },
+            {
+              id: 'timesheets',
+              label: 'Chấm công của tôi',
+              icon: <CheckSquare size={17} weight="bold" />,
+            },
           ]
         : []),
+      {
+        id: 'leaves',
+        label: isStaff || isAdmin ? 'Đơn nghỉ dạy (LH09)' : 'Xin nghỉ dạy (LH09)',
+        icon: <CalendarBlank size={17} weight="bold" />,
+      },
+      {
+        id: 'actualHours',
+        label: isStaff || isAdmin ? 'Duyệt giờ dạy (LH12)' : 'Giờ thực dạy (LH12)',
+        icon: <Clock size={17} weight="bold" />,
+      },
       {
         id: 'attendance',
         label: isStaff ? 'Tình hình điểm danh' : 'Điểm danh lớp',
         icon: <CheckSquare size={17} weight="bold" />,
+      },
+      {
+        id: 'sessionLogs',
+        label: 'Sổ buổi học (KQ02)',
+        icon: <BookOpenText size={17} weight="bold" />,
       },
       {
         id: 'grades',
@@ -413,7 +456,7 @@ export function TeacherWorkspacePage() {
         icon: <GraduationCap size={17} weight="bold" />,
       },
     ],
-    [classes.length, detail?.schedules.length, isStaff, user?.role],
+    [classes.length, detail?.schedules.length, isAdmin, isStaff, user?.role],
   );
 
   const switchLinks: RolePortalSwitchLink[] = useMemo(() => {
@@ -497,6 +540,13 @@ export function TeacherWorkspacePage() {
         <ProfilePanel onProfileUpdated={setProfile} />
       ) : activeSection === 'availability' ? (
         <TeachingAvailability />
+      ) : activeSection === 'leaves' ? (
+        <TeacherLeaveRequestsPanel mode={isAdmin || isStaff ? 'staff' : 'teacher'} />
+      ) : activeSection === 'timesheets' ? (
+        <div className="rp-stack">
+          <TeacherTimesheetsPanel />
+          <ReportExportPanel roleScope={isAdmin ? 'admin' : isStaff ? 'staff' : 'teacher'} />
+        </div>
       ) : activeSection === 'timetable' ? (
         <TimetablePanel role="teacher" />
       ) : loading ? (
@@ -789,6 +839,13 @@ export function TeacherWorkspacePage() {
                   </table>
                 </div>
               </div>
+
+              {!isSubstituteScope && (
+                <ClassAttendanceSummaryPanel
+                  classId={detail.classInfo.id}
+                  refreshSignal={detail.attendance.length}
+                />
+              )}
             </div>
           )}
 
@@ -964,6 +1021,17 @@ export function TeacherWorkspacePage() {
                 </div>
               </div>
             </div>
+          )}
+
+          {detail && activeSection === 'actualHours' && (
+            <TeacherActualHoursPanel
+              mode={isAdmin || isStaff ? 'staff' : 'teacher'}
+              schedules={detail.schedules}
+            />
+          )}
+
+          {detail && activeSection === 'sessionLogs' && (
+            <SessionLogsPanel classId={detail.classInfo.id} />
           )}
 
           {detail && activeSection === 'grades' && (

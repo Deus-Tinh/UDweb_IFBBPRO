@@ -260,6 +260,17 @@ def validate_sessions(
         )
         if teacher is not None else []
     )
+    approved_leaves = (
+        query_all(
+            conn,
+            """SELECT id, start_at, end_at
+               FROM teacher_leave_requests
+               WHERE teacher_id = %s AND status = 'approved'
+                 AND start_at < %s AND end_at > %s""",
+            (teacher, intervals[-1][1], first.start),
+        )
+        if teacher is not None else []
+    )
     peers: set[int] = set()
     if check_students:
         peers = {
@@ -300,6 +311,12 @@ def validate_sessions(
 
     for start, end in intervals:
         new = _Session(start, end, info)
+        for leave in approved_leaves:
+            if leave["start_at"] < end and start < leave["end_at"]:
+                new.reject(
+                    "TEACHER_ON_APPROVED_LEAVE",
+                    "Giáo viên đang trong thời gian nghỉ dạy đã được duyệt.",
+                )
         _check_availability(new, windows)
         for old in _nearby(index, start):
             _check_pair(

@@ -1,15 +1,37 @@
-import { useCallback, useEffect, useState } from 'react';
-import { CalendarDots } from '@phosphor-icons/react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Buildings,
+  CalendarBlank,
+  CalendarDots,
+  ChalkboardTeacher,
+  ChartBar,
+  Clock,
+  CreditCard,
+  FileText,
+  GraduationCap,
+  ListChecks,
+  ShieldCheck,
+  SlidersHorizontal,
+  SquaresFour,
+  UserCircle,
+  UsersThree,
+} from '@phosphor-icons/react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  AdminApplicationsPanel,
   ASSIGNABLE_ROLES,
   canAdminConfirmDisbursement,
   decideRefundRequest,
   disburseRefundRequest,
   fetchAdminOverview,
+  hasAnyRole,
+  markManualLogoutRedirect,
+  ProfilePanel,
   resolveRefundPayoutStatus,
   ROLE_SHORT_LABELS,
   updateUserRole,
   useAuth,
+  WORKSPACE_ROUTE_ROLES,
 } from '@/features/auth';
 import type { AdminOverviewData, UserRole } from '@/features/auth';
 import {
@@ -19,28 +41,93 @@ import {
   SessionLockButton,
   TimetablePanel,
 } from '@/features/schedules';
+import { AdminTimesheetsPanel } from '@/features/teachers';
+import {
+  EnrollmentReportPanel,
+  LearningTeachingReportPanel,
+  ReportExportPanel,
+} from '@/features/reports';
+import { RolePortalShell } from '@/layouts';
+import type { RolePortalNavItem, RolePortalSwitchLink } from '@/layouts';
+import { ROUTES } from '@/shared/constants';
 import { HttpClientError } from '@/shared/services';
 
-type AdminTab =
+type AdminSection =
+  | 'overview'
+  | 'reports'
+  | 'profile'
+  | 'applications'
   | 'users'
+  | 'teachers'
+  | 'staff'
+  | 'students'
   | 'refunds'
+  | 'timesheets'
   | 'classes'
   | 'timetable'
   | 'facilities'
   | 'calendar'
   | 'rules'
-  | 'people'
   | 'audit';
+
 type AssignableRole = Exclude<UserRole, 'admin'>;
+
+const VALID_SECTIONS: AdminSection[] = [
+  'overview',
+  'reports',
+  'profile',
+  'applications',
+  'users',
+  'teachers',
+  'staff',
+  'students',
+  'refunds',
+  'timesheets',
+  'classes',
+  'timetable',
+  'facilities',
+  'calendar',
+  'rules',
+  'audit',
+];
+
+const SECTION_TITLES: Record<AdminSection, string> = {
+  overview: 'Tổng quan',
+  reports: 'Báo cáo vận hành',
+  profile: 'Hồ sơ cá nhân',
+  applications: 'Duyệt ứng tuyển',
+  users: 'Tài khoản & Phân quyền',
+  teachers: 'Hồ sơ Giáo viên',
+  staff: 'Hồ sơ Giáo vụ',
+  students: 'Hồ sơ Học viên',
+  refunds: 'Phê duyệt hoàn tiền',
+  timesheets: 'Chấm công GV',
+  classes: 'Tất cả lớp & lịch học',
+  timetable: 'Thời khóa biểu',
+  facilities: 'Cơ sở & phòng học',
+  calendar: 'Ca học & ngày nghỉ',
+  rules: 'Điều kiện xếp lịch',
+  audit: 'Nhật ký hoạt động',
+};
+
+function parseAdminSection(raw: string | null): AdminSection {
+  if (raw && (VALID_SECTIONS as string[]).includes(raw)) {
+    return raw as AdminSection;
+  }
+  return 'overview';
+}
 
 function formatMoney(value: number): string {
   return `${new Intl.NumberFormat('vi-VN').format(value)} đ`;
 }
 
 export function AdminWorkspacePage() {
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeSection = parseAdminSection(searchParams.get('section'));
+
   const [data, setData] = useState<AdminOverviewData | null>(null);
-  const [activeTab, setActiveTab] = useState<AdminTab>('users');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -48,6 +135,26 @@ export function AdminWorkspacePage() {
   const [roleDrafts, setRoleDrafts] = useState<
     Record<number, { role: AssignableRole; profileId: string }>
   >({});
+  const [userSearch, setUserSearch] = useState('');
+  const [userRoleFilter, setUserRoleFilter] = useState<'all' | UserRole>('all');
+
+  const selectSection = useCallback(
+    (next: string) => {
+      const target = parseAdminSection(next);
+      setSearchParams(
+        (prev) => {
+          const updated = new URLSearchParams(prev);
+          if (target === 'overview') updated.delete('section');
+          else updated.set('section', target);
+          return updated;
+        },
+        { replace: true },
+      );
+      setError(null);
+      setNotice(null);
+    },
+    [setSearchParams],
+  );
 
   const loadOverview = useCallback(async () => {
     setError(null);
@@ -83,6 +190,12 @@ export function AdminWorkspacePage() {
     };
   }, []);
 
+  const handleLogout = async () => {
+    markManualLogoutRedirect();
+    await logout();
+    navigate(ROUTES.HOME, { replace: true });
+  };
+
   const handleRoleChange = async (
     userId: number,
     role: AssignableRole,
@@ -100,7 +213,7 @@ export function AdminWorkspacePage() {
       setNotice(`Đã cập nhật vai trò tài khoản #${userId} sang ${ROLE_SHORT_LABELS[role]}.`);
       await loadOverview();
     } catch (err) {
-      setError(err instanceof HttpClientError ? err.message : 'Cập nhật phân quyền thất bại.');
+      setError(err instanceof HttpClientError ? err.message : 'Cập nhật vai trò thất bại.');
     }
   };
 
@@ -114,7 +227,7 @@ export function AdminWorkspacePage() {
       setNotice(msg);
       await loadOverview();
     } catch (err) {
-      setError(err instanceof HttpClientError ? err.message : 'Xử lý phê duyệt thất bại.');
+      setError(err instanceof HttpClientError ? err.message : 'Xử lý hoàn tiền thất bại.');
     } finally {
       setDecidingRefundId(null);
     }
@@ -130,169 +243,289 @@ export function AdminWorkspacePage() {
       setNotice(msg);
       await loadOverview();
     } catch (err) {
-      setError(err instanceof HttpClientError ? err.message : 'Xác nhận chi tiền thất bại.');
+      setError(err instanceof HttpClientError ? err.message : 'Xác nhận chi hoàn tiền thất bại.');
     } finally {
       setDecidingRefundId(null);
     }
   };
 
-  return (
-    <section className="rbac-page">
-      <div className="rbac-page__header">
-        <div>
-          <span className="rbac-tag">CẤP 4 — QUẢN TRỊ VIÊN (ADMIN)</span>
-          <h1>Quản trị hệ thống, phân quyền &amp; phê duyệt</h1>
-          <p className="rbac-muted">
-            Toàn quyền giám sát lớp học, giáo viên, học viên, lịch học, thay đổi phân quyền tài
-            khoản và phê duyệt hoàn tiền (tách biệt với Giáo vụ lập phiếu).
-          </p>
-        </div>
-      </div>
+  const staffUsers = useMemo(
+    () => (data?.users ?? []).filter((u) => u.role === 'staff'),
+    [data?.users],
+  );
 
+  const filteredUsers = useMemo(() => {
+    const q = userSearch.trim().toLowerCase();
+    return (data?.users ?? []).filter((u) => {
+      if (userRoleFilter !== 'all' && u.role !== userRoleFilter) return false;
+      if (!q) return true;
+      return (
+        u.fullName.toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q) ||
+        (u.teacherCode ?? '').toLowerCase().includes(q) ||
+        (u.studentCode ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [data?.users, userRoleFilter, userSearch]);
+
+  const navItems: RolePortalNavItem[] = useMemo(
+    () => [
+      { id: 'overview', label: 'Tổng quan', icon: <SquaresFour size={17} weight="bold" /> },
+      { id: 'profile', label: 'Hồ sơ cá nhân', icon: <UserCircle size={17} weight="bold" /> },
+      {
+        id: 'applications',
+        label: 'Duyệt ứng tuyển',
+        icon: <FileText size={17} weight="bold" />,
+        badge: data?.summary.pendingApplicationsCount || undefined,
+      },
+      {
+        id: 'users',
+        label: 'Phân quyền tài khoản',
+        icon: <ShieldCheck size={17} weight="bold" />,
+        badge: data?.summary.usersCount || undefined,
+      },
+      {
+        id: 'teachers',
+        label: 'Hồ sơ Giáo viên',
+        icon: <UsersThree size={17} weight="bold" />,
+        badge: data?.teachers.length || undefined,
+      },
+      {
+        id: 'staff',
+        label: 'Hồ sơ Giáo vụ',
+        icon: <UsersThree size={17} weight="bold" />,
+        badge: staffUsers.length || undefined,
+      },
+      {
+        id: 'students',
+        label: 'Hồ sơ Học viên',
+        icon: <GraduationCap size={17} weight="bold" />,
+        badge: data?.students.length || undefined,
+      },
+      {
+        id: 'refunds',
+        label: 'Phê duyệt hoàn tiền',
+        icon: <CreditCard size={17} weight="bold" />,
+        badge: data?.summary.pendingRefundsCount || undefined,
+      },
+      {
+        id: 'timesheets',
+        label: 'Chấm công GV',
+        icon: <Clock size={17} weight="bold" />,
+      },
+      {
+        id: 'classes',
+        label: 'Tất cả lớp & lịch học',
+        icon: <ChalkboardTeacher size={17} weight="bold" />,
+        badge: data?.classes.length || undefined,
+      },
+      {
+        id: 'timetable',
+        label: 'Thời khóa biểu',
+        icon: <CalendarBlank size={17} weight="bold" />,
+      },
+      {
+        id: 'facilities',
+        label: 'Cơ sở & phòng học',
+        icon: <Buildings size={17} weight="bold" />,
+      },
+      {
+        id: 'calendar',
+        label: 'Ca học & ngày nghỉ',
+        icon: <CalendarDots size={17} weight="bold" />,
+      },
+      {
+        id: 'rules',
+        label: 'Điều kiện xếp lịch',
+        icon: <SlidersHorizontal size={17} weight="bold" />,
+      },
+      {
+        id: 'audit',
+        label: 'Nhật ký hoạt động',
+        icon: <ListChecks size={17} weight="bold" />,
+      },
+      {
+        id: 'reports',
+        label: 'Báo cáo vận hành',
+        icon: <ChartBar size={17} weight="bold" />,
+      },
+    ],
+    [data, staffUsers.length],
+  );
+
+  const switchLinks: RolePortalSwitchLink[] = useMemo(() => {
+    const links: RolePortalSwitchLink[] = [{ label: 'Admin', to: ROUTES.ADMIN, active: true }];
+    if (hasAnyRole(user?.role, WORKSPACE_ROUTE_ROLES.staff)) {
+      links.push({ label: 'Giáo vụ', to: ROUTES.STAFF });
+    }
+    if (hasAnyRole(user?.role, WORKSPACE_ROUTE_ROLES.teacher)) {
+      links.push({ label: 'Giáo viên', to: ROUTES.TEACHER });
+    }
+    if (hasAnyRole(user?.role, WORKSPACE_ROUTE_ROLES.student)) {
+      links.push({ label: 'Học viên', to: ROUTES.STUDENT });
+    }
+    return links;
+  }, [user?.role]);
+
+  return (
+    <RolePortalShell
+      portalGroupLabel="QUẢN TRỊ HỆ THỐNG"
+      portalSubtitle="Admin • Toàn quyền trung tâm"
+      roleBadgeLabel="CẤP 4 — ADMIN"
+      roleBadgeTone="blue"
+      avatarTone="admin"
+      userName={user?.fullName ?? 'Quản trị viên'}
+      userRoleLabel="Admin"
+      activeSection={activeSection}
+      activeSectionTitle={SECTION_TITLES[activeSection]}
+      navItems={navItems}
+      onSelectSection={selectSection}
+      onOpenProfile={() => selectSection('profile')}
+      switchLinks={switchLinks}
+      homeHref={ROUTES.HOME}
+      onLogout={() => void handleLogout()}
+    >
       {error && (
-        <p className="rbac-alert rbac-alert--error" role="alert">
+        <p className="rp-alert rp-alert--error" role="alert">
           {error}
         </p>
       )}
       {notice && (
-        <p className="rbac-alert rbac-alert--success" role="status">
+        <p className="rp-alert rp-alert--success" role="status">
           {notice}
         </p>
       )}
 
-      {loading || !data ? (
-        <div className="rbac-card">Đang tải dữ liệu từ MySQL XAMPP...</div>
+      {activeSection === 'profile' ? (
+        <ProfilePanel />
+      ) : activeSection === 'applications' ? (
+        <AdminApplicationsPanel onUpdated={loadOverview} />
+      ) : activeSection === 'timesheets' ? (
+        <AdminTimesheetsPanel />
+      ) : activeSection === 'timetable' ? (
+        <TimetablePanel role="admin" />
+      ) : activeSection === 'facilities' ? (
+        <FacilitiesPanel canEdit />
+      ) : activeSection === 'calendar' ? (
+        <CalendarPanel canEdit />
+      ) : activeSection === 'rules' ? (
+        <ScheduleRulesPanel canEdit />
+      ) : activeSection === 'reports' ? (
+        <div className="rp-stack">
+          <ReportExportPanel roleScope="admin" />
+          <EnrollmentReportPanel />
+          <LearningTeachingReportPanel />
+        </div>
+      ) : loading ? (
+        <div className="rp-card" role="status">
+          Đang tải dữ liệu quản trị...
+        </div>
+      ) : !data ? (
+        <div className="rp-card">
+          <button
+            type="button"
+            className="rp-btn rp-btn--primary"
+            onClick={() => void loadOverview()}
+          >
+            Tải lại dữ liệu Admin
+          </button>
+        </div>
       ) : (
         <>
-          <div className="rbac-kpi-grid">
-            <div className="rbac-kpi-card">
-              <span>Tài khoản hệ thống</span>
-              <strong>{data.summary.usersCount}</strong>
+          {activeSection === 'overview' && (
+            <div className="rp-stack">
+              <div className="rp-three-col">
+                <div className="rp-card">
+                  <div className="rp-muted">Tài khoản hệ thống</div>
+                  <strong style={{ fontSize: '1.45rem' }}>{data.summary.usersCount}</strong>
+                  <div className="rp-muted">
+                    {data.teachers.length} GV • {staffUsers.length} Giáo vụ • {data.students.length}{' '}
+                    HV
+                  </div>
+                </div>
+                <div className="rp-card">
+                  <div className="rp-muted">Ứng tuyển chờ duyệt</div>
+                  <strong style={{ fontSize: '1.45rem' }}>
+                    {data.summary.pendingApplicationsCount ?? 0}
+                  </strong>
+                  <button
+                    type="button"
+                    className="rp-btn rp-btn--outline rp-btn--sm"
+                    style={{ marginTop: '0.45rem' }}
+                    onClick={() => selectSection('applications')}
+                  >
+                    Mở hàng đợi CV
+                  </button>
+                </div>
+                <div className="rp-card">
+                  <div className="rp-muted">Hoàn tiền chờ duyệt</div>
+                  <strong style={{ fontSize: '1.45rem' }}>
+                    {data.summary.pendingRefundsCount}
+                  </strong>
+                  <button
+                    type="button"
+                    className="rp-btn rp-btn--outline rp-btn--sm"
+                    style={{ marginTop: '0.45rem' }}
+                    onClick={() => selectSection('refunds')}
+                  >
+                    Xem hoàn tiền
+                  </button>
+                </div>
+              </div>
+              <div className="rp-three-col">
+                <div className="rp-card">
+                  <div className="rp-muted">Tổng số lớp</div>
+                  <strong style={{ fontSize: '1.35rem' }}>{data.summary.classesCount}</strong>
+                </div>
+                <div className="rp-card">
+                  <div className="rp-muted">Tổng buổi học</div>
+                  <strong style={{ fontSize: '1.35rem' }}>{data.summary.schedulesCount}</strong>
+                </div>
+                <div className="rp-card">
+                  <div className="rp-muted">Nhật ký gần đây</div>
+                  <strong style={{ fontSize: '1.35rem' }}>{data.summary.auditLogsCount}</strong>
+                </div>
+              </div>
             </div>
-            <div className="rbac-kpi-card">
-              <span>Tổng số lớp học</span>
-              <strong>{data.summary.classesCount}</strong>
-            </div>
-            <div className="rbac-kpi-card">
-              <span>Giảng viên</span>
-              <strong>{data.summary.teachersCount}</strong>
-            </div>
-            <div className="rbac-kpi-card">
-              <span>Học viên</span>
-              <strong>{data.summary.studentsCount}</strong>
-            </div>
-            <div className="rbac-kpi-card">
-              <span>Buổi học đã xếp</span>
-              <strong>{data.summary.schedulesCount}</strong>
-            </div>
-            <div className="rbac-kpi-card rbac-kpi-card--accent">
-              <span>Hoàn tiền chờ duyệt</span>
-              <strong>{data.summary.pendingRefundsCount}</strong>
-            </div>
-            <div className="rbac-kpi-card">
-              <span>Nhật ký hoạt động</span>
-              <strong>{data.summary.auditLogsCount}</strong>
-            </div>
-          </div>
+          )}
 
-          <div className="rbac-tabs" role="tablist">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'users'}
-              className={`rbac-tab${activeTab === 'users' ? ' is-active' : ''}`}
-              onClick={() => setActiveTab('users')}
-            >
-              Phân quyền tài khoản ({data.users.length})
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'refunds'}
-              className={`rbac-tab${activeTab === 'refunds' ? ' is-active' : ''}`}
-              onClick={() => setActiveTab('refunds')}
-            >
-              Phê duyệt hoàn tiền ({data.refundRequests.length})
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'classes'}
-              className={`rbac-tab${activeTab === 'classes' ? ' is-active' : ''}`}
-              onClick={() => setActiveTab('classes')}
-            >
-              Tất cả lớp &amp; lịch học
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'timetable'}
-              className={`rbac-tab${activeTab === 'timetable' ? ' is-active' : ''}`}
-              onClick={() => setActiveTab('timetable')}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
-            >
-              <CalendarDots size={15} weight="bold" aria-hidden="true" />
-              <span>Thời khóa biểu</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'facilities'}
-              className={`rbac-tab${activeTab === 'facilities' ? ' is-active' : ''}`}
-              onClick={() => setActiveTab('facilities')}
-            >
-              Cơ sở &amp; phòng học
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'calendar'}
-              className={`rbac-tab${activeTab === 'calendar' ? ' is-active' : ''}`}
-              onClick={() => setActiveTab('calendar')}
-            >
-              Ca học &amp; ngày nghỉ
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'rules'}
-              className={`rbac-tab${activeTab === 'rules' ? ' is-active' : ''}`}
-              onClick={() => setActiveTab('rules')}
-            >
-              Điều kiện xếp lịch
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'people'}
-              className={`rbac-tab${activeTab === 'people' ? ' is-active' : ''}`}
-              onClick={() => setActiveTab('people')}
-            >
-              Giáo viên &amp; Học viên
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'audit'}
-              className={`rbac-tab${activeTab === 'audit' ? ' is-active' : ''}`}
-              onClick={() => setActiveTab('audit')}
-            >
-              Nhật ký hoạt động ({data.auditLogs.length})
-            </button>
-          </div>
+          {activeSection === 'users' && (
+            <div className="rp-card rp-stack">
+              <div className="rp-stack" style={{ gap: '0.75rem' }}>
+                <div>
+                  <h2>Quản lý phân quyền tài khoản ({filteredUsers.length})</h2>
+                  <p className="rp-muted" style={{ marginTop: '0.2rem' }}>
+                    Hệ thống khóa cứng <strong>1 tài khoản Admin duy nhất</strong>. Với ứng viên
+                    mới, hãy duyệt tại mục <strong>Duyệt ứng tuyển</strong> để hệ thống tự tạo hồ sơ
+                    giáo viên / giáo vụ và cấp quyền.
+                  </p>
+                </div>
+                <div className="rp-toolbar">
+                  <input
+                    type="search"
+                    className="rp-search-input"
+                    aria-label="Tìm tài khoản theo tên, email hoặc mã GV/HV"
+                    placeholder="Tìm tên, email, mã GV/HV..."
+                    value={userSearch}
+                    onChange={(e) => setUserSearch(e.target.value)}
+                  />
+                  <select
+                    className="rp-select-toolbar"
+                    aria-label="Lọc theo vai trò"
+                    value={userRoleFilter}
+                    onChange={(e) => setUserRoleFilter(e.target.value as 'all' | UserRole)}
+                  >
+                    <option value="all">Tất cả vai trò</option>
+                    <option value="admin">Admin</option>
+                    <option value="staff">Giáo vụ</option>
+                    <option value="teacher">Giáo viên</option>
+                    <option value="student">Học viên</option>
+                  </select>
+                </div>
+              </div>
 
-          {activeTab === 'users' && (
-            <div className="rbac-card">
-              <h2>
-                Quản lý phân quyền 4 vai trò (bảng <code>users</code>)
-              </h2>
-              <p className="rbac-muted" style={{ marginBottom: '0.9rem' }}>
-                Hệ thống khóa cứng <strong>1 tài khoản Admin duy nhất</strong>. Admin chỉ phân quyền
-                vai trò <strong>Giáo vụ</strong>, <strong>Giáo viên</strong> hoặc{' '}
-                <strong>Học viên</strong> cho các tài khoản còn lại.
-              </p>
-              <div className="rbac-table-wrap">
-                <table className="rbac-table">
+              <div className="rp-table-wrap">
+                <table className="rp-table">
                   <thead>
                     <tr>
                       <th>ID</th>
@@ -303,12 +536,15 @@ export function AdminWorkspacePage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {data.users.map((u) => {
+                    {filteredUsers.map((u) => {
                       const draft = roleDrafts[u.id];
                       const targetRole = draft?.role ?? (u.role === 'admin' ? 'staff' : u.role);
                       const needsTeacherLink = targetRole === 'teacher' && !u.teacherId;
                       const needsStudentLink = targetRole === 'student' && !u.studentId;
-                      const unlinkedTeachers = data.teachers.filter((t) => !t.userId);
+                      // Only offer unlinked ACTIVE teacher profiles
+                      const unlinkedTeachers = data.teachers.filter(
+                        (t) => !t.userId && (t.isActive === undefined || Boolean(t.isActive)),
+                      );
                       const unlinkedStudents = data.students.filter((s) => !s.userId);
                       const needsProfilePicker = needsTeacherLink || needsStudentLink;
                       const isCurrentlyActive = Boolean(u.isActive);
@@ -319,19 +555,17 @@ export function AdminWorkspacePage() {
                           <td>
                             <div>{u.fullName}</div>
                             {!isCurrentlyActive && u.accountStatus !== 'pending_verification' && (
-                              <span className="rbac-muted">Đang tạm khóa</span>
+                              <span className="rp-muted">Đang tạm khóa</span>
                             )}
                           </td>
                           <td>
                             <code>{u.email}</code>
                           </td>
                           <td>
-                            <div>
-                              <span className={`rbac-role-chip rbac-role-chip--${u.role}`}>
-                                {ROLE_SHORT_LABELS[u.role]}
-                              </span>
-                            </div>
-                            <div className="rbac-muted" style={{ marginTop: '0.25rem' }}>
+                            <span className={`rbac-role-chip rbac-role-chip--${u.role}`}>
+                              {ROLE_SHORT_LABELS[u.role]}
+                            </span>
+                            <div className="rp-muted" style={{ marginTop: '0.25rem' }}>
                               {u.teacherCode && `GV: ${u.teacherCode}`}
                               {u.teacherCode && u.studentCode && ' • '}
                               {u.studentCode && `HV: ${u.studentCode}`}
@@ -344,8 +578,8 @@ export function AdminWorkspacePage() {
                             ) : u.accountStatus === 'pending_verification' ? (
                               <span className="rbac-locked-badge">Chờ Giáo vụ xác minh hồ sơ</span>
                             ) : (
-                              <div className="rbac-stack" style={{ gap: '0.4rem' }}>
-                                <div className="rbac-row-actions">
+                              <div className="rp-stack" style={{ gap: '0.4rem' }}>
+                                <div className="rp-row-actions">
                                   <select
                                     aria-label={`Chọn vai trò cho ${u.email}`}
                                     value={targetRole}
@@ -363,7 +597,7 @@ export function AdminWorkspacePage() {
                                       }
                                       void handleRoleChange(u.id, nextRole);
                                     }}
-                                    className="rbac-select-inline"
+                                    className="rp-select-inline"
                                   >
                                     {ASSIGNABLE_ROLES.map((r) => (
                                       <option key={r} value={r}>
@@ -373,7 +607,7 @@ export function AdminWorkspacePage() {
                                   </select>
                                   <button
                                     type="button"
-                                    className="rbac-btn rbac-btn--outline rbac-btn--sm"
+                                    className="rp-btn rp-btn--outline rp-btn--sm"
                                     onClick={() =>
                                       void handleRoleChange(
                                         u.id,
@@ -387,10 +621,10 @@ export function AdminWorkspacePage() {
                                 </div>
 
                                 {needsProfilePicker && (
-                                  <div className="rbac-row-actions">
+                                  <div className="rp-row-actions">
                                     <select
                                       aria-label={`Chọn hồ sơ gắn kết cho ${u.email}`}
-                                      className="rbac-select-inline"
+                                      className="rp-select-inline"
                                       value={draft?.profileId ?? ''}
                                       onChange={(e) =>
                                         setRoleDrafts((prev) => ({
@@ -401,7 +635,7 @@ export function AdminWorkspacePage() {
                                     >
                                       <option value="">
                                         {needsTeacherLink
-                                          ? '-- Chọn hồ sơ GV chưa gắn --'
+                                          ? '-- Chọn hồ sơ GV đang hoạt động --'
                                           : '-- Chọn hồ sơ HV chưa gắn --'}
                                       </option>
                                       {(needsTeacherLink ? unlinkedTeachers : unlinkedStudents).map(
@@ -415,7 +649,7 @@ export function AdminWorkspacePage() {
                                     </select>
                                     <button
                                       type="button"
-                                      className="rbac-btn rbac-btn--primary rbac-btn--sm"
+                                      className="rp-btn rp-btn--primary rp-btn--sm"
                                       disabled={!draft?.profileId}
                                       onClick={() => {
                                         const pickedId = Number(draft?.profileId ?? 0);
@@ -445,11 +679,170 @@ export function AdminWorkspacePage() {
             </div>
           )}
 
-          {activeTab === 'refunds' && (
-            <div className="rbac-card">
+          {activeSection === 'teachers' && (
+            <div className="rp-card rp-stack">
+              <div>
+                <h2>Hồ sơ Giáo viên (đầy đủ — chỉ Admin xem)</h2>
+                <p className="rp-muted" style={{ marginTop: '0.2rem' }}>
+                  Chứng chỉ, địa chỉ, liên hệ cá nhân và giới thiệu chỉ hiển thị tại cổng Admin.
+                </p>
+              </div>
+              <div className="rp-table-wrap">
+                <table className="rp-table">
+                  <thead>
+                    <tr>
+                      <th>Mã GV</th>
+                      <th>Họ tên</th>
+                      <th>Chuyên môn</th>
+                      <th>Bằng cấp / chứng chỉ</th>
+                      <th>Khóa được dạy</th>
+                      <th>Liên hệ &amp; địa chỉ</th>
+                      <th>Giới thiệu</th>
+                      <th>Trạng thái</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.teachers.map((t) => {
+                      const isActive = t.isActive === undefined || Boolean(t.isActive);
+                      return (
+                        <tr key={t.id}>
+                          <td>
+                            <code>{t.teacherCode}</code>
+                          </td>
+                          <td>
+                            <strong>{t.fullName}</strong>
+                          </td>
+                          <td>{t.specialization}</td>
+                          <td>{t.qualification || <span className="rp-muted">—</span>}</td>
+                          <td>
+                            {t.courseCodes?.length ? (
+                              t.courseCodes.map((code) => (
+                                <code key={code} style={{ marginRight: '0.35rem' }}>
+                                  {code}
+                                </code>
+                              ))
+                            ) : (
+                              <span className="rp-muted">Theo phân công của lớp</span>
+                            )}
+                          </td>
+                          <td>
+                            <div>{t.phone || '—'}</div>
+                            {t.email && <div className="rp-muted">{t.email}</div>}
+                            {t.address && <div className="rp-muted">{t.address}</div>}
+                          </td>
+                          <td>{t.bio || <span className="rp-muted">—</span>}</td>
+                          <td>
+                            <span
+                              className={`rp-status ${isActive ? 'rp-status--ok' : 'rp-status--danger'}`}
+                            >
+                              {isActive ? 'Hoạt động' : 'Ngừng'}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {activeSection === 'staff' && (
+            <div className="rp-card rp-stack">
+              <div>
+                <h2>Hồ sơ Giáo vụ (chỉ Admin xem)</h2>
+                <p className="rp-muted" style={{ marginTop: '0.2rem' }}>
+                  Tổng hợp thông tin liên hệ, bộ phận, địa chỉ và ghi chú của toàn bộ tài khoản Giáo
+                  vụ.
+                </p>
+              </div>
+              {staffUsers.length === 0 ? (
+                <div className="rp-empty-box">Chưa có tài khoản Giáo vụ nào.</div>
+              ) : (
+                <div className="rp-table-wrap">
+                  <table className="rp-table">
+                    <thead>
+                      <tr>
+                        <th>ID</th>
+                        <th>Họ tên</th>
+                        <th>Email</th>
+                        <th>Bộ phận</th>
+                        <th>SĐT</th>
+                        <th>Địa chỉ</th>
+                        <th>Ghi chú</th>
+                        <th>Trạng thái</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {staffUsers.map((st) => {
+                        const isActive = Boolean(st.isActive);
+                        return (
+                          <tr key={st.id}>
+                            <td>#{st.id}</td>
+                            <td>
+                              <strong>{st.fullName}</strong>
+                            </td>
+                            <td>
+                              <code>{st.email}</code>
+                            </td>
+                            <td>{st.department || <span className="rp-muted">—</span>}</td>
+                            <td>{st.phone || <span className="rp-muted">—</span>}</td>
+                            <td>{st.address || <span className="rp-muted">—</span>}</td>
+                            <td>{st.bio || <span className="rp-muted">—</span>}</td>
+                            <td>
+                              <span
+                                className={`rp-status ${isActive ? 'rp-status--ok' : 'rp-status--danger'}`}
+                              >
+                                {isActive ? 'Hoạt động' : 'Tạm khóa'}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+
+          {activeSection === 'students' && (
+            <div className="rp-card rp-stack">
+              <h2>Danh sách Học viên ({data.students.length})</h2>
+              <div className="rp-table-wrap">
+                <table className="rp-table">
+                  <thead>
+                    <tr>
+                      <th>Mã HV</th>
+                      <th>Họ tên</th>
+                      <th>Điện thoại</th>
+                      <th>Email</th>
+                      <th>Trạng thái</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.students.map((s) => (
+                      <tr key={s.id}>
+                        <td>
+                          <code>{s.studentCode}</code>
+                        </td>
+                        <td>{s.fullName}</td>
+                        <td>{s.phone}</td>
+                        <td>{s.email || '—'}</td>
+                        <td>{s.status}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {activeSection === 'refunds' && (
+            <div className="rp-card rp-stack">
               <h2>Danh sách đề nghị hoàn tiền cần Admin phê duyệt</h2>
-              <div className="rbac-table-wrap">
-                <table className="rbac-table">
+              <div className="rp-table-wrap">
+                <table className="rp-table">
                   <thead>
                     <tr>
                       <th>Mã phiếu</th>
@@ -457,7 +850,7 @@ export function AdminWorkspacePage() {
                       <th>Số tiền</th>
                       <th>Người lập (Giáo vụ)</th>
                       <th>Lý do</th>
-                      <th>Trạng thái duyệt</th>
+                      <th>Trạng thái</th>
                       <th>Chi tiền &amp; Phê duyệt (chỉ Admin)</th>
                     </tr>
                   </thead>
@@ -485,10 +878,10 @@ export function AdminWorkspacePage() {
                                 Không được tự duyệt phiếu tự tạo
                               </span>
                             ) : (
-                              <div className="rbac-row-actions">
+                              <div className="rp-row-actions">
                                 <button
                                   type="button"
-                                  className="rbac-btn rbac-btn--primary rbac-btn--sm"
+                                  className="rp-btn rp-btn--primary rp-btn--sm"
                                   disabled={decidingRefundId !== null}
                                   onClick={() => void handleRefundDecision(rf.id, 'approved')}
                                 >
@@ -496,7 +889,7 @@ export function AdminWorkspacePage() {
                                 </button>
                                 <button
                                   type="button"
-                                  className="rbac-btn rbac-btn--danger rbac-btn--sm"
+                                  className="rp-btn rp-btn--danger rp-btn--sm"
                                   disabled={decidingRefundId !== null}
                                   onClick={() => void handleRefundDecision(rf.id, 'rejected')}
                                 >
@@ -506,15 +899,15 @@ export function AdminWorkspacePage() {
                             )
                           ) : rf.status === 'approved' ? (
                             resolveRefundPayoutStatus(rf) === 'disbursed' ? (
-                              <span className="rbac-muted">
+                              <span className="rp-muted">
                                 Đã chi ({rf.payoutReferenceCode ?? rf.approvedByName ?? 'Admin'})
                               </span>
                             ) : canAdminConfirmDisbursement(rf) ? (
-                              <div className="rbac-row-actions">
-                                <span className="rbac-muted">Chờ chi tiền</span>
+                              <div className="rp-row-actions">
+                                <span className="rp-muted">Chờ chi tiền</span>
                                 <button
                                   type="button"
-                                  className="rbac-btn rbac-btn--primary rbac-btn--sm"
+                                  className="rp-btn rp-btn--primary rp-btn--sm"
                                   disabled={decidingRefundId !== null}
                                   onClick={() => void handleDisburseRefund(rf.id)}
                                 >
@@ -524,10 +917,10 @@ export function AdminWorkspacePage() {
                                 </button>
                               </div>
                             ) : (
-                              <span className="rbac-muted">Chờ đối soát chứng từ</span>
+                              <span className="rp-muted">Chờ đối soát chứng từ</span>
                             )
                           ) : (
-                            <span className="rbac-muted">{rf.approvedByName ?? 'Đã từ chối'}</span>
+                            <span className="rp-muted">{rf.approvedByName ?? 'Đã từ chối'}</span>
                           )}
                         </td>
                       </tr>
@@ -538,12 +931,12 @@ export function AdminWorkspacePage() {
             </div>
           )}
 
-          {activeTab === 'classes' && (
-            <div className="rbac-stack">
-              <div className="rbac-card">
+          {activeSection === 'classes' && (
+            <div className="rp-stack">
+              <div className="rp-card rp-stack">
                 <h2>Tất cả lớp học toàn trung tâm</h2>
-                <div className="rbac-table-wrap">
-                  <table className="rbac-table">
+                <div className="rp-table-wrap">
+                  <table className="rp-table">
                     <thead>
                       <tr>
                         <th>Mã lớp</th>
@@ -572,10 +965,10 @@ export function AdminWorkspacePage() {
                 </div>
               </div>
 
-              <div className="rbac-card">
+              <div className="rp-card rp-stack">
                 <h2>Lịch học toàn trung tâm</h2>
-                <div className="rbac-table-wrap">
-                  <table className="rbac-table">
+                <div className="rp-table-wrap">
+                  <table className="rp-table">
                     <thead>
                       <tr>
                         <th>Mã buổi</th>
@@ -599,7 +992,7 @@ export function AdminWorkspacePage() {
                           <td>{sch.timeSlot}</td>
                           <td>{sch.effectiveCheckinOpen ? 'Đang mở' : 'Đóng'}</td>
                           <td>
-                            {Boolean(sch.isLocked) && <span className="rbac-tag">Đã khóa</span>}{' '}
+                            {Boolean(sch.isLocked) && <span className="rp-tag">Đã khóa</span>}{' '}
                             <SessionLockButton schedule={sch} canUnlock onUpdated={loadOverview} />
                           </td>
                         </tr>
@@ -611,83 +1004,22 @@ export function AdminWorkspacePage() {
             </div>
           )}
 
-          {activeTab === 'timetable' && <TimetablePanel role="admin" />}
-          {activeTab === 'facilities' && <FacilitiesPanel canEdit />}
-          {activeTab === 'calendar' && <CalendarPanel canEdit />}
-          {activeTab === 'rules' && <ScheduleRulesPanel canEdit />}
-
-          {activeTab === 'people' && (
-            <div className="rbac-two-col">
-              <div className="rbac-card">
-                <h2>Danh sách Giáo viên</h2>
-                <div className="rbac-table-wrap">
-                  <table className="rbac-table">
-                    <thead>
-                      <tr>
-                        <th>Mã GV</th>
-                        <th>Họ tên</th>
-                        <th>Chuyên môn</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.teachers.map((t) => (
-                        <tr key={t.id}>
-                          <td>
-                            <code>{t.teacherCode}</code>
-                          </td>
-                          <td>{t.fullName}</td>
-                          <td>{t.specialization}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+          {activeSection === 'audit' && (
+            <div className="rp-card rp-stack">
+              <div>
+                <h2>
+                  Nhật ký hoạt động hệ thống (bảng <code>audit_logs</code>)
+                </h2>
+                <p className="rp-muted" style={{ marginTop: '0.2rem' }}>
+                  Tự động ghi nhận mọi thao tác thay đổi dữ liệu của 4 vai trò (tối đa 100 bản ghi
+                  gần nhất).
+                </p>
               </div>
-
-              <div className="rbac-card">
-                <h2>Danh sách Học viên</h2>
-                <div className="rbac-table-wrap">
-                  <table className="rbac-table">
-                    <thead>
-                      <tr>
-                        <th>Mã HV</th>
-                        <th>Họ tên</th>
-                        <th>Điện thoại</th>
-                        <th>Trạng thái</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.students.map((s) => (
-                        <tr key={s.id}>
-                          <td>
-                            <code>{s.studentCode}</code>
-                          </td>
-                          <td>{s.fullName}</td>
-                          <td>{s.phone}</td>
-                          <td>{s.status}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'audit' && (
-            <div className="rbac-card">
-              <h2>
-                Nhật ký hoạt động hệ thống (bảng <code>audit_logs</code>)
-              </h2>
-              <p className="rbac-muted" style={{ marginBottom: '0.9rem' }}>
-                Tự động ghi nhận mọi thao tác thay đổi dữ liệu của Admin, Giáo vụ, Giáo viên và Học
-                viên (hiển thị tối đa 100 bản ghi gần nhất).
-              </p>
               {data.auditLogs.length === 0 ? (
-                <p className="rbac-muted">Chưa có bản ghi nhật ký hoạt động nào.</p>
+                <div className="rp-empty-box">Chưa có bản ghi nhật ký hoạt động nào.</div>
               ) : (
-                <div className="rbac-table-wrap">
-                  <table className="rbac-table">
+                <div className="rp-table-wrap">
+                  <table className="rp-table">
                     <thead>
                       <tr>
                         <th>Thời gian</th>
@@ -727,6 +1059,6 @@ export function AdminWorkspacePage() {
           )}
         </>
       )}
-    </section>
+    </RolePortalShell>
   );
 }

@@ -153,6 +153,15 @@ def main() -> int:
             ),
             "GET /admin/overview returns all expected keys",
         )
+        adm_teachers = adm_ov["body"].get("data", {}).get("teachers", [])
+        t.assert_true(
+            bool(adm_teachers)
+            and all(
+                k in adm_teachers[0]
+                for k in ("qualification", "address", "bio", "email", "phone", "courseIds", "courseCodes")
+            ),
+            "GET /admin/overview exposes full teacher profile fields to admin",
+        )
 
         adm_ov_forbidden = http_json(
             api_base, "GET", "/admin/overview", token=staff_token
@@ -180,6 +189,19 @@ def main() -> int:
                 )
             ),
             "GET /staff/overview returns all expected keys",
+        )
+        staff_teachers = staff_ov["body"].get("data", {}).get("teachers", [])
+        t.assert_true(
+            bool(staff_teachers)
+            and all(
+                k in staff_teachers[0]
+                for k in ("teacherCode", "fullName", "specialization", "isActive", "courseIds", "courseCodes")
+            )
+            and all(
+                k not in staff_teachers[0]
+                for k in ("qualification", "address", "bio", "email", "phone")
+            ),
+            "GET /staff/overview exposes only operational teacher fields and hides sensitive profile data",
         )
 
         st_res = http_json(
@@ -368,6 +390,18 @@ def main() -> int:
             stu_dash["status"] == 200
             and int(stu_dash["body"].get("data", {}).get("activeStudentId") or 0) == 1,
             "GET /student/dashboard works for student",
+        )
+        stu_open_classes = (
+            stu_dash["body"].get("data", {}).get("catalog", {}).get("openClasses", [])
+        )
+        t.assert_true(
+            bool(stu_open_classes)
+            and "teacherSpecialization" in stu_open_classes[0]
+            and all(
+                k not in stu_open_classes[0]
+                for k in ("teacherQualification", "qualification", "address", "bio", "email", "phone")
+            ),
+            "GET /student/dashboard openClasses exposes teacherSpecialization and hides sensitive teacher data",
         )
 
         adm_dash = http_json(

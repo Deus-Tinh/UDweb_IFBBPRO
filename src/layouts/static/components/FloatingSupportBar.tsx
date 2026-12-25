@@ -1,15 +1,6 @@
 import { useEffect, useState } from 'react';
-import {
-  ArrowUp,
-  ChatCenteredDots,
-  EnvelopeSimple,
-  Lifebuoy,
-  PhoneCall,
-  X,
-} from '@phosphor-icons/react';
-import { PortalSmartLink } from '@/layouts/static/components/PortalSmartLink';
+import { ArrowUp, ChatCenteredDots, EnvelopeSimple, PhoneCall, X } from '@phosphor-icons/react';
 import { BRAND_CONTACT } from '@/layouts/static/data/portalData';
-import { ROUTES } from '@/shared/constants';
 
 export function FloatingSupportBar() {
   const [panelOpen, setPanelOpen] = useState(false);
@@ -53,21 +44,13 @@ export function FloatingSupportBar() {
               <EnvelopeSimple size={16} weight="bold" aria-hidden="true" />
               <span>{BRAND_CONTACT.email}</span>
             </a>
-            <PortalSmartLink
-              href={ROUTES.SUPPORT}
-              className="portal-floating__action"
-              onClick={() => setPanelOpen(false)}
-            >
-              <Lifebuoy size={16} weight="bold" aria-hidden="true" />
-              <span>Trung tâm hỗ trợ học viên</span>
-            </PortalSmartLink>
-            <PortalSmartLink
-              href={`${ROUTES.CONTACT}#consultation-form`}
+            <a
+              href="#consultation-register"
               className="portal-btn portal-btn--primary portal-floating__cta"
               onClick={() => setPanelOpen(false)}
             >
               Đi tới biểu mẫu tư vấn
-            </PortalSmartLink>
+            </a>
           </div>
         </div>
       )}

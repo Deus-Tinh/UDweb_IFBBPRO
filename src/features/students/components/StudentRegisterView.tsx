@@ -78,7 +78,9 @@ export function StudentRegisterView({
                     </div>
                     <h3>{cls.courseTitle}</h3>
                     <p className="rp-muted">
-                      GV: {cls.teacherName ?? 'Đang cập nhật'} • {cls.room}
+                      GV: {cls.teacherName ?? 'Đang cập nhật'}
+                      {cls.teacherSpecialization ? ` (${cls.teacherSpecialization})` : ''} •{' '}
+                      {cls.room}
                     </p>
                     <p className="rp-muted">
                       Khai giảng: <strong>{cls.startDate}</strong> • Sĩ số: {cls.studentCount}/

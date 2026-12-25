@@ -21,6 +21,7 @@ __pycache__/
 *.py[cod]
 backend-py/.venv/
 backend-py/app/local_config.py
+backend-py/storage/
 .pytest_cache/
 
 # Editor & OS files

@@ -39,9 +39,10 @@ export interface RolePortalShellProps {
 }
 
 function getInitials(fullName: string): string {
-  const parts = fullName
-    .trim()
+  const cleaned = fullName.replace(/\([^)]*\)/g, ' ').trim();
+  const parts = cleaned
     .split(/\s+/)
+    .map((p) => p.replace(/[^\p{L}\p{N}]/gu, ''))
     .filter((p) => p.length > 0 && !p.endsWith('.'));
   if (parts.length === 0) return 'IF';
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
@@ -88,9 +89,7 @@ export function RolePortalShell({
         aria-label={`Điều hướng ${portalGroupLabel}`}
       >
         <div className="rp-sidebar__brand">
-          <div className="rp-brand-mark" aria-hidden="true">
-            IF
-          </div>
+          <img src="/favicon.svg" width="40" height="40" alt="" />
           <div className="rp-brand-text">
             <strong>IFBBPRO CENTER</strong>
             <span>Trung tâm Ngoại ngữ</span>
@@ -202,7 +201,9 @@ export function RolePortalShell({
                 <List size={18} weight="bold" aria-hidden="true" />
               )}
             </button>
-            <h1 className="rp-topbar__title">{activeSectionTitle}</h1>
+            <h1 className="rp-topbar__title" title={activeSectionTitle}>
+              {activeSectionTitle}
+            </h1>
             <span
               className={`rp-role-badge${roleBadgeTone === 'navy' ? ' rp-role-badge--navy' : ''}`}
             >
@@ -229,7 +230,7 @@ export function RolePortalShell({
               type="button"
               className="rp-user-btn"
               onClick={() => (onOpenProfile ? onOpenProfile() : handleSelect('profile'))}
-              title="Xem hồ sơ cá nhân"
+              title={`${userName} — Xem hồ sơ cá nhân`}
             >
               <div className="rp-user-btn__text">
                 <strong>{userName}</strong>

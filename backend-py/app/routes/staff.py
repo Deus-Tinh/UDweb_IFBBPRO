@@ -95,12 +95,32 @@ def staff_overview(
             "SELECT id, course_code AS courseCode, title, promo_fee AS promoFee FROM courses ORDER BY id ASC",
         )
     )
-    teachers = serialize_rows(
+    # Only expose operational teaching fields to Staff (hide qualification/address/bio/contact PII)
+    raw_teachers = serialize_rows(
         query_all(
             conn,
-            "SELECT id, teacher_code AS teacherCode, full_name AS fullName, specialization FROM teachers WHERE is_active = 1 ORDER BY id ASC",
+            """SELECT id, teacher_code AS teacherCode, full_name AS fullName,
+                      specialization, is_active AS isActive
+               FROM teachers WHERE is_active = 1 ORDER BY id ASC""",
         )
     )
+    teacher_by_id = {
+        int(row["id"]): {**row, "courseIds": [], "courseCodes": []}
+        for row in raw_teachers
+    }
+    for qual in query_all(
+        conn,
+        """SELECT tq.teacher_id AS teacherId, tq.course_id AS courseId,
+                  co.course_code AS courseCode
+           FROM teacher_qualifications tq
+           JOIN courses co ON co.id = tq.course_id
+           ORDER BY co.course_code ASC, tq.course_id ASC""",
+    ):
+        target = teacher_by_id.get(int(qual["teacherId"]))
+        if target is not None:
+            target["courseIds"].append(int(qual["courseId"]))
+            target["courseCodes"].append(str(qual["courseCode"]))
+    teachers = list(teacher_by_id.values())
     students = serialize_rows(
         query_all(
             conn,

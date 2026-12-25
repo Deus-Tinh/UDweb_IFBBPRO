@@ -9,9 +9,7 @@ import {
   MapPin,
   PhoneCall,
 } from '@phosphor-icons/react';
-import { PortalSmartLink } from '@/layouts/static/components/PortalSmartLink';
 import { FEATURED_ANNOUNCEMENTS, QUICK_CONTACT_CARDS } from '@/layouts/static/data/portalData';
-import { ROUTES } from '@/shared/constants';
 
 interface ConsultationFormState {
   fullName: string;
@@ -73,13 +71,10 @@ export function ContactNewsAndCtaSection() {
                   <h3 className="portal-contact-card__title">{card.title}</h3>
                   <strong className="portal-contact-card__value">{card.value}</strong>
                   <p className="portal-contact-card__desc">{card.description}</p>
-                  <PortalSmartLink
-                    href={card.href}
-                    className="portal-btn portal-btn--primary portal-btn--full"
-                  >
+                  <a href={card.href} className="portal-btn portal-btn--primary portal-btn--full">
                     <span>{card.actionLabel}</span>
                     <ArrowRight size={14} weight="bold" aria-hidden="true" />
-                  </PortalSmartLink>
+                  </a>
                 </article>
               );
             })}
@@ -98,10 +93,10 @@ export function ContactNewsAndCtaSection() {
                 XAMPP.
               </p>
             </div>
-            <PortalSmartLink href={ROUTES.NEWS} className="portal-btn portal-btn--outline">
-              <span>Xem tất cả tin tức</span>
+            <a href="#consultation-register" className="portal-btn portal-btn--outline">
+              <span>Nhận thông báo qua email</span>
               <ArrowRight size={15} weight="bold" aria-hidden="true" />
-            </PortalSmartLink>
+            </a>
           </div>
 
           <div className="portal-news__grid">
@@ -117,13 +112,10 @@ export function ContactNewsAndCtaSection() {
                   </span>
                   <h3 className="portal-news-card__title">{news.title}</h3>
                   <p className="portal-news-card__desc">{news.excerpt}</p>
-                  <PortalSmartLink
-                    href={`${ROUTES.NEWS}/${news.slug}`}
-                    className="portal-inline-link"
-                  >
+                  <a href="#consultation-register" className="portal-inline-link">
                     <span>Đọc chi tiết</span>
                     <ArrowRight size={14} weight="bold" aria-hidden="true" />
-                  </PortalSmartLink>
+                  </a>
                 </div>
               </article>
             ))}

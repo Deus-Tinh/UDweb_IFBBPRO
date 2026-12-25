@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Briefcase,
   CalendarBlank,
   CalendarCheck,
   CheckSquare,
@@ -13,6 +14,7 @@ import {
 } from '@phosphor-icons/react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
+  ApplyRolePanel,
   fetchProfileRequest,
   fetchStudentDashboard,
   formatCheckinClosedReason,
@@ -37,6 +39,9 @@ import {
   StudentPromoView,
   StudentRegisterView,
 } from '@/features/students';
+import { StudentAttendanceSummaryCard } from '@/features/attendance';
+import { CertificatesPanel } from '@/features/certificates';
+import { WaitlistPanel } from '@/features/enrollments';
 import { formatEffectiveTeacher, TimetablePanel } from '@/features/schedules';
 import { RolePortalShell } from '@/layouts';
 import type { RolePortalNavItem, RolePortalSwitchLink } from '@/layouts';
@@ -53,7 +58,8 @@ type StudentSection =
   | 'timetable'
   | 'schedules'
   | 'attendance'
-  | 'grades';
+  | 'grades'
+  | 'apply';
 
 const VALID_SECTIONS: StudentSection[] = [
   'overview',
@@ -66,6 +72,7 @@ const VALID_SECTIONS: StudentSection[] = [
   'schedules',
   'attendance',
   'grades',
+  'apply',
 ];
 
 const SECTION_TITLES: Record<StudentSection, string> = {
@@ -79,6 +86,7 @@ const SECTION_TITLES: Record<StudentSection, string> = {
   schedules: 'Lịch học & thi',
   attendance: 'Chuyên cần',
   grades: 'Điểm số',
+  apply: 'Ứng tuyển GV / Giáo vụ',
 };
 
 function parseStudentSection(raw: string | null): StudentSection {
@@ -285,8 +293,17 @@ export function StudentWorkspacePage() {
       },
       { id: 'attendance', label: 'Chuyên cần', icon: <CheckSquare size={17} weight="bold" /> },
       { id: 'grades', label: 'Điểm số', icon: <Medal size={17} weight="bold" /> },
+      ...(!isAdmin
+        ? [
+            {
+              id: 'apply',
+              label: 'Ứng tuyển GV / Giáo vụ',
+              icon: <Briefcase size={17} weight="bold" />,
+            },
+          ]
+        : []),
     ],
-    [data],
+    [data, isAdmin],
   );
 
   const switchLinks: RolePortalSwitchLink[] = useMemo(() => {
@@ -372,6 +389,8 @@ export function StudentWorkspacePage() {
 
       {activeSection === 'profile' ? (
         <ProfilePanel onProfileUpdated={setProfile} />
+      ) : activeSection === 'apply' && !isAdmin ? (
+        <ApplyRolePanel />
       ) : activeSection === 'mock-test' ? (
         <StudentMockTestView />
       ) : activeSection === 'timetable' ? (
@@ -402,14 +421,24 @@ export function StudentWorkspacePage() {
           )}
 
           {activeSection === 'register' && (
-            <StudentRegisterView
-              openClasses={data.catalog?.openClasses ?? []}
-              examSchedules={data.catalog?.examSchedules ?? []}
-              examRegistrations={data.catalog?.examRegistrations ?? []}
-              isSubmitting={isSubmittingReg}
-              onEnrollClass={handleEnrollClass}
-              onRegisterExam={handleRegisterExam}
-            />
+            <div className="rp-stack">
+              <StudentRegisterView
+                openClasses={data.catalog?.openClasses ?? []}
+                examSchedules={data.catalog?.examSchedules ?? []}
+                examRegistrations={data.catalog?.examRegistrations ?? []}
+                isSubmitting={isSubmittingReg}
+                onEnrollClass={handleEnrollClass}
+                onRegisterExam={handleRegisterExam}
+              />
+              {!isAdmin && (
+                <WaitlistPanel
+                  mode="student"
+                  courses={data.catalog?.promoCourses ?? []}
+                  activeStudentId={data.activeStudentId}
+                  onDataChanged={() => void loadDashboard(data.activeStudentId ?? undefined)}
+                />
+              )}
+            </div>
           )}
 
           {activeSection === 'promotions' && (
@@ -560,6 +589,11 @@ export function StudentWorkspacePage() {
                 )}
               </div>
 
+              <StudentAttendanceSummaryCard
+                studentId={isAdmin ? data.activeStudentId : undefined}
+                refreshSignal={data.attendance.length}
+              />
+
               {(data.catalog?.examRegistrations.length ?? 0) > 0 && (
                 <div className="rp-card rp-stack">
                   <h3>Lịch thi đã gửi đăng ký</h3>
@@ -636,44 +670,49 @@ export function StudentWorkspacePage() {
           )}
 
           {activeSection === 'grades' && (
-            <div className="rp-card rp-stack">
-              <h2>{isAdmin ? 'Kết quả học tập học viên' : 'Kết quả học tập của tôi (chỉ xem)'}</h2>
-              {data.grades.length === 0 ? (
-                <div className="rp-empty-box">
-                  Chưa có kết quả học tập nào (lớp chờ duyệt chưa có bảng điểm).
-                </div>
-              ) : (
-                <div className="rp-table-wrap">
-                  <table className="rp-table">
-                    <thead>
-                      <tr>
-                        <th>Lớp</th>
-                        <th>Khóa học</th>
-                        <th>Giữa kỳ</th>
-                        <th>Cuối kỳ</th>
-                        <th>Tổng kết</th>
-                        <th>Kết quả</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.grades.map((g) => (
-                        <tr key={g.classCode}>
-                          <td>
-                            <code>{g.classCode}</code>
-                          </td>
-                          <td>{g.courseTitle}</td>
-                          <td>{g.midtermScore ?? '—'}</td>
-                          <td>{g.finalScore ?? '—'}</td>
-                          <td>
-                            <strong>{g.overallScore ?? '—'}</strong>
-                          </td>
-                          <td>{g.resultLabel ?? 'Đang học'}</td>
+            <div className="rp-stack">
+              <div className="rp-card rp-stack">
+                <h2>
+                  {isAdmin ? 'Kết quả học tập học viên' : 'Kết quả học tập của tôi (chỉ xem)'}
+                </h2>
+                {data.grades.length === 0 ? (
+                  <div className="rp-empty-box">
+                    Chưa có kết quả học tập nào (lớp chờ duyệt chưa có bảng điểm).
+                  </div>
+                ) : (
+                  <div className="rp-table-wrap">
+                    <table className="rp-table">
+                      <thead>
+                        <tr>
+                          <th>Lớp</th>
+                          <th>Khóa học</th>
+                          <th>Giữa kỳ</th>
+                          <th>Cuối kỳ</th>
+                          <th>Tổng kết</th>
+                          <th>Kết quả</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
+                      </thead>
+                      <tbody>
+                        {data.grades.map((g) => (
+                          <tr key={g.classCode}>
+                            <td>
+                              <code>{g.classCode}</code>
+                            </td>
+                            <td>{g.courseTitle}</td>
+                            <td>{g.midtermScore ?? '—'}</td>
+                            <td>{g.finalScore ?? '—'}</td>
+                            <td>
+                              <strong>{g.overallScore ?? '—'}</strong>
+                            </td>
+                            <td>{g.resultLabel ?? 'Đang học'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+              <CertificatesPanel mode="student" studentId={data.activeStudentId} />
             </div>
           )}
 

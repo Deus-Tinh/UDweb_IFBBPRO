@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { ArrowRight, CaretDown, List, PhoneCall, X } from '@phosphor-icons/react';
-import { Link, useLocation } from 'react-router-dom';
-import { PortalSmartLink } from '@/layouts/static/components/PortalSmartLink';
+import { Link } from 'react-router-dom';
 import { BRAND_CONTACT, PORTAL_NAV_ITEMS } from '@/layouts/static/data/portalData';
 import { ROUTES } from '@/shared/constants';
 
@@ -11,205 +10,54 @@ export interface StaticHeaderProps {
   renderMobileActions?: (closeMobileMenu: () => void) => ReactNode;
 }
 
-interface MobileQuickLink {
-  label: string;
-  href: string;
-  navId?: string;
-}
-
-const MOBILE_QUICK_LINKS: readonly MobileQuickLink[] = [
-  { label: 'Trang chủ', href: ROUTES.HOME },
-  { label: 'Lịch thi', href: ROUTES.EXAMS, navId: 'exams' },
-  { label: 'Khóa học', href: ROUTES.COURSES, navId: 'courses' },
-  { label: 'Tài liệu', href: ROUTES.DOCUMENTS },
-];
-
-function isRouteActive(pathname: string, href: string): boolean {
-  if (href === '/') {
-    return pathname === '/';
-  }
-  return pathname === href || pathname.startsWith(`${href}/`);
-}
-
 export function StaticHeader({ headerActions, renderMobileActions }: StaticHeaderProps) {
-  const { pathname, search } = useLocation();
-  const routeKey = `${pathname}${search}`;
-  const headerRef = useRef<HTMLElement>(null);
-
-  const [prevRouteKey, setPrevRouteKey] = useState(routeKey);
   const [openMegaId, setOpenMegaId] = useState<string | null>(null);
-  const [megaOpenedByClick, setMegaOpenedByClick] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [openDrawerGroupId, setOpenDrawerGroupId] = useState<string | null>(null);
-
-  // Close menus cleanly when route changes (including browser back/forward)
-  if (prevRouteKey !== routeKey) {
-    setPrevRouteKey(routeKey);
-    setOpenMegaId(null);
-    setMegaOpenedByClick(false);
-    setMobileMenuOpen(false);
-    setOpenDrawerGroupId(null);
-  }
-
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setOpenMegaId(null);
-        setMegaOpenedByClick(false);
-        setMobileMenuOpen(false);
-        setOpenDrawerGroupId(null);
-      }
-    };
-
-    const handleMouseDown = (event: MouseEvent) => {
-      const target = event.target;
-      if (headerRef.current && target instanceof Node && !headerRef.current.contains(target)) {
-        setOpenMegaId(null);
-        setMegaOpenedByClick(false);
-        setMobileMenuOpen(false);
-        setOpenDrawerGroupId(null);
-      }
-    };
-
-    document.addEventListener('keydown', handleKeyDown);
-    document.addEventListener('mousedown', handleMouseDown);
-    return () => {
-      document.removeEventListener('keydown', handleKeyDown);
-      document.removeEventListener('mousedown', handleMouseDown);
-    };
-  }, []);
 
   const activeMegaNav = PORTAL_NAV_ITEMS.find((item) => item.id === openMegaId && item.megaItems);
-
-  const closeMegaMenu = () => {
-    setOpenMegaId(null);
-    setMegaOpenedByClick(false);
-  };
-
-  const closeMobileMenu = () => {
-    setMobileMenuOpen(false);
-    setOpenDrawerGroupId(null);
-  };
-
-  const closeAllMenus = () => {
-    closeMegaMenu();
-    closeMobileMenu();
-  };
-
-  const handleDesktopMegaClick = (itemId: string) => {
-    if (openMegaId === itemId && megaOpenedByClick) {
-      closeMegaMenu();
-      return;
-    }
-    setMobileMenuOpen(false);
-    setOpenDrawerGroupId(null);
-    setOpenMegaId(itemId);
-    setMegaOpenedByClick(true);
-  };
-
-  const handleQuickbarMegaClick = (itemId: string) => {
-    setMobileMenuOpen(false);
-    setOpenDrawerGroupId(null);
-    if (openMegaId === itemId) {
-      closeMegaMenu();
-      return;
-    }
-    setOpenMegaId(itemId);
-    setMegaOpenedByClick(true);
-  };
-
-  const handleHeaderMouseLeave = () => {
-    if (!megaOpenedByClick) {
-      setOpenMegaId(null);
-    }
-  };
+  const closeMobileMenu = () => setMobileMenuOpen(false);
 
   return (
-    <header ref={headerRef} className="portal-header" onMouseLeave={handleHeaderMouseLeave}>
+    <header className="portal-header" onMouseLeave={() => setOpenMegaId(null)}>
       <div className="portal-container portal-header__inner">
         <button
           type="button"
           className="portal-mobile-toggle"
-          onClick={() => {
-            closeMegaMenu();
-            setMobileMenuOpen((prev) => {
-              if (prev) setOpenDrawerGroupId(null);
-              return !prev;
-            });
-          }}
+          onClick={() => setMobileMenuOpen((prev) => !prev)}
           aria-expanded={mobileMenuOpen}
           aria-label="Mở menu điều hướng"
         >
           {mobileMenuOpen ? <X size={20} weight="bold" /> : <List size={20} weight="bold" />}
         </button>
 
-        <Link
-          to={ROUTES.HOME}
-          className="portal-brand"
-          aria-label={BRAND_CONTACT.brandFull}
-          onClick={closeAllMenus}
-        >
-          <span className="portal-brand__mark" aria-hidden="true">
-            IF
-          </span>
-          <span className="portal-brand__text">
-            <span className="portal-brand__sub">{BRAND_CONTACT.subBrand}</span>
-            <span className="portal-brand__name">{BRAND_CONTACT.brandFull}</span>
-          </span>
+        <Link to={ROUTES.HOME} className="portal-brand">
+          <img
+            src="/images/ifbbpro-logo.svg"
+            width="258"
+            height="80"
+            alt={BRAND_CONTACT.brandFull}
+          />
         </Link>
 
         <nav className="portal-nav" aria-label="Điều hướng chính">
           {PORTAL_NAV_ITEMS.map((item) => {
             const hasMega = Boolean(item.megaItems?.length);
             const isOpen = openMegaId === item.id;
-            const isCurrent = isRouteActive(pathname, item.href);
             return (
               <div
                 key={item.id}
                 className="portal-nav__item"
-                onMouseEnter={() => {
-                  if (!megaOpenedByClick) {
-                    setOpenMegaId(hasMega ? item.id : null);
-                  }
-                }}
+                onMouseEnter={() => setOpenMegaId(hasMega ? item.id : null)}
               >
-                {hasMega ? (
-                  <button
-                    type="button"
-                    className={`portal-nav__link pp-nav-trigger${isOpen || isCurrent ? ' is-active' : ''}`}
-                    aria-expanded={isOpen}
-                    aria-haspopup="true"
-                    aria-current={isCurrent ? 'page' : undefined}
-                    onFocus={() => {
-                      if (!megaOpenedByClick) {
-                        setOpenMegaId(item.id);
-                      }
-                    }}
-                    onClick={() => handleDesktopMegaClick(item.id)}
-                  >
-                    <span>{item.label}</span>
-                    <CaretDown
-                      size={13}
-                      weight="bold"
-                      className={isOpen ? 'pp-caret is-open' : 'pp-caret'}
-                      aria-hidden="true"
-                    />
-                  </button>
-                ) : (
-                  <PortalSmartLink
-                    href={item.href}
-                    className={`portal-nav__link${isCurrent ? ' is-active' : ''}`}
-                    aria-current={isCurrent ? 'page' : undefined}
-                    onFocus={() => {
-                      if (!megaOpenedByClick) {
-                        setOpenMegaId(null);
-                      }
-                    }}
-                    onClick={closeAllMenus}
-                  >
-                    <span>{item.label}</span>
-                  </PortalSmartLink>
-                )}
+                <a
+                  href={item.href}
+                  className={`portal-nav__link${isOpen ? ' is-active' : ''}`}
+                  onFocus={() => setOpenMegaId(hasMega ? item.id : null)}
+                  onClick={() => setOpenMegaId(null)}
+                >
+                  <span>{item.label}</span>
+                  {hasMega && <CaretDown size={13} weight="bold" aria-hidden="true" />}
+                </a>
               </div>
             );
           })}
@@ -245,46 +93,18 @@ export function StaticHeader({ headerActions, renderMobileActions }: StaticHeade
 
       {/* Thanh truy cập nhanh trên mobile/tablet */}
       <div className="portal-mobile-quickbar">
-        {MOBILE_QUICK_LINKS.map((link) => {
-          const isCurrent = isRouteActive(pathname, link.href);
-          const megaTarget = link.navId
-            ? PORTAL_NAV_ITEMS.find((item) => item.id === link.navId && item.megaItems?.length)
-            : undefined;
-
-          if (megaTarget) {
-            const isOpen = openMegaId === megaTarget.id;
-            return (
-              <button
-                key={link.href}
-                type="button"
-                className={`portal-mobile-quickbar__item pp-quickbar-trigger${isCurrent ? ' is-primary' : ''}${isOpen ? ' is-open' : ''}`}
-                aria-expanded={isOpen}
-                aria-haspopup="true"
-                onClick={() => handleQuickbarMegaClick(megaTarget.id)}
-              >
-                <span>{link.label}</span>
-                <CaretDown
-                  size={12}
-                  weight="bold"
-                  className={isOpen ? 'pp-caret is-open' : 'pp-caret'}
-                  aria-hidden="true"
-                />
-              </button>
-            );
-          }
-
-          return (
-            <PortalSmartLink
-              key={link.href}
-              href={link.href}
-              className={`portal-mobile-quickbar__item${isCurrent ? ' is-primary' : ''}`}
-              aria-current={isCurrent ? 'page' : undefined}
-              onClick={closeAllMenus}
-            >
-              {link.label}
-            </PortalSmartLink>
-          );
-        })}
+        <a href="#hero-portal" className="portal-mobile-quickbar__item is-primary">
+          Trang chủ
+        </a>
+        <a href="#exam-schedules" className="portal-mobile-quickbar__item">
+          Kỳ thi
+        </a>
+        <a href="#featured-courses" className="portal-mobile-quickbar__item">
+          Khóa học
+        </a>
+        <a href="#featured-news" className="portal-mobile-quickbar__item">
+          Thông báo
+        </a>
       </div>
 
       {/* Mega-Menu Dropdown 0px phẳng */}
@@ -298,40 +118,30 @@ export function StaticHeader({ headerActions, renderMobileActions }: StaticHeade
                   <p className="portal-mega__subtitle">{activeMegaNav.megaSubtitle}</p>
                 )}
               </div>
-              <div className="portal-mega__head-actions">
-                {activeMegaNav.megaAllHref && (
-                  <PortalSmartLink
-                    href={activeMegaNav.megaAllHref}
-                    className="portal-mega__all"
-                    onClick={closeAllMenus}
-                  >
-                    <span>XEM TẤT CẢ</span>
-                    <ArrowRight size={15} weight="bold" aria-hidden="true" />
-                  </PortalSmartLink>
-                )}
-                <button
-                  type="button"
-                  className="pp-mega-close"
-                  onClick={closeMegaMenu}
-                  aria-label="Đóng menu con"
+              {activeMegaNav.megaAllHref && (
+                <a
+                  href={activeMegaNav.megaAllHref}
+                  className="portal-mega__all"
+                  onClick={() => setOpenMegaId(null)}
                 >
-                  <X size={16} weight="bold" aria-hidden="true" />
-                </button>
-              </div>
+                  <span>XEM TẤT CẢ</span>
+                  <ArrowRight size={15} weight="bold" aria-hidden="true" />
+                </a>
+              )}
             </div>
 
             <div className="portal-mega__grid">
               {activeMegaNav.megaItems.map((card) => (
-                <PortalSmartLink
+                <a
                   key={card.id}
                   href={card.href}
                   className="portal-mega__card"
-                  onClick={closeAllMenus}
+                  onClick={() => setOpenMegaId(null)}
                 >
                   <span className="portal-mega__code">{card.code}</span>
                   <strong className="portal-mega__card-title">{card.title}</strong>
                   <span className="portal-mega__card-desc">{card.description}</span>
-                </PortalSmartLink>
+                </a>
               ))}
             </div>
           </div>
@@ -342,71 +152,17 @@ export function StaticHeader({ headerActions, renderMobileActions }: StaticHeade
       {mobileMenuOpen && (
         <nav className="portal-mobile-drawer" aria-label="Menu di động">
           <div className="portal-container portal-mobile-drawer__inner">
-            {PORTAL_NAV_ITEMS.map((item) => {
-              const isCurrent = isRouteActive(pathname, item.href);
-              const hasMega = Boolean(item.megaItems?.length);
-
-              if (hasMega && item.megaItems) {
-                const isGroupOpen = openDrawerGroupId === item.id;
-                return (
-                  <div key={item.id} className="pp-drawer-group">
-                    <button
-                      type="button"
-                      className={`portal-mobile-drawer__link pp-drawer-trigger${isCurrent ? ' is-route-active' : ''}${isGroupOpen ? ' is-open' : ''}`}
-                      aria-expanded={isGroupOpen}
-                      onClick={() =>
-                        setOpenDrawerGroupId((prev) => (prev === item.id ? null : item.id))
-                      }
-                    >
-                      <span>{item.label}</span>
-                      <CaretDown
-                        size={15}
-                        weight="bold"
-                        className={isGroupOpen ? 'pp-caret is-open' : 'pp-caret'}
-                        aria-hidden="true"
-                      />
-                    </button>
-
-                    {isGroupOpen && (
-                      <div className="pp-drawer-sublist">
-                        <PortalSmartLink
-                          href={item.megaAllHref ?? item.href}
-                          className="pp-drawer-sublink pp-drawer-sublink--all"
-                          onClick={closeAllMenus}
-                        >
-                          <span>Xem tất cả {item.label}</span>
-                          <ArrowRight size={14} weight="bold" aria-hidden="true" />
-                        </PortalSmartLink>
-                        {item.megaItems.map((card) => (
-                          <PortalSmartLink
-                            key={card.id}
-                            href={card.href}
-                            className="pp-drawer-sublink"
-                            onClick={closeAllMenus}
-                          >
-                            <span className="pp-drawer-subcode">{card.code}</span>
-                            <span>{card.title}</span>
-                          </PortalSmartLink>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                );
-              }
-
-              return (
-                <PortalSmartLink
-                  key={item.id}
-                  href={item.href}
-                  className={`portal-mobile-drawer__link${isCurrent ? ' is-route-active' : ''}`}
-                  aria-current={isCurrent ? 'page' : undefined}
-                  onClick={closeAllMenus}
-                >
-                  <span>{item.label}</span>
-                  <ArrowRight size={15} weight="bold" aria-hidden="true" />
-                </PortalSmartLink>
-              );
-            })}
+            {PORTAL_NAV_ITEMS.map((item) => (
+              <a
+                key={item.id}
+                href={item.href}
+                className="portal-mobile-drawer__link"
+                onClick={closeMobileMenu}
+              >
+                <span>{item.label}</span>
+                <ArrowRight size={15} weight="bold" aria-hidden="true" />
+              </a>
+            ))}
             {renderMobileActions ? (
               renderMobileActions(closeMobileMenu)
             ) : (
