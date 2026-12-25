@@ -1,0 +1,1011 @@
+/* ============================================================================
+ * IFBBPRO — Unified shadcn/ui Motion & Micro-Interaction Layer
+ * ============================================================================
+ * Design guarantees:
+ * - Single cohesive easing (--ease-shadcn) and uniform timing (200ms interactive,
+ *   360ms media zoom) so every control feels consistent across the entire site.
+ * - ZERO layout-reflow hover properties (no padding-left / width / translateX
+ *   box shifts on nav items, headings, dropdown items, or table rows).
+ * - ZERO CSS-vs-Framer-Motion transform collisions (Motion runs on wrapper nodes;
+ *   CSS hover elevation runs cleanly on inner card nodes).
+ * - Subtle, rock-solid elevation (-2px) that never causes edge hover-bounce.
+ * ============================================================================ */
+
+:root {
+  --ease-shadcn: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration-ui: 180ms;
+  --duration-card: 220ms;
+  --duration-media: 380ms;
+
+  --shadow-shadcn-xs: 0 1px 2px rgba(11, 25, 51, 0.06);
+  --shadow-shadcn-sm: 0 4px 12px -4px rgba(11, 25, 51, 0.09), 0 1px 3px rgba(11, 25, 51, 0.05);
+  --shadow-shadcn-md:
+    0 10px 24px -10px rgba(11, 25, 51, 0.14), 0 3px 8px -3px rgba(13, 94, 244, 0.1);
+  --shadow-shadcn-lg:
+    0 20px 40px -14px rgba(11, 25, 51, 0.22), 0 6px 16px -6px rgba(13, 94, 244, 0.12);
+  --shadow-shadcn-blue: 0 8px 18px -8px rgba(13, 94, 244, 0.42);
+  --shadow-shadcn-orange: 0 8px 18px -8px rgba(234, 88, 12, 0.4);
+  --ring-shadcn: 0 0 0 3px rgba(13, 94, 244, 0.16);
+  --ring-shadcn-gold: 0 0 0 3px rgba(250, 204, 21, 0.26);
+}
+
+@keyframes shadcn-hero-dot-fill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+/* ============================================================================
+ * 1. Top Scroll Reading Progress Bar
+ * ============================================================================ */
+.shadcn-scroll-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  z-index: 90;
+  transform-origin: 0% 50%;
+  background: linear-gradient(90deg, #0d5ef4 0%, #38bdf8 55%, #ea580c 100%);
+  pointer-events: none;
+}
+
+/* ============================================================================
+ * 2. Topbar, Sticky Header & Navigation (Rock-Solid Hitboxes, Zero Jitter)
+ * ============================================================================ */
+.portal-topbar__item {
+  transition: color var(--duration-ui) var(--ease-shadcn);
+}
+
+a.portal-topbar__item:hover {
+  color: #facc15;
+}
+
+.portal-topbar__icon-link {
+  border-radius: var(--portal-radius);
+  transition:
+    background-color var(--duration-ui) var(--ease-shadcn),
+    border-color var(--duration-ui) var(--ease-shadcn);
+}
+
+.portal-header {
+  transition:
+    background-color var(--duration-ui) var(--ease-shadcn),
+    border-color var(--duration-ui) var(--ease-shadcn),
+    box-shadow var(--duration-ui) var(--ease-shadcn);
+}
+
+.portal-header.is-scrolled {
+  background-color: rgba(255, 255, 255, 0.97);
+  border-bottom-color: rgba(183, 200, 226, 0.92);
+  box-shadow: var(--shadow-shadcn-sm) !important;
+}
+
+.portal-brand {
+  display: inline-block;
+  transition: opacity var(--duration-ui) var(--ease-shadcn);
+}
+
+.portal-brand:hover {
+  opacity: 0.9;
+}
+
+.portal-nav__link {
+  position: relative;
+  border-radius: var(--portal-radius);
+  transition:
+    color var(--duration-ui) var(--ease-shadcn),
+    border-color var(--duration-ui) var(--ease-shadcn),
+    background-color var(--duration-ui) var(--ease-shadcn);
+}
+
+.portal-nav__link::after {
+  content: '';
+  position: absolute;
+  left: 0.5rem;
+  right: 0.5rem;
+  bottom: 2px;
+  height: 2px;
+  border-radius: 999px;
+  background-color: var(--portal-blue);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 200ms var(--ease-shadcn);
+}
+
+.portal-nav__link:hover::after,
+.portal-nav__link.is-active::after {
+  transform: scaleX(1);
+}
+
+.portal-nav__link svg {
+  transition: transform 180ms var(--ease-shadcn);
+}
+
+.portal-nav__link.is-active svg {
+  transform: rotate(180deg);
+}
+
+.portal-account-trigger {
+  border-radius: var(--portal-radius);
+  transition:
+    background-color var(--duration-ui) var(--ease-shadcn),
+    border-color var(--duration-ui) var(--ease-shadcn),
+    box-shadow var(--duration-ui) var(--ease-shadcn);
+}
+
+.portal-account-trigger:hover {
+  box-shadow: var(--shadow-shadcn-xs) !important;
+}
+
+.portal-account-trigger svg:last-child {
+  transition: transform 180ms var(--ease-shadcn);
+}
+
+.portal-account-trigger[aria-expanded='true'] svg:last-child {
+  transform: rotate(180deg);
+}
+
+.portal-root .portal-account-dropdown {
+  border-radius: var(--portal-radius);
+  overflow: hidden;
+  box-shadow: var(--shadow-shadcn-lg) !important;
+}
+
+.portal-account-dropdown__item {
+  transition:
+    background-color var(--duration-ui) var(--ease-shadcn),
+    color var(--duration-ui) var(--ease-shadcn);
+}
+
+.portal-account-dropdown__item svg {
+  transition: transform var(--duration-ui) var(--ease-shadcn);
+}
+
+.portal-account-dropdown__item:hover svg {
+  transform: translateX(2px);
+}
+
+.portal-root .portal-mega {
+  box-shadow: var(--shadow-shadcn-lg) !important;
+}
+
+.portal-mega__card {
+  position: relative;
+  border-radius: var(--portal-radius);
+  overflow: hidden;
+  transition:
+    border-color var(--duration-ui) var(--ease-shadcn),
+    background-color var(--duration-ui) var(--ease-shadcn),
+    box-shadow var(--duration-ui) var(--ease-shadcn);
+}
+
+.portal-mega__card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background-color: var(--portal-blue);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 200ms var(--ease-shadcn);
+}
+
+.portal-mega__card:hover {
+  box-shadow: var(--shadow-shadcn-sm) !important;
+}
+
+.portal-mega__card:hover::before {
+  transform: scaleX(1);
+}
+
+.portal-mega__card-title {
+  transition: color var(--duration-ui) var(--ease-shadcn);
+}
+
+.portal-mega__card:hover .portal-mega__card-title {
+  color: var(--portal-blue);
+}
+
+.portal-mobile-drawer__link {
+  transition:
+    color var(--duration-ui) var(--ease-shadcn),
+    background-color var(--duration-ui) var(--ease-shadcn);
+}
+
+.portal-mobile-drawer__link svg {
+  transition: transform var(--duration-ui) var(--ease-shadcn);
+}
+
+.portal-mobile-drawer__link:hover {
+  color: var(--portal-blue);
+}
+
+.portal-mobile-drawer__link:hover svg {
+  transform: translateX(3px);
+}
+
+/* ============================================================================
+ * 3. Smooth Headings & Eyebrows (Crisp Color + Underline, Zero Horizontal Shift)
+ * ============================================================================ */
+.portal-eyebrow {
+  border-radius: var(--portal-radius);
+  transition:
+    background-color var(--duration-ui) var(--ease-shadcn),
+    border-color var(--duration-ui) var(--ease-shadcn),
+    color var(--duration-ui) var(--ease-shadcn);
+}
+
+.portal-eyebrow:hover {
+  border-color: var(--portal-blue);
+  background-color: #e8f1ff;
+}
+
+.portal-eyebrow--light:hover {
+  background-color: rgba(13, 94, 244, 0.42);
+  border-color: rgba(255, 255, 255, 0.7);
+}
+
+.portal-section__title {
+  position: relative;
+  display: block;
+  width: fit-content;
+  padding-bottom: 0.2rem;
+  transition: color var(--duration-ui) var(--ease-shadcn);
+}
+
+.portal-section__title::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: -2px;
+  width: 100%;
+  height: 2.5px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--portal-blue) 0%, #38bdf8 70%, transparent 100%);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 240ms var(--ease-shadcn);
+}
+
+.portal-section__title:hover {
+  color: var(--portal-blue);
+}
+
+.portal-section__title:hover::after {
+  transform: scaleX(1);
+}
+
+.portal-hero__title,
+.portal-promo-banner__title,
+.portal-split-cta__title,
+.portal-dark-cta__title,
+.portal-consult-box__title {
+  transition: color var(--duration-ui) var(--ease-shadcn);
+}
+
+.portal-hero__title:hover,
+.portal-dark-cta__title:hover {
+  color: #dbeafe;
+}
+
+.portal-split-cta__title:hover,
+.portal-consult-box__title:hover {
+  color: #fef08a;
+}
+
+.portal-footer__heading {
+  position: relative;
+  transition: color var(--duration-ui) var(--ease-shadcn);
+}
+
+.portal-footer__heading::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  width: 52px;
+  height: 2px;
+  background: linear-gradient(90deg, var(--portal-blue), var(--portal-gold));
+  transform: scaleX(0.4);
+  transform-origin: left center;
+  transition: transform 220ms var(--ease-shadcn);
+}
+
+.portal-footer__col:hover .portal-footer__heading::after {
+  transform: scaleX(1);
+}
+
+/* ============================================================================
+ * 4. Buttons, Filter Pills, Icon Buttons & Inline Links (Crisp shadcn Tactile)
+ * ============================================================================ */
+.portal-btn {
+  border-radius: var(--portal-radius);
+  transition:
+    transform var(--duration-ui) var(--ease-shadcn),
+    background-color var(--duration-ui) var(--ease-shadcn),
+    color var(--duration-ui) var(--ease-shadcn),
+    border-color var(--duration-ui) var(--ease-shadcn),
+    box-shadow var(--duration-ui) var(--ease-shadcn);
+}
+
+.portal-btn:hover {
+  transform: translateY(-1px);
+}
+
+.portal-btn:active {
+  transform: translateY(0) scale(0.985);
+}
+
+.portal-btn--primary:hover,
+.portal-btn--primary-lg:hover {
+  box-shadow: var(--shadow-shadcn-blue) !important;
+}
+
+.portal-btn--orange:hover,
+.portal-btn--accent:hover {
+  box-shadow: var(--shadow-shadcn-orange) !important;
+}
+
+.portal-btn--outline:hover,
+.portal-btn--white:hover {
+  box-shadow: var(--shadow-shadcn-sm) !important;
+}
+
+.portal-btn svg {
+  transition: transform var(--duration-ui) var(--ease-shadcn);
+}
+
+.portal-btn:hover svg {
+  transform: translateX(3px);
+}
+
+.portal-icon-btn {
+  border-radius: var(--portal-radius);
+  transition:
+    background-color var(--duration-ui) var(--ease-shadcn),
+    border-color var(--duration-ui) var(--ease-shadcn),
+    color var(--duration-ui) var(--ease-shadcn),
+    box-shadow var(--duration-ui) var(--ease-shadcn);
+}
+
+.portal-icon-btn:hover {
+  box-shadow: var(--shadow-shadcn-xs) !important;
+}
+
+.portal-icon-btn:active {
+  transform: scale(0.96);
+}
+
+.portal-inline-link,
+.portal-mega__all,
+.portal-why__link {
+  position: relative;
+  transition: color var(--duration-ui) var(--ease-shadcn);
+}
+
+.portal-inline-link::after,
+.portal-mega__all::after,
+.portal-why__link::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: -2px;
+  width: 100%;
+  height: 1.5px;
+  background-color: currentColor;
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 200ms var(--ease-shadcn);
+}
+
+.portal-inline-link:hover::after,
+.portal-mega__all:hover::after,
+.portal-why__link:hover::after {
+  transform: scaleX(1);
+}
+
+.portal-inline-link svg,
+.portal-mega__all svg,
+.portal-why__link svg {
+  transition: transform var(--duration-ui) var(--ease-shadcn);
+}
+
+.portal-inline-link:hover svg,
+.portal-mega__all:hover svg,
+.portal-why__link:hover svg {
+  transform: translateX(3px);
+}
+
+/* Course Filter Tabs with shared Framer Motion pill */
+.portal-filter-btn {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--portal-radius);
+  transition:
+    color var(--duration-ui) var(--ease-shadcn),
+    border-color var(--duration-ui) var(--ease-shadcn),
+    background-color var(--duration-ui) var(--ease-shadcn),
+    box-shadow var(--duration-ui) var(--ease-shadcn);
+}
+
+.portal-filter-btn__pill {
+  position: absolute;
+  inset: 0;
+  background-color: var(--portal-blue);
+  border-radius: calc(var(--portal-radius) - 1px);
+  z-index: 0;
+}
+
+.portal-filter-btn__label {
+  position: relative;
+  z-index: 1;
+}
+
+.portal-filter-btn:hover:not(.is-active) {
+  background-color: var(--portal-tint);
+  box-shadow: var(--shadow-shadcn-xs) !important;
+}
+
+.portal-filter-btn.is-active {
+  background-color: transparent;
+  border-color: var(--portal-blue);
+  color: #ffffff;
+  box-shadow: var(--shadow-shadcn-blue) !important;
+}
+
+/* Hero Dots with live auto-play progress indicator */
+.portal-hero__dot {
+  position: relative;
+  overflow: hidden;
+  border-radius: 999px;
+  transition:
+    width 240ms var(--ease-shadcn),
+    background-color var(--duration-ui) var(--ease-shadcn),
+    border-color var(--duration-ui) var(--ease-shadcn);
+}
+
+.portal-hero__dot:hover {
+  border-color: #ffffff;
+}
+
+.portal-hero__dot.is-active {
+  background-color: rgba(255, 255, 255, 0.25);
+}
+
+.portal-hero__dot-fill {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, #0d5ef4, #60a5fa);
+  transform-origin: left center;
+  animation: shadcn-hero-dot-fill 6500ms linear forwards;
+}
+
+.portal-hero__dot-fill.is-paused {
+  animation-play-state: paused;
+}
+
+/* ============================================================================
+ * 5. Cards, Equal-Height Grid Wrappers & Smooth Media Zoom
+ * ============================================================================ */
+.portal-programs__grid > div,
+.portal-why__grid > div,
+.portal-gallery__stage > div,
+.portal-support__grid > div,
+.portal-exams__grid > div,
+.portal-quick-contact__grid > div,
+.portal-news__grid > div,
+.portal-promo-banner__tiers > div {
+  display: flex;
+  flex-direction: column;
+}
+
+.portal-programs__grid > div > .portal-program-card,
+.portal-why__grid > div > .portal-why-card,
+.portal-gallery__stage > div > .portal-gallery__item,
+.portal-support__grid > div > .portal-support-card,
+.portal-exams__grid > div > .portal-exam-card,
+.portal-quick-contact__grid > div > .portal-contact-card,
+.portal-news__grid > div > .portal-news-card,
+.portal-promo-banner__tiers > div > .portal-promo-tier {
+  height: 100%;
+}
+
+.portal-hero__frame,
+.portal-about__photo-main,
+.portal-about__photo-sub,
+.portal-course-card__media,
+.portal-why__photo,
+.portal-gallery__item,
+.portal-support-card__media,
+.portal-exam-card__media,
+.portal-news-card__media,
+.portal-split-cta__right {
+  overflow: hidden;
+}
+
+.portal-hero__frame {
+  border-radius: var(--portal-radius);
+  transition:
+    border-color var(--duration-card) var(--ease-shadcn),
+    box-shadow var(--duration-card) var(--ease-shadcn);
+}
+
+.portal-hero__frame:hover {
+  border-color: #60a5fa;
+  box-shadow: 0 18px 36px -16px rgba(13, 94, 244, 0.45) !important;
+}
+
+.portal-hero__img,
+.portal-about__photo-main img,
+.portal-about__photo-sub img,
+.portal-course-card__media img,
+.portal-why__photo img,
+.portal-gallery__item img,
+.portal-support-card__media img,
+.portal-exam-card__media img,
+.portal-news-card__media img,
+.portal-split-cta__right img {
+  transition: transform var(--duration-media) var(--ease-shadcn);
+}
+
+.portal-hero__frame:hover .portal-hero__img,
+.portal-about__photo-main:hover img,
+.portal-about__photo-sub:hover img,
+.portal-course-card:hover .portal-course-card__media img,
+.portal-why__photo:hover img,
+.portal-gallery__item:hover img,
+.portal-support-card:hover .portal-support-card__media img,
+.portal-exam-card:hover .portal-exam-card__media img,
+.portal-news-card:hover .portal-news-card__media img,
+.portal-split-cta__right:hover img {
+  transform: scale(1.035);
+}
+
+/* Unified, rock-solid hover lift (-2px) + crisp accent top bar */
+.portal-program-card,
+.portal-course-card,
+.portal-why-card,
+.portal-feedback-card,
+.portal-gallery__item,
+.portal-support-card,
+.portal-exam-card,
+.portal-contact-card,
+.portal-news-card {
+  position: relative;
+  border-radius: var(--portal-radius);
+  overflow: hidden;
+  transition:
+    transform var(--duration-card) var(--ease-shadcn),
+    border-color var(--duration-card) var(--ease-shadcn),
+    background-color var(--duration-card) var(--ease-shadcn),
+    box-shadow var(--duration-card) var(--ease-shadcn);
+}
+
+.portal-program-card::before,
+.portal-course-card::before,
+.portal-why-card::before,
+.portal-feedback-card::before,
+.portal-support-card::before,
+.portal-exam-card::before,
+.portal-contact-card::before,
+.portal-news-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2.5px;
+  background: linear-gradient(90deg, var(--portal-blue), #38bdf8);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform var(--duration-card) var(--ease-shadcn);
+  z-index: 2;
+  pointer-events: none;
+}
+
+.portal-program-card:hover,
+.portal-course-card:hover,
+.portal-why-card:hover,
+.portal-feedback-card:hover,
+.portal-gallery__item:hover,
+.portal-support-card:hover,
+.portal-exam-card:hover,
+.portal-contact-card:hover,
+.portal-news-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--portal-blue);
+  box-shadow: var(--shadow-shadcn-md) !important;
+}
+
+.portal-program-card:hover::before,
+.portal-course-card:hover::before,
+.portal-why-card:hover::before,
+.portal-feedback-card:hover::before,
+.portal-support-card:hover::before,
+.portal-exam-card:hover::before,
+.portal-contact-card:hover::before,
+.portal-news-card:hover::before {
+  transform: scaleX(1);
+}
+
+.portal-program-card__title,
+.portal-course-card__title,
+.portal-why-card__title,
+.portal-support-card__title,
+.portal-exam-card__title,
+.portal-contact-card__title,
+.portal-news-card__title,
+.portal-gallery__caption strong {
+  transition: color var(--duration-ui) var(--ease-shadcn);
+}
+
+.portal-program-card:hover .portal-program-card__title,
+.portal-course-card:hover .portal-course-card__title,
+.portal-why-card:hover .portal-why-card__title,
+.portal-support-card:hover .portal-support-card__title,
+.portal-exam-card:hover .portal-exam-card__title,
+.portal-contact-card:hover .portal-contact-card__title,
+.portal-news-card:hover .portal-news-card__title,
+.portal-gallery__item:hover .portal-gallery__caption strong {
+  color: var(--portal-blue);
+}
+
+.portal-program-card__top svg {
+  transition: transform var(--duration-ui) var(--ease-shadcn);
+}
+
+.portal-program-card:hover .portal-program-card__top svg {
+  transform: translateX(3px);
+}
+
+.portal-why-card__index,
+.portal-contact-card__icon,
+.portal-feedback-card__avatar,
+.portal-promo-banner__icon,
+.portal-footer__strip-icon {
+  border-radius: var(--portal-radius);
+  transition:
+    background-color var(--duration-ui) var(--ease-shadcn),
+    color var(--duration-ui) var(--ease-shadcn),
+    border-color var(--duration-ui) var(--ease-shadcn);
+}
+
+.portal-why-card:hover .portal-why-card__index,
+.portal-contact-card:hover .portal-contact-card__icon,
+.portal-feedback-card:hover .portal-feedback-card__avatar {
+  background-color: var(--portal-blue);
+  color: #ffffff;
+}
+
+.portal-promo-banner {
+  border-radius: var(--portal-radius);
+  transition: box-shadow var(--duration-card) var(--ease-shadcn);
+}
+
+.portal-promo-banner:hover {
+  box-shadow: var(--shadow-shadcn-md) !important;
+}
+
+.portal-promo-tier {
+  border-radius: var(--portal-radius);
+  transition:
+    transform var(--duration-card) var(--ease-shadcn),
+    border-color var(--duration-ui) var(--ease-shadcn),
+    background-color var(--duration-ui) var(--ease-shadcn);
+}
+
+.portal-promo-tier:hover {
+  transform: translateY(-2px);
+  border-color: var(--portal-gold);
+  background-color: #193b6f;
+}
+
+.portal-about__photo-main,
+.portal-about__photo-sub,
+.portal-about__stat-box,
+.portal-why__photo,
+.portal-why__callout,
+.portal-consult-box,
+.portal-stats-bar,
+.portal-split-cta__kpi {
+  border-radius: var(--portal-radius);
+}
+
+.portal-about__stat-box {
+  transition:
+    background-color var(--duration-ui) var(--ease-shadcn),
+    box-shadow var(--duration-card) var(--ease-shadcn);
+}
+
+.portal-about__stat-box:hover {
+  background-color: var(--portal-blue-dark);
+  box-shadow: var(--shadow-shadcn-blue) !important;
+}
+
+.portal-checklist li,
+.portal-consult-box__benefits li {
+  transition: color var(--duration-ui) var(--ease-shadcn);
+}
+
+.portal-checklist li:hover {
+  color: var(--portal-blue);
+}
+
+.portal-stats-bar__item {
+  transition: background-color var(--duration-ui) var(--ease-shadcn);
+}
+
+.portal-stats-bar__item:hover {
+  background-color: rgba(11, 25, 51, 0.18);
+}
+
+.portal-status-badge,
+.portal-discount-badge,
+.portal-mono-tag {
+  border-radius: var(--portal-radius);
+}
+
+/* ============================================================================
+ * 6. Forms, Footer & Floating Support
+ * ============================================================================ */
+.portal-field input,
+.portal-field select,
+.portal-field textarea,
+.portal-footer__input,
+.rbac-field input,
+.rbac-field select,
+.rbac-select-inline,
+.rbac-input-sm {
+  border-radius: var(--portal-radius);
+  transition:
+    border-color var(--duration-ui) var(--ease-shadcn),
+    box-shadow var(--duration-ui) var(--ease-shadcn),
+    background-color var(--duration-ui) var(--ease-shadcn);
+}
+
+.portal-field input:focus,
+.portal-field select:focus,
+.portal-field textarea:focus {
+  outline: none;
+  border-color: var(--portal-gold);
+  box-shadow: var(--ring-shadcn-gold) !important;
+}
+
+.rbac-field input:focus,
+.rbac-field select:focus,
+.rbac-select-inline:focus,
+.rbac-input-sm:focus,
+.portal-footer__input:focus {
+  outline: none;
+  border-color: #0d5ef4;
+  box-shadow: var(--ring-shadcn) !important;
+}
+
+.portal-footer__strip-item {
+  transition: background-color var(--duration-ui) var(--ease-shadcn);
+}
+
+.portal-footer__strip-item:hover {
+  background-color: rgba(255, 255, 255, 0.04);
+}
+
+.portal-footer__strip-item:hover .portal-footer__strip-icon {
+  background-color: var(--portal-orange);
+}
+
+.portal-footer__grid {
+  border-radius: var(--portal-radius);
+}
+
+.portal-footer__socials a {
+  border-radius: var(--portal-radius);
+  transition:
+    background-color var(--duration-ui) var(--ease-shadcn),
+    border-color var(--duration-ui) var(--ease-shadcn),
+    transform var(--duration-ui) var(--ease-shadcn);
+}
+
+.portal-footer__socials a:hover {
+  transform: translateY(-2px);
+}
+
+.portal-footer__links a {
+  transition: color var(--duration-ui) var(--ease-shadcn);
+}
+
+.portal-footer__links a:hover {
+  color: var(--portal-gold);
+}
+
+.portal-root .portal-floating__btn {
+  position: relative;
+  border-radius: var(--portal-radius);
+  box-shadow: var(--shadow-shadcn-md) !important;
+  transition:
+    transform var(--duration-ui) var(--ease-shadcn),
+    background-color var(--duration-ui) var(--ease-shadcn),
+    box-shadow var(--duration-ui) var(--ease-shadcn);
+}
+
+.portal-root .portal-floating__btn:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-shadcn-lg) !important;
+}
+
+.portal-root .portal-floating__btn:active {
+  transform: scale(0.96);
+}
+
+.portal-root .portal-floating__panel {
+  border-radius: var(--portal-radius);
+  overflow: hidden;
+  box-shadow: var(--shadow-shadcn-lg) !important;
+}
+
+.portal-floating__action {
+  border-radius: var(--portal-radius);
+  transition:
+    border-color var(--duration-ui) var(--ease-shadcn),
+    color var(--duration-ui) var(--ease-shadcn),
+    background-color var(--duration-ui) var(--ease-shadcn);
+}
+
+.portal-floating__action:hover {
+  background-color: var(--portal-tint);
+}
+
+/* ============================================================================
+ * 7. Role Portals (.rp-*), RBAC Workspaces (.rbac-*) & Global Modules
+ * ============================================================================ */
+.rp-nav-item,
+.rp-collapse-btn,
+.rp-switcher__link,
+.rp-user-btn,
+.rp-btn,
+.rp-todo-btn,
+.rbac-btn,
+.rbac-tab,
+.rbac-nav__link,
+.rbac-class-btn,
+.rbac-modal__tab,
+.rbac-modal__close {
+  transition:
+    transform var(--duration-ui) var(--ease-shadcn),
+    background-color var(--duration-ui) var(--ease-shadcn),
+    color var(--duration-ui) var(--ease-shadcn),
+    border-color var(--duration-ui) var(--ease-shadcn),
+    box-shadow var(--duration-ui) var(--ease-shadcn);
+}
+
+.rp-btn:hover:not(:disabled),
+.rbac-btn:hover:not(:disabled),
+.rp-switcher__link:hover,
+.rp-user-btn:hover,
+.rp-collapse-btn:hover,
+.rbac-tab:hover:not(.is-active),
+.rbac-nav__link:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-shadcn-xs) !important;
+}
+
+.rp-btn:active:not(:disabled),
+.rbac-btn:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.rp-todo-btn:hover {
+  box-shadow: var(--shadow-shadcn-sm) !important;
+}
+
+.rp-card,
+.rp-kpi-tile,
+.rp-list-row,
+.rbac-card,
+.rbac-kpi-card,
+.rbac-class-btn,
+.module-card {
+  transition:
+    transform var(--duration-card) var(--ease-shadcn),
+    border-color var(--duration-ui) var(--ease-shadcn),
+    background-color var(--duration-ui) var(--ease-shadcn),
+    box-shadow var(--duration-card) var(--ease-shadcn);
+}
+
+.rp-kpi-tile:hover,
+.rbac-kpi-card:hover,
+.rbac-class-btn:hover,
+.module-card:hover {
+  transform: translateY(-2px);
+  border-color: #0d5ef4;
+  box-shadow: var(--shadow-shadcn-sm) !important;
+}
+
+.rp-list-row:hover {
+  border-color: #0d5ef4;
+  background-color: #f0f6ff;
+}
+
+.rp-card:hover,
+.rbac-card:hover {
+  border-color: #93b4e6;
+  box-shadow: var(--shadow-shadcn-xs) !important;
+}
+
+.rp-topbar__title,
+.rp-card h2,
+.rbac-card h2,
+.rbac-page__header h1 {
+  transition: color var(--duration-ui) var(--ease-shadcn);
+}
+
+.rp-card:hover > .rp-card__head h2,
+.rbac-card:hover > .rbac-card__head h2 {
+  color: #0d5ef4;
+}
+
+.rbac-table tbody tr,
+.rp-table tbody tr {
+  transition: background-color 140ms var(--ease-shadcn);
+}
+
+.rbac-table tbody tr:hover,
+.rp-table tbody tr:hover {
+  background-color: #f5f9ff;
+}
+
+.rbac-modal-backdrop {
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+
+.rbac-modal-backdrop .rbac-modal {
+  box-shadow: var(--shadow-shadcn-lg) !important;
+}
+
+.rbac-modal__tab {
+  position: relative;
+}
+
+.rbac-modal__tab-indicator {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 3px;
+  background-color: #0d5ef4;
+}
+
+.rbac-modal__tab:hover:not(.is-active):not(:disabled) {
+  background-color: #e8f1ff;
+  color: #0d5ef4;
+}
+
+.rp-content__stage {
+  display: flex;
+  flex-direction: column;
+  gap: 1.2rem;
+}
+
+/* ============================================================================
+ * 8. Accessibility — Respect User Reduced Motion Preference
+ * ============================================================================ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .shadcn-scroll-progress {
+    display: none;
+  }
+}

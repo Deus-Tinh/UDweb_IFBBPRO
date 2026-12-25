@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ArrowRight, CaretDown, List, PhoneCall, X } from '@phosphor-icons/react';
+import { AnimatePresence, motion } from 'motion/react';
 import { Link } from 'react-router-dom';
 import { BRAND_CONTACT, PORTAL_NAV_ITEMS } from '@/layouts/static/data/portalData';
+import { SHADCN_POPOVER_TRANSITION } from '@/shared/components';
 import { ROUTES } from '@/shared/constants';
 
 export interface StaticHeaderProps {
@@ -13,12 +15,25 @@ export interface StaticHeaderProps {
 export function StaticHeader({ headerActions, renderMobileActions }: StaticHeaderProps) {
   const [openMegaId, setOpenMegaId] = useState<string | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [isScrolled, setIsScrolled] = useState(false);
+
+  useEffect(() => {
+    const onScroll = () => {
+      setIsScrolled(window.scrollY > 18);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   const activeMegaNav = PORTAL_NAV_ITEMS.find((item) => item.id === openMegaId && item.megaItems);
   const closeMobileMenu = () => setMobileMenuOpen(false);
 
   return (
-    <header className="portal-header" onMouseLeave={() => setOpenMegaId(null)}>
+    <header
+      className={`portal-header${isScrolled ? ' is-scrolled' : ''}`}
+      onMouseLeave={() => setOpenMegaId(null)}
+    >
       <div className="portal-container portal-header__inner">
         <button
           type="button"
@@ -107,85 +122,115 @@ export function StaticHeader({ headerActions, renderMobileActions }: StaticHeade
         </a>
       </div>
 
-      {/* Mega-Menu Dropdown 0px phẳng */}
-      {activeMegaNav && activeMegaNav.megaItems && (
-        <div className="portal-mega" role="region" aria-label={activeMegaNav.megaTitle}>
-          <div className="portal-container portal-mega__inner">
-            <div className="portal-mega__head">
-              <div>
-                <h2 className="portal-mega__title">{activeMegaNav.megaTitle}</h2>
-                {activeMegaNav.megaSubtitle && (
-                  <p className="portal-mega__subtitle">{activeMegaNav.megaSubtitle}</p>
-                )}
-              </div>
-              {activeMegaNav.megaAllHref && (
-                <a
-                  href={activeMegaNav.megaAllHref}
-                  className="portal-mega__all"
-                  onClick={() => setOpenMegaId(null)}
+      {/* Mega-Menu Dropdown ổn định: 1 khung duy nhất, crossfade mượt khi đổi mục */}
+      <AnimatePresence>
+        {activeMegaNav && activeMegaNav.megaItems && (
+          <motion.div
+            key="portal-mega-panel"
+            className="portal-mega"
+            role="region"
+            aria-label={activeMegaNav.megaTitle}
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={SHADCN_POPOVER_TRANSITION}
+          >
+            <div className="portal-container portal-mega__inner">
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={activeMegaNav.id}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.12 }}
                 >
-                  <span>XEM TẤT CẢ</span>
-                  <ArrowRight size={15} weight="bold" aria-hidden="true" />
-                </a>
-              )}
-            </div>
+                  <div className="portal-mega__head">
+                    <div>
+                      <h2 className="portal-mega__title">{activeMegaNav.megaTitle}</h2>
+                      {activeMegaNav.megaSubtitle && (
+                        <p className="portal-mega__subtitle">{activeMegaNav.megaSubtitle}</p>
+                      )}
+                    </div>
+                    {activeMegaNav.megaAllHref && (
+                      <a
+                        href={activeMegaNav.megaAllHref}
+                        className="portal-mega__all"
+                        onClick={() => setOpenMegaId(null)}
+                      >
+                        <span>XEM TẤT CẢ</span>
+                        <ArrowRight size={15} weight="bold" aria-hidden="true" />
+                      </a>
+                    )}
+                  </div>
 
-            <div className="portal-mega__grid">
-              {activeMegaNav.megaItems.map((card) => (
-                <a
-                  key={card.id}
-                  href={card.href}
-                  className="portal-mega__card"
-                  onClick={() => setOpenMegaId(null)}
-                >
-                  <span className="portal-mega__code">{card.code}</span>
-                  <strong className="portal-mega__card-title">{card.title}</strong>
-                  <span className="portal-mega__card-desc">{card.description}</span>
-                </a>
-              ))}
+                  <div className="portal-mega__grid">
+                    {activeMegaNav.megaItems.map((card) => (
+                      <a
+                        key={card.id}
+                        href={card.href}
+                        className="portal-mega__card"
+                        onClick={() => setOpenMegaId(null)}
+                      >
+                        <span className="portal-mega__code">{card.code}</span>
+                        <strong className="portal-mega__card-title">{card.title}</strong>
+                        <span className="portal-mega__card-desc">{card.description}</span>
+                      </a>
+                    ))}
+                  </div>
+                </motion.div>
+              </AnimatePresence>
             </div>
-          </div>
-        </div>
-      )}
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Mobile Drawer */}
-      {mobileMenuOpen && (
-        <nav className="portal-mobile-drawer" aria-label="Menu di động">
-          <div className="portal-container portal-mobile-drawer__inner">
-            {PORTAL_NAV_ITEMS.map((item) => (
-              <a
-                key={item.id}
-                href={item.href}
-                className="portal-mobile-drawer__link"
-                onClick={closeMobileMenu}
-              >
-                <span>{item.label}</span>
-                <ArrowRight size={15} weight="bold" aria-hidden="true" />
-              </a>
-            ))}
-            {renderMobileActions ? (
-              renderMobileActions(closeMobileMenu)
-            ) : (
-              <div className="portal-mobile-drawer__cta">
-                <Link
-                  to={`${ROUTES.HOME}?auth=login`}
-                  className="portal-btn portal-btn--outline"
+      <AnimatePresence>
+        {mobileMenuOpen && (
+          <motion.nav
+            className="portal-mobile-drawer"
+            aria-label="Menu di động"
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={SHADCN_POPOVER_TRANSITION}
+          >
+            <div className="portal-container portal-mobile-drawer__inner">
+              {PORTAL_NAV_ITEMS.map((item) => (
+                <a
+                  key={item.id}
+                  href={item.href}
+                  className="portal-mobile-drawer__link"
                   onClick={closeMobileMenu}
                 >
-                  Đăng nhập
-                </Link>
-                <Link
-                  to={`${ROUTES.HOME}?auth=register`}
-                  className="portal-btn portal-btn--primary"
-                  onClick={closeMobileMenu}
-                >
-                  Đăng ký
-                </Link>
-              </div>
-            )}
-          </div>
-        </nav>
-      )}
+                  <span>{item.label}</span>
+                  <ArrowRight size={15} weight="bold" aria-hidden="true" />
+                </a>
+              ))}
+              {renderMobileActions ? (
+                renderMobileActions(closeMobileMenu)
+              ) : (
+                <div className="portal-mobile-drawer__cta">
+                  <Link
+                    to={`${ROUTES.HOME}?auth=login`}
+                    className="portal-btn portal-btn--outline"
+                    onClick={closeMobileMenu}
+                  >
+                    Đăng nhập
+                  </Link>
+                  <Link
+                    to={`${ROUTES.HOME}?auth=register`}
+                    className="portal-btn portal-btn--primary"
+                    onClick={closeMobileMenu}
+                  >
+                    Đăng ký
+                  </Link>
+                </div>
+              )}
+            </div>
+          </motion.nav>
+        )}
+      </AnimatePresence>
     </header>
   );
 }

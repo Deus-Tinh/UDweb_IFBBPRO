@@ -1,5 +1,6 @@
 import { ArrowRight, CheckSquare, Percent } from '@phosphor-icons/react';
 import { PROGRAM_GROUPS, TUITION_DISCOUNT_TIERS } from '@/layouts/static/data/portalData';
+import { AnimatedStatNumber, ScrollReveal, StaggerGrid, StaggerItem } from '@/shared/components';
 
 export function ProgramsAndAboutSection() {
   return (
@@ -7,7 +8,7 @@ export function ProgramsAndAboutSection() {
       {/* 1. Nhóm chương trình đào tạo */}
       <section id="program-groups" className="portal-section">
         <div className="portal-container portal-programs__layout">
-          <div className="portal-programs__intro">
+          <ScrollReveal className="portal-programs__intro">
             <span className="portal-eyebrow">NHÓM CHƯƠNG TRÌNH</span>
             <h2 className="portal-section__title">Các chương trình ngoại ngữ &amp; luyện thi</h2>
             <p className="portal-section__desc">
@@ -18,28 +19,30 @@ export function ProgramsAndAboutSection() {
               <span>Xem tất cả khóa học</span>
               <ArrowRight size={15} weight="bold" aria-hidden="true" />
             </a>
-          </div>
+          </ScrollReveal>
 
-          <div className="portal-programs__grid">
+          <StaggerGrid className="portal-programs__grid">
             {PROGRAM_GROUPS.map((group) => (
-              <a key={group.id} href={group.href} className="portal-program-card">
-                <div className="portal-program-card__top">
-                  <span className="portal-mono-code">{group.code}</span>
-                  <ArrowRight size={15} weight="bold" aria-hidden="true" />
-                </div>
-                <h3 className="portal-program-card__title">{group.title}</h3>
-                <span className="portal-program-card__meta">{group.courseCountLabel}</span>
-                <p className="portal-program-card__desc">{group.summary}</p>
-              </a>
+              <StaggerItem key={group.id}>
+                <a href={group.href} className="portal-program-card">
+                  <div className="portal-program-card__top">
+                    <span className="portal-mono-code">{group.code}</span>
+                    <ArrowRight size={15} weight="bold" aria-hidden="true" />
+                  </div>
+                  <h3 className="portal-program-card__title">{group.title}</h3>
+                  <span className="portal-program-card__meta">{group.courseCountLabel}</span>
+                  <p className="portal-program-card__desc">{group.summary}</p>
+                </a>
+              </StaggerItem>
             ))}
-          </div>
+          </StaggerGrid>
         </div>
       </section>
 
       {/* 2. Giới thiệu trung tâm */}
       <section id="about-center" className="portal-section portal-section--tinted">
         <div className="portal-container portal-about__grid">
-          <div className="portal-about__visual">
+          <ScrollReveal className="portal-about__visual">
             <div className="portal-about__photo-main">
               <img
                 src="/images/about-students.jpg"
@@ -48,7 +51,7 @@ export function ProgramsAndAboutSection() {
             </div>
             <div className="portal-about__subrow">
               <div className="portal-about__stat-box">
-                <strong className="portal-about__stat-num">06+</strong>
+                <AnimatedStatNumber value="06+" className="portal-about__stat-num" />
                 <span>Nhóm ngoại ngữ đang chiêu sinh thường xuyên</span>
               </div>
               <div className="portal-about__photo-sub">
@@ -58,9 +61,9 @@ export function ProgramsAndAboutSection() {
                 />
               </div>
             </div>
-          </div>
+          </ScrollReveal>
 
-          <div className="portal-about__content">
+          <ScrollReveal className="portal-about__content" delay={0.06}>
             <span className="portal-eyebrow">GIỚI THIỆU TRUNG TÂM</span>
             <h2 className="portal-section__title">TRUNG TÂM NGOẠI NGỮ IFBBPRO</h2>
             <p className="portal-section__desc">
@@ -97,43 +100,47 @@ export function ProgramsAndAboutSection() {
                 Lịch kiểm tra gần nhất
               </a>
             </div>
-          </div>
+          </ScrollReveal>
         </div>
       </section>
 
       {/* 3. Banner ưu đãi học phí */}
       <section id="tuition-promo" className="portal-section portal-section--compact">
         <div className="portal-container">
-          <div className="portal-promo-banner">
-            <div className="portal-promo-banner__head">
-              <div className="portal-promo-banner__icon" aria-hidden="true">
-                <Percent size={26} weight="bold" />
-              </div>
-              <div>
-                <span className="portal-promo-banner__tag">CHÍNH SÁCH HỖ TRỢ HỌC PHÍ</span>
-                <h2 className="portal-promo-banner__title">
-                  Ưu đãi học phí lên đến <span className="portal-text-gold">35%</span> khi đăng ký
-                  sớm hoặc theo nhóm
-                </h2>
-              </div>
-              <a
-                href="#consultation-register"
-                className="portal-btn portal-btn--orange portal-promo-banner__cta"
-              >
-                <span>Xem chi tiết ưu đãi</span>
-                <ArrowRight size={15} weight="bold" aria-hidden="true" />
-              </a>
-            </div>
-
-            <div className="portal-promo-banner__tiers">
-              {TUITION_DISCOUNT_TIERS.map((tier) => (
-                <div key={tier.label} className="portal-promo-tier">
-                  <strong className="portal-promo-tier__rate">{tier.label}</strong>
-                  <span className="portal-promo-tier__cond">{tier.condition}</span>
+          <ScrollReveal>
+            <div className="portal-promo-banner">
+              <div className="portal-promo-banner__head">
+                <div className="portal-promo-banner__icon" aria-hidden="true">
+                  <Percent size={26} weight="bold" />
                 </div>
-              ))}
+                <div>
+                  <span className="portal-promo-banner__tag">CHÍNH SÁCH HỖ TRỢ HỌC PHÍ</span>
+                  <h2 className="portal-promo-banner__title">
+                    Ưu đãi học phí lên đến <span className="portal-text-gold">35%</span> khi đăng ký
+                    sớm hoặc theo nhóm
+                  </h2>
+                </div>
+                <a
+                  href="#consultation-register"
+                  className="portal-btn portal-btn--orange portal-promo-banner__cta"
+                >
+                  <span>Xem chi tiết ưu đãi</span>
+                  <ArrowRight size={15} weight="bold" aria-hidden="true" />
+                </a>
+              </div>
+
+              <StaggerGrid className="portal-promo-banner__tiers">
+                {TUITION_DISCOUNT_TIERS.map((tier) => (
+                  <StaggerItem key={tier.label}>
+                    <div className="portal-promo-tier">
+                      <strong className="portal-promo-tier__rate">{tier.label}</strong>
+                      <span className="portal-promo-tier__cond">{tier.condition}</span>
+                    </div>
+                  </StaggerItem>
+                ))}
+              </StaggerGrid>
             </div>
-          </div>
+          </ScrollReveal>
         </div>
       </section>
     </>

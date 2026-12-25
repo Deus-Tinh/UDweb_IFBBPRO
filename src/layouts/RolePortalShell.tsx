@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { CaretDoubleLeft, CaretDoubleRight, List, SignOut, X } from '@phosphor-icons/react';
+import { AnimatePresence, motion } from 'motion/react';
 import { Link } from 'react-router-dom';
+import { ScrollProgressBar, SHADCN_EASE } from '@/shared/components';
 import '@/styles/role-portal.css';
 
 export interface RolePortalNavItem {
@@ -78,6 +80,7 @@ export function RolePortalShell({
 
   return (
     <div className="rp-shell">
+      <ScrollProgressBar />
       <div
         className={`rp-backdrop${mobileOpen ? ' is-visible' : ''}`}
         onClick={() => setMobileOpen(false)}
@@ -249,7 +252,20 @@ export function RolePortalShell({
           </div>
         </header>
 
-        <main className="rp-content">{children}</main>
+        <main className="rp-content">
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={activeSection}
+              className="rp-content__stage"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.18, ease: SHADCN_EASE }}
+            >
+              {children}
+            </motion.div>
+          </AnimatePresence>
+        </main>
       </div>
     </div>
   );

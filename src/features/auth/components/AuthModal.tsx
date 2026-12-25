@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
 import { X } from '@phosphor-icons/react';
+import { AnimatePresence, motion } from 'motion/react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { LoginForm } from '@/features/auth/components/LoginForm';
 import { RegisterForm } from '@/features/auth/components/RegisterForm';
@@ -16,6 +17,7 @@ import {
   resolvePostAuthDestination,
   sanitizeInternalReturnPath,
 } from '@/features/auth/utils/authRedirect';
+import { SHADCN_EASE, SHADCN_SPRING } from '@/shared/components';
 import { ROUTES } from '@/shared/constants';
 
 const FOCUSABLE_SELECTOR = [
@@ -269,119 +271,154 @@ export function AuthModal() {
     });
   };
 
-  if (!isOpen || !mode) {
-    return null;
-  }
-
   const titleText =
     mode === 'login' ? 'Đăng nhập hệ thống IFBBPRO' : 'Đăng ký tài khoản học viên IFBBPRO';
 
   return (
-    <div
-      className="rbac-modal-backdrop"
-      onMouseDown={handleBackdropMouseDown}
-      data-testid="auth-modal-backdrop"
-    >
-      <div
-        ref={dialogRef}
-        className="rbac-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="auth-modal-title"
-        aria-describedby="auth-modal-subtitle"
-        tabIndex={-1}
-      >
-        <div className="rbac-modal__topbar">
-          <span className="rbac-tag">CỔNG TÀI KHOẢN IFBBPRO</span>
-          <button
-            type="button"
-            className="rbac-modal__close"
-            onClick={handleClose}
-            disabled={isSubmitting}
-            aria-label="Đóng cửa sổ xác thực"
-            title="Đóng (Esc)"
-          >
-            <X size={18} weight="bold" aria-hidden="true" />
-          </button>
-        </div>
-
-        <div className="rbac-modal__tabs" role="tablist" aria-label="Chế độ xác thực">
-          <button
-            type="button"
-            role="tab"
-            id="auth-tab-login"
-            aria-selected={mode === 'login'}
-            aria-controls="auth-modal-panel"
-            className={`rbac-modal__tab${mode === 'login' ? ' is-active' : ''}`}
-            onClick={() => switchTab('login')}
-            disabled={isSubmitting}
-          >
-            Đăng nhập
-          </button>
-          <button
-            type="button"
-            role="tab"
-            id="auth-tab-register"
-            aria-selected={mode === 'register'}
-            aria-controls="auth-modal-panel"
-            className={`rbac-modal__tab${mode === 'register' ? ' is-active' : ''}`}
-            onClick={() => switchTab('register')}
-            disabled={isSubmitting}
-          >
-            Đăng ký tài khoản
-          </button>
-        </div>
-
-        <div
-          id="auth-modal-panel"
-          className="rbac-modal__body"
-          role="tabpanel"
-          aria-labelledby={mode === 'login' ? 'auth-tab-login' : 'auth-tab-register'}
+    <AnimatePresence>
+      {isOpen && mode && (
+        <motion.div
+          key="auth-modal-backdrop"
+          className="rbac-modal-backdrop"
+          onMouseDown={handleBackdropMouseDown}
+          data-testid="auth-modal-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.16, ease: SHADCN_EASE }}
         >
-          <div className="rbac-modal__head">
-            <h2 id="auth-modal-title">{titleText}</h2>
-            <p id="auth-modal-subtitle" className="rbac-muted">
-              {mode === 'login'
-                ? safeFrom
-                  ? `Vui lòng đăng nhập để tiếp tục truy cập ${safeFrom}.`
-                  : 'Đăng nhập để truy cập lịch học, điểm danh, điểm số và không gian quản lý theo phân quyền.'
-                : 'Khởi tạo tài khoản học viên mới để theo dõi khóa học, lịch thi và học phí trực tuyến.'}
-            </p>
-          </div>
+          <motion.div
+            ref={dialogRef}
+            className="rbac-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="auth-modal-title"
+            aria-describedby="auth-modal-subtitle"
+            tabIndex={-1}
+            initial={{ opacity: 0, scale: 0.985, y: 8 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.985, y: 6 }}
+            transition={{ duration: 0.2, ease: SHADCN_EASE }}
+          >
+            <div className="rbac-modal__topbar">
+              <span className="rbac-tag">CỔNG TÀI KHOẢN IFBBPRO</span>
+              <button
+                type="button"
+                className="rbac-modal__close"
+                onClick={handleClose}
+                disabled={isSubmitting}
+                aria-label="Đóng cửa sổ xác thực"
+                title="Đóng (Esc)"
+              >
+                <X size={18} weight="bold" aria-hidden="true" />
+              </button>
+            </div>
 
-          {mode === 'login' ? (
-            <LoginForm
-              key="modal-login-form"
-              variant="modal"
-              initialFocusRef={firstInputRef}
-              onSuccess={handleAuthSuccess}
-              onSwitchToRegister={() => switchTab('register')}
-              onSubmittingChange={setIsSubmitting}
-            />
-          ) : (
-            <RegisterForm
-              key="modal-register-form"
-              initialFocusRef={firstInputRef}
-              onActiveSuccess={handleAuthSuccess}
-              onPendingClose={handleClose}
-              onSwitchToLogin={() => switchTab('login')}
-              onSubmittingChange={setIsSubmitting}
-            />
-          )}
+            <div className="rbac-modal__tabs" role="tablist" aria-label="Chế độ xác thực">
+              <button
+                type="button"
+                role="tab"
+                id="auth-tab-login"
+                aria-selected={mode === 'login'}
+                aria-controls="auth-modal-panel"
+                className={`rbac-modal__tab${mode === 'login' ? ' is-active' : ''}`}
+                onClick={() => switchTab('login')}
+                disabled={isSubmitting}
+              >
+                <span>Đăng nhập</span>
+                {mode === 'login' && (
+                  <motion.span
+                    layoutId="auth-modal-tab-underline"
+                    className="rbac-modal__tab-indicator"
+                    transition={SHADCN_SPRING}
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="auth-tab-register"
+                aria-selected={mode === 'register'}
+                aria-controls="auth-modal-panel"
+                className={`rbac-modal__tab${mode === 'register' ? ' is-active' : ''}`}
+                onClick={() => switchTab('register')}
+                disabled={isSubmitting}
+              >
+                <span>Đăng ký tài khoản</span>
+                {mode === 'register' && (
+                  <motion.span
+                    layoutId="auth-modal-tab-underline"
+                    className="rbac-modal__tab-indicator"
+                    transition={SHADCN_SPRING}
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
+            </div>
 
-          <div className="rbac-modal__consult-note">
-            <span>Bạn muốn nhận lộ trình khóa học trước khi tạo tài khoản?</span>
-            <button
-              type="button"
-              className="rbac-link-btn"
-              onClick={handleJumpToConsultation}
-              disabled={isSubmitting}
+            <div
+              id="auth-modal-panel"
+              className="rbac-modal__body"
+              role="tabpanel"
+              aria-labelledby={mode === 'login' ? 'auth-tab-login' : 'auth-tab-register'}
             >
-              Đăng ký tư vấn khóa học
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={mode}
+                  initial={{ opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: 0.15, ease: SHADCN_EASE }}
+                >
+                  <div className="rbac-modal__head">
+                    <h2 id="auth-modal-title">{titleText}</h2>
+                    <p id="auth-modal-subtitle" className="rbac-muted">
+                      {mode === 'login'
+                        ? safeFrom
+                          ? `Vui lòng đăng nhập để tiếp tục truy cập ${safeFrom}.`
+                          : 'Đăng nhập để truy cập lịch học, điểm danh, điểm số và không gian quản lý theo phân quyền.'
+                        : 'Khởi tạo tài khoản học viên mới để theo dõi khóa học, lịch thi và học phí trực tuyến.'}
+                    </p>
+                  </div>
+
+                  {mode === 'login' ? (
+                    <LoginForm
+                      key="modal-login-form"
+                      variant="modal"
+                      initialFocusRef={firstInputRef}
+                      onSuccess={handleAuthSuccess}
+                      onSwitchToRegister={() => switchTab('register')}
+                      onSubmittingChange={setIsSubmitting}
+                    />
+                  ) : (
+                    <RegisterForm
+                      key="modal-register-form"
+                      initialFocusRef={firstInputRef}
+                      onActiveSuccess={handleAuthSuccess}
+                      onPendingClose={handleClose}
+                      onSwitchToLogin={() => switchTab('login')}
+                      onSubmittingChange={setIsSubmitting}
+                    />
+                  )}
+                </motion.div>
+              </AnimatePresence>
+
+              <div className="rbac-modal__consult-note">
+                <span>Bạn muốn nhận lộ trình khóa học trước khi tạo tài khoản?</span>
+                <button
+                  type="button"
+                  className="rbac-link-btn"
+                  onClick={handleJumpToConsultation}
+                  disabled={isSubmitting}
+                >
+                  Đăng ký tư vấn khóa học
+                </button>
+              </div>
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

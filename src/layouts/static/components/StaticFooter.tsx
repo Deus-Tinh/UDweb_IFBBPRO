@@ -10,7 +10,9 @@ import {
   PhoneCall,
 } from '@phosphor-icons/react';
 import { Link } from 'react-router-dom';
+import { AnimatePresence, motion } from 'motion/react';
 import { BRAND_CONTACT } from '@/layouts/static/data/portalData';
+import { ScrollReveal, SHADCN_EASE } from '@/shared/components';
 import { ROUTES } from '@/shared/constants';
 
 export function StaticFooter() {
@@ -74,7 +76,7 @@ export function StaticFooter() {
 
       {/* Main 4-column footer panel */}
       <div className="portal-container portal-footer__body">
-        <div className="portal-footer__grid">
+        <ScrollReveal className="portal-footer__grid">
           <div className="portal-footer__col">
             <Link to={ROUTES.HOME} className="portal-footer__brand">
               <img
@@ -166,18 +168,36 @@ export function StaticFooter() {
                 <ArrowRight size={15} weight="bold" aria-hidden="true" />
               </button>
             </form>
-            {errorMessage && (
-              <p className="portal-form-msg portal-form-msg--error" role="alert">
-                {errorMessage}
-              </p>
-            )}
-            {submittedEmail && (
-              <p className="portal-form-msg portal-form-msg--success" role="status">
-                Đã ghi nhận email {submittedEmail} (chế độ giao diện tĩnh).
-              </p>
-            )}
+            <AnimatePresence mode="wait">
+              {errorMessage && (
+                <motion.p
+                  key="footer-err"
+                  className="portal-form-msg portal-form-msg--error"
+                  role="alert"
+                  initial={{ opacity: 0, y: -6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: 0.2, ease: SHADCN_EASE }}
+                >
+                  {errorMessage}
+                </motion.p>
+              )}
+              {submittedEmail && (
+                <motion.p
+                  key="footer-ok"
+                  className="portal-form-msg portal-form-msg--success"
+                  role="status"
+                  initial={{ opacity: 0, y: -6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: 0.2, ease: SHADCN_EASE }}
+                >
+                  Đã ghi nhận email {submittedEmail} (chế độ giao diện tĩnh).
+                </motion.p>
+              )}
+            </AnimatePresence>
           </div>
-        </div>
+        </ScrollReveal>
       </div>
 
       <div className="portal-footer__bottom">
