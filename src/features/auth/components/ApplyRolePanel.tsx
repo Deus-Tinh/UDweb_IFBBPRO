@@ -107,7 +107,7 @@ export function ApplyRolePanel() {
       return;
     }
     if (!selectedFile) {
-      setError('Vui lòng đính kèm file CV (PDF, PNG hoặc JPG tối đa 5 MB).');
+      setError('Vui lòng đính kèm file CV (PDF, DOCX, PNG hoặc JPG tối đa 5 MB).');
       return;
     }
     if (selectedFile.size > MAX_CV_BYTES) {
@@ -269,12 +269,14 @@ export function ApplyRolePanel() {
             </div>
 
             <div className="rp-field">
-              <label htmlFor="app-cv">File CV / hồ sơ năng lực * (PDF, PNG, JPG ≤ 5 MB)</label>
+              <label htmlFor="app-cv">
+                File CV / hồ sơ năng lực * (PDF, DOCX, PNG, JPG ≤ 5 MB)
+              </label>
               <input
                 key={fileInputKey}
                 id="app-cv"
                 type="file"
-                accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
+                accept=".pdf,.docx,.png,.jpg,.jpeg,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/png,image/jpeg"
                 disabled={hasPending || submitting}
                 onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
                 required

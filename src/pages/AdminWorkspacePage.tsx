@@ -10,6 +10,7 @@ import {
   FileText,
   GraduationCap,
   ListChecks,
+  MagicWand,
   ShieldCheck,
   SlidersHorizontal,
   SquaresFour,
@@ -19,6 +20,7 @@ import {
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AdminApplicationsPanel,
+  AdminTeacherCvImportPanel,
   ASSIGNABLE_ROLES,
   canAdminConfirmDisbursement,
   decideRefundRequest,
@@ -137,6 +139,8 @@ export function AdminWorkspacePage() {
   >({});
   const [userSearch, setUserSearch] = useState('');
   const [userRoleFilter, setUserRoleFilter] = useState<'all' | UserRole>('all');
+  const [showCvImporter, setShowCvImporter] = useState(false);
+  const [cvImportUserId, setCvImportUserId] = useState<number | null>(null);
 
   const selectSection = useCallback(
     (next: string) => {
@@ -150,6 +154,8 @@ export function AdminWorkspacePage() {
         },
         { replace: true },
       );
+      setShowCvImporter(false);
+      setCvImportUserId(null);
       setError(null);
       setNotice(null);
     },
@@ -489,263 +495,328 @@ export function AdminWorkspacePage() {
             </div>
           )}
 
-          {activeSection === 'users' && (
-            <div className="rp-card rp-stack">
-              <div className="rp-stack" style={{ gap: '0.75rem' }}>
-                <div>
-                  <h2>Quản lý phân quyền tài khoản ({filteredUsers.length})</h2>
-                  <p className="rp-muted" style={{ marginTop: '0.2rem' }}>
-                    Hệ thống khóa cứng <strong>1 tài khoản Admin duy nhất</strong>. Với ứng viên
-                    mới, hãy duyệt tại mục <strong>Duyệt ứng tuyển</strong> để hệ thống tự tạo hồ sơ
-                    giáo viên / giáo vụ và cấp quyền.
-                  </p>
+          {activeSection === 'users' &&
+            (showCvImporter ? (
+              <AdminTeacherCvImportPanel
+                users={data.users}
+                initialLinkUserId={cvImportUserId}
+                onImported={loadOverview}
+                onClose={() => {
+                  setShowCvImporter(false);
+                  setCvImportUserId(null);
+                }}
+              />
+            ) : (
+              <div className="rp-card rp-stack">
+                <div className="rp-stack" style={{ gap: '0.75rem' }}>
+                  <div>
+                    <h2>Quản lý phân quyền tài khoản ({filteredUsers.length})</h2>
+                    <p className="rp-muted" style={{ marginTop: '0.2rem' }}>
+                      Hệ thống khóa cứng <strong>1 tài khoản Admin duy nhất</strong>. Với ứng viên
+                      mới, hãy duyệt tại mục <strong>Duyệt ứng tuyển</strong> hoặc dùng{' '}
+                      <strong>Import CV thiết lập GV</strong> để hệ thống trích xuất bản nháp, tự
+                      tạo hồ sơ và cấp quyền.
+                    </p>
+                  </div>
+                  <div className="rp-toolbar">
+                    <input
+                      type="search"
+                      className="rp-search-input"
+                      aria-label="Tìm tài khoản theo tên, email hoặc mã GV/HV"
+                      placeholder="Tìm tên, email, mã GV/HV..."
+                      value={userSearch}
+                      onChange={(e) => setUserSearch(e.target.value)}
+                    />
+                    <select
+                      className="rp-select-toolbar"
+                      aria-label="Lọc theo vai trò"
+                      value={userRoleFilter}
+                      onChange={(e) => setUserRoleFilter(e.target.value as 'all' | UserRole)}
+                    >
+                      <option value="all">Tất cả vai trò</option>
+                      <option value="admin">Admin</option>
+                      <option value="staff">Giáo vụ</option>
+                      <option value="teacher">Giáo viên</option>
+                      <option value="student">Học viên</option>
+                    </select>
+                    <button
+                      type="button"
+                      className="rp-btn rp-btn--primary"
+                      style={{ height: '38px' }}
+                      onClick={() => {
+                        setCvImportUserId(null);
+                        setShowCvImporter((prev) => (cvImportUserId !== null ? true : !prev));
+                      }}
+                    >
+                      <MagicWand size={15} weight="bold" aria-hidden="true" />
+                      <span>Import CV thiết lập GV</span>
+                    </button>
+                  </div>
                 </div>
-                <div className="rp-toolbar">
-                  <input
-                    type="search"
-                    className="rp-search-input"
-                    aria-label="Tìm tài khoản theo tên, email hoặc mã GV/HV"
-                    placeholder="Tìm tên, email, mã GV/HV..."
-                    value={userSearch}
-                    onChange={(e) => setUserSearch(e.target.value)}
-                  />
-                  <select
-                    className="rp-select-toolbar"
-                    aria-label="Lọc theo vai trò"
-                    value={userRoleFilter}
-                    onChange={(e) => setUserRoleFilter(e.target.value as 'all' | UserRole)}
-                  >
-                    <option value="all">Tất cả vai trò</option>
-                    <option value="admin">Admin</option>
-                    <option value="staff">Giáo vụ</option>
-                    <option value="teacher">Giáo viên</option>
-                    <option value="student">Học viên</option>
-                  </select>
-                </div>
-              </div>
 
-              <div className="rp-table-wrap">
-                <table className="rp-table">
-                  <thead>
-                    <tr>
-                      <th>ID</th>
-                      <th>Họ tên</th>
-                      <th>Email</th>
-                      <th>Vai trò &amp; Hồ sơ gắn kết</th>
-                      <th>Đổi phân quyền &amp; Đồng bộ hồ sơ</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredUsers.map((u) => {
-                      const draft = roleDrafts[u.id];
-                      const targetRole = draft?.role ?? (u.role === 'admin' ? 'staff' : u.role);
-                      const needsTeacherLink = targetRole === 'teacher' && !u.teacherId;
-                      const needsStudentLink = targetRole === 'student' && !u.studentId;
-                      // Only offer unlinked ACTIVE teacher profiles
-                      const unlinkedTeachers = data.teachers.filter(
-                        (t) => !t.userId && (t.isActive === undefined || Boolean(t.isActive)),
-                      );
-                      const unlinkedStudents = data.students.filter((s) => !s.userId);
-                      const needsProfilePicker = needsTeacherLink || needsStudentLink;
-                      const isCurrentlyActive = Boolean(u.isActive);
+                <div className="rp-table-wrap">
+                  <table className="rp-table">
+                    <thead>
+                      <tr>
+                        <th>ID</th>
+                        <th>Họ tên</th>
+                        <th>Email</th>
+                        <th>Vai trò &amp; Hồ sơ gắn kết</th>
+                        <th>Đổi phân quyền &amp; Đồng bộ hồ sơ</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredUsers.map((u) => {
+                        const draft = roleDrafts[u.id];
+                        const targetRole = draft?.role ?? (u.role === 'admin' ? 'staff' : u.role);
+                        const needsTeacherLink = targetRole === 'teacher' && !u.teacherId;
+                        const needsStudentLink = targetRole === 'student' && !u.studentId;
+                        // Only offer unlinked ACTIVE teacher profiles
+                        const unlinkedTeachers = data.teachers.filter(
+                          (t) => !t.userId && (t.isActive === undefined || Boolean(t.isActive)),
+                        );
+                        const unlinkedStudents = data.students.filter((s) => !s.userId);
+                        const needsProfilePicker = needsTeacherLink || needsStudentLink;
+                        const isCurrentlyActive = Boolean(u.isActive);
 
-                      return (
-                        <tr key={u.id}>
-                          <td>#{u.id}</td>
-                          <td>
-                            <div>{u.fullName}</div>
-                            {!isCurrentlyActive && u.accountStatus !== 'pending_verification' && (
-                              <span className="rp-muted">Đang tạm khóa</span>
-                            )}
-                          </td>
-                          <td>
-                            <code>{u.email}</code>
-                          </td>
-                          <td>
-                            <span className={`rbac-role-chip rbac-role-chip--${u.role}`}>
-                              {ROLE_SHORT_LABELS[u.role]}
-                            </span>
-                            <div className="rp-muted" style={{ marginTop: '0.25rem' }}>
-                              {u.teacherCode && `GV: ${u.teacherCode}`}
-                              {u.teacherCode && u.studentCode && ' • '}
-                              {u.studentCode && `HV: ${u.studentCode}`}
-                              {!u.teacherCode && !u.studentCode && 'Chưa gắn hồ sơ GV/HV'}
-                            </div>
-                          </td>
-                          <td>
-                            {u.role === 'admin' ? (
-                              <span className="rbac-locked-badge">Admin duy nhất (Đã khóa)</span>
-                            ) : u.accountStatus === 'pending_verification' ? (
-                              <span className="rbac-locked-badge">Chờ Giáo vụ xác minh hồ sơ</span>
-                            ) : (
-                              <div className="rp-stack" style={{ gap: '0.4rem' }}>
-                                <div className="rp-row-actions">
-                                  <select
-                                    aria-label={`Chọn vai trò cho ${u.email}`}
-                                    value={targetRole}
-                                    onChange={(e) => {
-                                      const nextRole = e.target.value as AssignableRole;
-                                      const requiresPick =
-                                        (nextRole === 'teacher' && !u.teacherId) ||
-                                        (nextRole === 'student' && !u.studentId);
-                                      if (requiresPick) {
-                                        setRoleDrafts((prev) => ({
-                                          ...prev,
-                                          [u.id]: { role: nextRole, profileId: '' },
-                                        }));
-                                        return;
-                                      }
-                                      void handleRoleChange(u.id, nextRole);
-                                    }}
-                                    className="rp-select-inline"
-                                  >
-                                    {ASSIGNABLE_ROLES.map((r) => (
-                                      <option key={r} value={r}>
-                                        {ROLE_SHORT_LABELS[r]}
-                                      </option>
-                                    ))}
-                                  </select>
-                                  <button
-                                    type="button"
-                                    className="rp-btn rp-btn--outline rp-btn--sm"
-                                    onClick={() =>
-                                      void handleRoleChange(
-                                        u.id,
-                                        (u.role === 'admin' ? 'staff' : u.role) as AssignableRole,
-                                        { isActive: !isCurrentlyActive },
-                                      )
-                                    }
-                                  >
-                                    {isCurrentlyActive ? 'Tạm khóa' : 'Kích hoạt'}
-                                  </button>
-                                </div>
-
-                                {needsProfilePicker && (
+                        return (
+                          <tr key={u.id}>
+                            <td>#{u.id}</td>
+                            <td>
+                              <div>{u.fullName}</div>
+                              {!isCurrentlyActive && u.accountStatus !== 'pending_verification' && (
+                                <span className="rp-muted">Đang tạm khóa</span>
+                              )}
+                            </td>
+                            <td>
+                              <code>{u.email}</code>
+                            </td>
+                            <td>
+                              <span className={`rbac-role-chip rbac-role-chip--${u.role}`}>
+                                {ROLE_SHORT_LABELS[u.role]}
+                              </span>
+                              <div className="rp-muted" style={{ marginTop: '0.25rem' }}>
+                                {u.teacherCode && `GV: ${u.teacherCode}`}
+                                {u.teacherCode && u.studentCode && ' • '}
+                                {u.studentCode && `HV: ${u.studentCode}`}
+                                {!u.teacherCode && !u.studentCode && 'Chưa gắn hồ sơ GV/HV'}
+                              </div>
+                            </td>
+                            <td>
+                              {u.role === 'admin' ? (
+                                <span className="rbac-locked-badge">Admin duy nhất (Đã khóa)</span>
+                              ) : u.accountStatus === 'pending_verification' ? (
+                                <span className="rbac-locked-badge">
+                                  Chờ Giáo vụ xác minh hồ sơ
+                                </span>
+                              ) : (
+                                <div className="rp-stack" style={{ gap: '0.4rem' }}>
                                   <div className="rp-row-actions">
                                     <select
-                                      aria-label={`Chọn hồ sơ gắn kết cho ${u.email}`}
+                                      aria-label={`Chọn vai trò cho ${u.email}`}
+                                      value={targetRole}
+                                      onChange={(e) => {
+                                        const nextRole = e.target.value as AssignableRole;
+                                        const requiresPick =
+                                          (nextRole === 'teacher' && !u.teacherId) ||
+                                          (nextRole === 'student' && !u.studentId);
+                                        if (requiresPick) {
+                                          setRoleDrafts((prev) => ({
+                                            ...prev,
+                                            [u.id]: { role: nextRole, profileId: '' },
+                                          }));
+                                          return;
+                                        }
+                                        void handleRoleChange(u.id, nextRole);
+                                      }}
                                       className="rp-select-inline"
-                                      value={draft?.profileId ?? ''}
-                                      onChange={(e) =>
-                                        setRoleDrafts((prev) => ({
-                                          ...prev,
-                                          [u.id]: { role: targetRole, profileId: e.target.value },
-                                        }))
+                                    >
+                                      {ASSIGNABLE_ROLES.map((r) => (
+                                        <option key={r} value={r}>
+                                          {ROLE_SHORT_LABELS[r]}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <button
+                                      type="button"
+                                      className="rp-btn rp-btn--outline rp-btn--sm"
+                                      onClick={() =>
+                                        void handleRoleChange(
+                                          u.id,
+                                          (u.role === 'admin' ? 'staff' : u.role) as AssignableRole,
+                                          { isActive: !isCurrentlyActive },
+                                        )
                                       }
                                     >
-                                      <option value="">
-                                        {needsTeacherLink
-                                          ? '-- Chọn hồ sơ GV đang hoạt động --'
-                                          : '-- Chọn hồ sơ HV chưa gắn --'}
-                                      </option>
-                                      {(needsTeacherLink ? unlinkedTeachers : unlinkedStudents).map(
-                                        (p) => (
+                                      {isCurrentlyActive ? 'Tạm khóa' : 'Kích hoạt'}
+                                    </button>
+                                  </div>
+
+                                  {needsProfilePicker && (
+                                    <div className="rp-row-actions">
+                                      <select
+                                        aria-label={`Chọn hồ sơ gắn kết cho ${u.email}`}
+                                        className="rp-select-inline"
+                                        value={draft?.profileId ?? ''}
+                                        onChange={(e) =>
+                                          setRoleDrafts((prev) => ({
+                                            ...prev,
+                                            [u.id]: { role: targetRole, profileId: e.target.value },
+                                          }))
+                                        }
+                                      >
+                                        <option value="">
+                                          {needsTeacherLink
+                                            ? '-- Chọn hồ sơ GV đang hoạt động --'
+                                            : '-- Chọn hồ sơ HV chưa gắn --'}
+                                        </option>
+                                        {(needsTeacherLink
+                                          ? unlinkedTeachers
+                                          : unlinkedStudents
+                                        ).map((p) => (
                                           <option key={p.id} value={p.id}>
                                             {'teacherCode' in p ? p.teacherCode : p.studentCode} —{' '}
                                             {p.fullName}
                                           </option>
-                                        ),
+                                        ))}
+                                      </select>
+                                      <button
+                                        type="button"
+                                        className="rp-btn rp-btn--primary rp-btn--sm"
+                                        disabled={!draft?.profileId}
+                                        onClick={() => {
+                                          const pickedId = Number(draft?.profileId ?? 0);
+                                          if (!pickedId) return;
+                                          void handleRoleChange(
+                                            u.id,
+                                            targetRole,
+                                            needsTeacherLink
+                                              ? { teacherProfileId: pickedId }
+                                              : { studentProfileId: pickedId },
+                                          );
+                                        }}
+                                      >
+                                        Xác nhận
+                                      </button>
+                                      {needsTeacherLink && (
+                                        <button
+                                          type="button"
+                                          className="rp-btn rp-btn--outline rp-btn--sm"
+                                          onClick={() => {
+                                            setCvImportUserId(u.id);
+                                            setShowCvImporter(true);
+                                            window.scrollTo({ top: 0, behavior: 'smooth' });
+                                          }}
+                                        >
+                                          Import CV tạo hồ sơ GV
+                                        </button>
                                       )}
-                                    </select>
-                                    <button
-                                      type="button"
-                                      className="rp-btn rp-btn--primary rp-btn--sm"
-                                      disabled={!draft?.profileId}
-                                      onClick={() => {
-                                        const pickedId = Number(draft?.profileId ?? 0);
-                                        if (!pickedId) return;
-                                        void handleRoleChange(
-                                          u.id,
-                                          targetRole,
-                                          needsTeacherLink
-                                            ? { teacherProfileId: pickedId }
-                                            : { studentProfileId: pickedId },
-                                        );
-                                      }}
-                                    >
-                                      Xác nhận
-                                    </button>
-                                  </div>
-                                )}
-                              </div>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
               </div>
-            </div>
-          )}
+            ))}
 
-          {activeSection === 'teachers' && (
-            <div className="rp-card rp-stack">
-              <div>
-                <h2>Hồ sơ Giáo viên (đầy đủ — chỉ Admin xem)</h2>
-                <p className="rp-muted" style={{ marginTop: '0.2rem' }}>
-                  Chứng chỉ, địa chỉ, liên hệ cá nhân và giới thiệu chỉ hiển thị tại cổng Admin.
-                </p>
+          {activeSection === 'teachers' &&
+            (showCvImporter ? (
+              <AdminTeacherCvImportPanel
+                users={data.users}
+                initialLinkUserId={cvImportUserId}
+                onImported={loadOverview}
+                onClose={() => {
+                  setShowCvImporter(false);
+                  setCvImportUserId(null);
+                }}
+              />
+            ) : (
+              <div className="rp-card rp-stack">
+                <div className="rp-card__head" style={{ marginBottom: 0 }}>
+                  <div>
+                    <h2>Hồ sơ Giáo viên (đầy đủ — chỉ Admin xem)</h2>
+                    <p className="rp-muted" style={{ marginTop: '0.2rem' }}>
+                      Chứng chỉ, địa chỉ, liên hệ cá nhân và giới thiệu chỉ hiển thị tại cổng Admin.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="rp-btn rp-btn--primary"
+                    style={{ height: '38px' }}
+                    onClick={() => {
+                      setCvImportUserId(null);
+                      setShowCvImporter((prev) => (cvImportUserId !== null ? true : !prev));
+                    }}
+                  >
+                    <MagicWand size={15} weight="bold" aria-hidden="true" />
+                    <span>Import CV thiết lập GV</span>
+                  </button>
+                </div>
+                <div className="rp-table-wrap">
+                  <table className="rp-table">
+                    <thead>
+                      <tr>
+                        <th>Mã GV</th>
+                        <th>Họ tên</th>
+                        <th>Chuyên môn</th>
+                        <th>Bằng cấp / chứng chỉ</th>
+                        <th>Khóa được dạy</th>
+                        <th>Liên hệ &amp; địa chỉ</th>
+                        <th>Giới thiệu</th>
+                        <th>Trạng thái</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.teachers.map((t) => {
+                        const isActive = t.isActive === undefined || Boolean(t.isActive);
+                        return (
+                          <tr key={t.id}>
+                            <td>
+                              <code>{t.teacherCode}</code>
+                            </td>
+                            <td>
+                              <strong>{t.fullName}</strong>
+                            </td>
+                            <td>{t.specialization}</td>
+                            <td>{t.qualification || <span className="rp-muted">—</span>}</td>
+                            <td>
+                              {t.courseCodes?.length ? (
+                                t.courseCodes.map((code) => (
+                                  <code key={code} style={{ marginRight: '0.35rem' }}>
+                                    {code}
+                                  </code>
+                                ))
+                              ) : (
+                                <span className="rp-muted">Theo phân công của lớp</span>
+                              )}
+                            </td>
+                            <td>
+                              <div>{t.phone || '—'}</div>
+                              {t.email && <div className="rp-muted">{t.email}</div>}
+                              {t.address && <div className="rp-muted">{t.address}</div>}
+                            </td>
+                            <td>{t.bio || <span className="rp-muted">—</span>}</td>
+                            <td>
+                              <span
+                                className={`rp-status ${isActive ? 'rp-status--ok' : 'rp-status--danger'}`}
+                              >
+                                {isActive ? 'Hoạt động' : 'Ngừng'}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
               </div>
-              <div className="rp-table-wrap">
-                <table className="rp-table">
-                  <thead>
-                    <tr>
-                      <th>Mã GV</th>
-                      <th>Họ tên</th>
-                      <th>Chuyên môn</th>
-                      <th>Bằng cấp / chứng chỉ</th>
-                      <th>Khóa được dạy</th>
-                      <th>Liên hệ &amp; địa chỉ</th>
-                      <th>Giới thiệu</th>
-                      <th>Trạng thái</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.teachers.map((t) => {
-                      const isActive = t.isActive === undefined || Boolean(t.isActive);
-                      return (
-                        <tr key={t.id}>
-                          <td>
-                            <code>{t.teacherCode}</code>
-                          </td>
-                          <td>
-                            <strong>{t.fullName}</strong>
-                          </td>
-                          <td>{t.specialization}</td>
-                          <td>{t.qualification || <span className="rp-muted">—</span>}</td>
-                          <td>
-                            {t.courseCodes?.length ? (
-                              t.courseCodes.map((code) => (
-                                <code key={code} style={{ marginRight: '0.35rem' }}>
-                                  {code}
-                                </code>
-                              ))
-                            ) : (
-                              <span className="rp-muted">Theo phân công của lớp</span>
-                            )}
-                          </td>
-                          <td>
-                            <div>{t.phone || '—'}</div>
-                            {t.email && <div className="rp-muted">{t.email}</div>}
-                            {t.address && <div className="rp-muted">{t.address}</div>}
-                          </td>
-                          <td>{t.bio || <span className="rp-muted">—</span>}</td>
-                          <td>
-                            <span
-                              className={`rp-status ${isActive ? 'rp-status--ok' : 'rp-status--danger'}`}
-                            >
-                              {isActive ? 'Hoạt động' : 'Ngừng'}
-                            </span>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
+            ))}
 
           {activeSection === 'staff' && (
             <div className="rp-card rp-stack">
