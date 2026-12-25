@@ -521,33 +521,30 @@ export function AdminTeacherCvImportPanel({
 
           <div className="rp-field rp-field--full">
             <label>Khóa học được phân công dạy (tự gợi ý từ CV — Admin kiểm tra lại)</label>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.65rem' }}>
-              {courses.length === 0 ? (
-                <span className="rp-muted">Chưa có danh sách khóa học.</span>
-              ) : (
-                courses.map((co) => (
-                  <label
-                    key={co.id}
-                    className="rp-checkbox"
-                    style={{
-                      padding: '0.32rem 0.58rem',
-                      border: '1px solid #cbd5e1',
-                      borderRadius: '5px',
-                      backgroundColor: courseIds.includes(co.id) ? '#e8f1ff' : '#ffffff',
-                    }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={courseIds.includes(co.id)}
-                      onChange={() => toggleCourse(co.id)}
-                    />
-                    <span>
-                      <code>{co.courseCode}</code> — {co.title}
-                    </span>
-                  </label>
-                ))
-              )}
-            </div>
+            {courses.length === 0 ? (
+              <span className="rp-muted">Chưa có danh sách khóa học.</span>
+            ) : (
+              <div className="rp-course-picker-grid">
+                {courses.map((co) => {
+                  const checked = courseIds.includes(co.id);
+                  return (
+                    <label
+                      key={co.id}
+                      className={`rp-course-picker-item${checked ? ' is-selected' : ''}`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleCourse(co.id)}
+                      />
+                      <span>
+                        <code>{co.courseCode}</code> — {co.title}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
 

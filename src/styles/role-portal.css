@@ -845,7 +845,7 @@
   color: var(--rp-navy);
 }
 
-.rp-field input,
+.rp-field input:not([type='checkbox']):not([type='radio']),
 .rp-field select,
 .rp-field textarea,
 .rp-input-sm,
@@ -865,7 +865,7 @@
   resize: vertical;
 }
 
-.rp-field input:focus,
+.rp-field input:not([type='checkbox']):not([type='radio']):focus,
 .rp-field select:focus,
 .rp-field textarea:focus,
 .rp-input-sm:focus,
@@ -874,7 +874,7 @@
   outline: 1px solid var(--rp-blue);
 }
 
-.rp-field input:disabled,
+.rp-field input:not([type='checkbox']):not([type='radio']):disabled,
 .rp-field select:disabled,
 .rp-field textarea:disabled,
 .rp-input-sm:disabled {
@@ -984,6 +984,62 @@
   gap: 0.5rem;
   font-size: 0.84rem;
   color: var(--rp-navy);
+}
+
+.rp-checkbox input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  margin: 0;
+  border: none;
+  outline: none;
+  flex-shrink: 0;
+  accent-color: var(--rp-blue);
+  cursor: pointer;
+}
+
+.rp-course-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.rp-course-picker-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  width: 100%;
+  height: 100%;
+  padding: 0.65rem 0.78rem;
+  border: 1px solid #cbd5e1;
+  border-radius: var(--rp-radius);
+  background-color: #ffffff;
+  color: var(--rp-navy);
+  font-size: 0.83rem;
+  font-weight: 500;
+  line-height: 1.38;
+  cursor: pointer;
+}
+
+.rp-course-picker-item:hover {
+  border-color: var(--rp-blue);
+}
+
+.rp-course-picker-item.is-selected {
+  background-color: var(--rp-blue-soft);
+  border-color: var(--rp-blue);
+}
+
+.rp-course-picker-item input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  margin: 0.12rem 0 0;
+  border: none;
+  outline: none;
+  flex-shrink: 0;
+  accent-color: var(--rp-blue);
+  cursor: pointer;
 }
 
 /* ---------------- Progress Bar ---------------- */
@@ -1322,6 +1378,12 @@
   }
 }
 
+@media (max-width: 960px) {
+  .rp-course-picker-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 860px) {
   .rp-sidebar {
     position: fixed;
@@ -1363,5 +1425,11 @@
 
   .rp-content {
     padding: 1rem 0.9rem 2rem;
+  }
+}
+
+@media (max-width: 640px) {
+  .rp-course-picker-grid {
+    grid-template-columns: 1fr;
   }
 }

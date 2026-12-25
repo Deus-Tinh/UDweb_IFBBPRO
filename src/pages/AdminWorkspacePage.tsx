@@ -145,6 +145,8 @@ export function AdminWorkspacePage() {
         },
         { replace: true },
       );
+      setShowCvImporter(false);
+      setCvImportUserId(null);
       setError(null);
       setNotice(null);
     },
@@ -473,19 +475,18 @@ export function AdminWorkspacePage() {
             </div>
           )}
 
-          {activeSection === 'users' && (
-            <div className="rp-stack">
-              {showCvImporter && (
-                <AdminTeacherCvImportPanel
-                  users={data.users}
-                  initialLinkUserId={cvImportUserId}
-                  onImported={loadOverview}
-                  onClose={() => {
-                    setShowCvImporter(false);
-                    setCvImportUserId(null);
-                  }}
-                />
-              )}
+          {activeSection === 'users' &&
+            (showCvImporter ? (
+              <AdminTeacherCvImportPanel
+                users={data.users}
+                initialLinkUserId={cvImportUserId}
+                onImported={loadOverview}
+                onClose={() => {
+                  setShowCvImporter(false);
+                  setCvImportUserId(null);
+                }}
+              />
+            ) : (
               <div className="rp-card rp-stack">
                 <div className="rp-stack" style={{ gap: '0.75rem' }}>
                   <div>
@@ -702,22 +703,20 @@ export function AdminWorkspacePage() {
                   </table>
                 </div>
               </div>
-            </div>
-          )}
+            ))}
 
-          {activeSection === 'teachers' && (
-            <div className="rp-stack">
-              {showCvImporter && (
-                <AdminTeacherCvImportPanel
-                  users={data.users}
-                  initialLinkUserId={cvImportUserId}
-                  onImported={loadOverview}
-                  onClose={() => {
-                    setShowCvImporter(false);
-                    setCvImportUserId(null);
-                  }}
-                />
-              )}
+          {activeSection === 'teachers' &&
+            (showCvImporter ? (
+              <AdminTeacherCvImportPanel
+                users={data.users}
+                initialLinkUserId={cvImportUserId}
+                onImported={loadOverview}
+                onClose={() => {
+                  setShowCvImporter(false);
+                  setCvImportUserId(null);
+                }}
+              />
+            ) : (
               <div className="rp-card rp-stack">
                 <div className="rp-card__head" style={{ marginBottom: 0 }}>
                   <div>
@@ -797,8 +796,7 @@ export function AdminWorkspacePage() {
                   </table>
                 </div>
               </div>
-            </div>
-          )}
+            ))}
 
           {activeSection === 'staff' && (
             <div className="rp-card rp-stack">
