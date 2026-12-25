@@ -92,6 +92,14 @@ def load_app_config() -> dict[str, Any]:
         "cors": {
             "allowed_origins": allowed_origins,
         },
+        "cv_ai": {
+            "gemini_api_key": (
+                os.getenv("IFBBPRO_GEMINI_API_KEY") or os.getenv("GEMINI_API_KEY") or ""
+            ).strip(),
+            "gemini_model": (os.getenv("IFBBPRO_GEMINI_MODEL") or "gemini-2.5-flash").strip(),
+            "timeout_seconds": _parse_int_env("IFBBPRO_AI_TIMEOUT_SECONDS", 20),
+            "tesseract_cmd": (os.getenv("IFBBPRO_TESSERACT_CMD") or "").strip(),
+        },
     }
 
     try:
