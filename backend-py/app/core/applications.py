@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import base64
 import binascii
+import io
 import json
 import re
 import secrets
+import zipfile
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -12,19 +14,27 @@ from uuid import uuid4
 from pymysql.connections import Connection
 
 from app.core.audit import record_audit_log_strict
+from app.core.auth import normalize_vn_phone
 from app.db import execute_stmt, query_all, query_one, query_scalar, serialize_rows, transaction
 from app.responses import ApiError, parse_strict_int
 
 MAX_CV_BYTES = 5 * 1024 * 1024
+MAX_DOCX_UNCOMPRESSED_BYTES = 12 * 1024 * 1024
+MAX_DOCX_DOCUMENT_XML_BYTES = 4 * 1024 * 1024
+MAX_DOCX_ENTRIES = 500
 _ALLOWED_TARGET_ROLES = frozenset({"teacher", "staff"})
 _ALLOWED_APP_STATUSES = frozenset({"pending", "approved", "rejected"})
 _EXT_META: dict[str, tuple[str, bytes]] = {
     ".pdf": ("application/pdf", b"%PDF-"),
+    ".docx": (
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        b"PK\x03\x04",
+    ),
     ".png": ("image/png", b"\x89PNG\r\n\x1a\n"),
     ".jpg": ("image/jpeg", b"\xff\xd8\xff"),
     ".jpeg": ("image/jpeg", b"\xff\xd8\xff"),
 }
-_SAFE_STORAGE_KEY_RE = re.compile(r"^[0-9a-f]{32}\.(pdf|png|jpg|jpeg)$")
+_SAFE_STORAGE_KEY_RE = re.compile(r"^[0-9a-f]{32}\.(pdf|docx|png|jpg|jpeg)$")
 _BACKEND_ROOT = Path(__file__).resolve().parent.parent.parent
 STORAGE_DIR = _BACKEND_ROOT / "storage" / "applications"
 
@@ -42,13 +52,58 @@ def _sanitize_original_filename(raw_name: Any) -> tuple[str, str]:
     if ext not in _EXT_META:
         raise ApiError(
             "VALIDATION_ERROR",
-            "Chỉ chấp nhận file CV định dạng PDF, PNG hoặc JPG/JPEG.",
+            "Chỉ chấp nhận file CV định dạng PDF, DOCX, PNG hoặc JPG/JPEG.",
             400,
         )
     return cleaned[:180], ext
 
 
-def _decode_and_verify_cv(raw_b64: Any, original_name: Any) -> tuple[bytes, str, str, str]:
+def _validate_docx_bytes(raw_bytes: bytes) -> None:
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
+            infos = zf.infolist()
+            if len(infos) > MAX_DOCX_ENTRIES:
+                raise ApiError(
+                    "VALIDATION_ERROR",
+                    "File DOCX vượt quá giới hạn thành phần cho phép.",
+                    400,
+                )
+            total_uncompressed = 0
+            doc_xml_info: zipfile.ZipInfo | None = None
+            for info in infos:
+                name = info.filename
+                if name.startswith(("/", "\\")) or ".." in name.replace("\\", "/").split("/"):
+                    raise ApiError(
+                        "VALIDATION_ERROR",
+                        "Cấu trúc đường dẫn trong file DOCX không an toàn.",
+                        400,
+                    )
+                total_uncompressed += int(info.file_size or 0)
+                if total_uncompressed > MAX_DOCX_UNCOMPRESSED_BYTES:
+                    raise ApiError(
+                        "VALIDATION_ERROR",
+                        "Kích thước giải nén file DOCX vượt quá giới hạn an toàn (12 MB).",
+                        400,
+                    )
+                if name == "word/document.xml":
+                    doc_xml_info = info
+            if doc_xml_info is None:
+                raise ApiError(
+                    "VALIDATION_ERROR",
+                    "File DOCX không hợp lệ (thiếu nội dung word/document.xml).",
+                    400,
+                )
+            if int(doc_xml_info.file_size or 0) > MAX_DOCX_DOCUMENT_XML_BYTES:
+                raise ApiError(
+                    "VALIDATION_ERROR",
+                    "Nội dung văn bản trong file DOCX quá lớn.",
+                    400,
+                )
+    except zipfile.BadZipFile as exc:
+        raise ApiError("VALIDATION_ERROR", "File DOCX bị hỏng hoặc không đúng định dạng.", 400) from exc
+
+
+def decode_and_verify_cv_bytes(raw_b64: Any, original_name: Any) -> tuple[bytes, str, str, str]:
     safe_name, ext = _sanitize_original_filename(original_name)
     if not isinstance(raw_b64, str) or raw_b64.strip() == "":
         raise ApiError("VALIDATION_ERROR", "Thiếu nội dung file CV đính kèm.", 400)
@@ -70,12 +125,17 @@ def _decode_and_verify_cv(raw_b64: Any, original_name: Any) -> tuple[bytes, str,
     if not raw_bytes.startswith(magic):
         raise ApiError(
             "VALIDATION_ERROR",
-            "Nội dung file không khớp với định dạng PDF/PNG/JPG đã khai báo.",
+            "Nội dung file không khớp với định dạng PDF/DOCX/PNG/JPG đã khai báo.",
             400,
         )
+    if ext == ".docx":
+        _validate_docx_bytes(raw_bytes)
 
     storage_key = f"{uuid4().hex}{ext}"
     return raw_bytes, safe_name, mime_type, storage_key
+
+
+_decode_and_verify_cv = decode_and_verify_cv_bytes
 
 
 def _parse_course_ids(raw: Any) -> list[int]:
@@ -328,6 +388,13 @@ def read_admin_application_cv(conn: Connection, app_id: int) -> tuple[Path, str,
     return file_path, str(row["cv_original_name"]), str(row["cv_mime_type"])
 
 
+def extract_admin_application_cv(conn: Connection, app_id: int) -> dict[str, Any]:
+    from app.core.cv_extractor import extract_cv_hybrid
+
+    file_path, original_name, mime_type = read_admin_application_cv(conn, app_id)
+    return extract_cv_hybrid(conn, file_path.read_bytes(), original_name, mime_type)
+
+
 def decide_admin_application(
     conn: Connection, admin_user: dict[str, Any], app_id: int, body: dict[str, Any]
 ) -> dict[str, Any]:
@@ -351,6 +418,17 @@ def decide_admin_application(
         if body.get("teacherProfileId") is not None
         else None
     )
+    override_full_name = str(body.get("fullName") or "").strip()[:120]
+    override_phone_raw = str(body.get("phone") or "").strip()
+    override_phone: str | None = None
+    if override_phone_raw != "":
+        override_phone = normalize_vn_phone(re.sub(r"[\s.\-]+", "", override_phone_raw))
+        if not override_phone:
+            raise ApiError("VALIDATION_ERROR", "Số điện thoại Việt Nam không hợp lệ.", 400)
+    override_specialization = str(body.get("specialization") or "").strip()[:120]
+    override_qualification = str(body.get("qualification") or "").strip()[:160]
+    override_address = str(body.get("address") or "").strip()[:255]
+    override_bio = str(body.get("bio") or "").strip()[:500]
 
     with transaction(conn):
         app_row = query_one(
@@ -443,18 +521,38 @@ def decide_admin_application(
                 "SELECT id, teacher_code FROM teachers WHERE user_id = %s LIMIT 1 FOR UPDATE",
                 (target_user_id,),
             )
+            eff_full_name = override_full_name or str(target_user["full_name"])
+            eff_phone = (
+                override_phone
+                or str(target_user.get("phone") or target_user.get("student_phone") or "0900000000")
+            )[:24]
+            eff_spec = override_specialization or str(app_row.get("specialization") or "")
+            eff_qual = override_qualification or str(app_row.get("qualification") or "")
+            eff_addr = override_address or str(target_user.get("address") or "")
+            eff_bio = (
+                override_bio
+                or str(target_user.get("bio") or app_row.get("experience_note") or "").strip()[:500]
+            )
             if existing_teacher is not None:
                 created_teacher_id = int(existing_teacher["id"])
                 execute_stmt(
                     conn,
                     """UPDATE teachers
-                       SET specialization = COALESCE(NULLIF(%s, ''), specialization),
+                       SET full_name = COALESCE(NULLIF(%s, ''), full_name),
+                           phone = COALESCE(NULLIF(%s, ''), phone),
+                           specialization = COALESCE(NULLIF(%s, ''), specialization),
                            qualification = COALESCE(NULLIF(%s, ''), qualification),
+                           address = COALESCE(NULLIF(%s, ''), address),
+                           bio = COALESCE(NULLIF(%s, ''), bio),
                            is_active = 1
                        WHERE id = %s""",
                     (
-                        str(app_row.get("specialization") or ""),
-                        str(app_row.get("qualification") or ""),
+                        override_full_name,
+                        override_phone or "",
+                        eff_spec,
+                        eff_qual,
+                        override_address,
+                        override_bio,
                         created_teacher_id,
                     ),
                 )
@@ -478,8 +576,6 @@ def decide_admin_application(
                 created_teacher_id = req_teacher_id
             else:
                 teacher_code = "GV-" + secrets.token_hex(3).upper()[:5]
-                phone_val = str(target_user.get("phone") or target_user.get("student_phone") or "0900000000")[:24]
-                bio_val = str(target_user.get("bio") or app_row.get("experience_note") or "").strip()[:500]
                 created_teacher_id, _ = execute_stmt(
                     conn,
                     """INSERT INTO teachers
@@ -489,13 +585,13 @@ def decide_admin_application(
                     (
                         target_user_id,
                         teacher_code,
-                        str(target_user["full_name"]),
-                        phone_val,
+                        eff_full_name,
+                        eff_phone,
                         str(target_user["email"]),
-                        str(app_row.get("specialization") or "Giảng dạy ngoại ngữ"),
-                        app_row.get("qualification"),
-                        target_user.get("address"),
-                        bio_val if bio_val else None,
+                        eff_spec or "Giảng dạy ngoại ngữ",
+                        eff_qual if eff_qual else None,
+                        eff_addr if eff_addr else None,
+                        eff_bio if eff_bio else None,
                     ),
                 )
 
@@ -509,8 +605,21 @@ def decide_admin_application(
 
             execute_stmt(
                 conn,
-                "UPDATE users SET role = 'teacher', session_version = session_version + 1 WHERE id = %s",
-                (target_user_id,),
+                """UPDATE users
+                   SET role = 'teacher',
+                       full_name = COALESCE(NULLIF(%s, ''), full_name),
+                       phone = COALESCE(NULLIF(%s, ''), phone),
+                       address = COALESCE(NULLIF(%s, ''), address),
+                       bio = COALESCE(NULLIF(%s, ''), bio),
+                       session_version = session_version + 1
+                   WHERE id = %s""",
+                (
+                    override_full_name,
+                    override_phone or "",
+                    override_address,
+                    override_bio,
+                    target_user_id,
+                ),
             )
         else:
             dept_val = override_dept or str(app_row.get("department") or "Phòng Học vụ & Tuyển sinh")
