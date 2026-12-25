@@ -51,6 +51,7 @@ import {
   TimetablePanel,
 } from '@/features/schedules';
 import { RolePortalShell } from '@/layouts';
+import { ReportExportPanel } from '@/features/reports';
 import type { RolePortalNavItem, RolePortalSwitchLink } from '@/layouts';
 import { ROUTES } from '@/shared/constants';
 import { HttpClientError } from '@/shared/services';
@@ -542,7 +543,10 @@ export function TeacherWorkspacePage() {
       ) : activeSection === 'leaves' ? (
         <TeacherLeaveRequestsPanel mode={isAdmin || isStaff ? 'staff' : 'teacher'} />
       ) : activeSection === 'timesheets' ? (
-        <TeacherTimesheetsPanel />
+        <div className="rp-stack">
+          <TeacherTimesheetsPanel />
+          <ReportExportPanel roleScope={isAdmin ? 'admin' : isStaff ? 'staff' : 'teacher'} />
+        </div>
       ) : activeSection === 'timetable' ? (
         <TimetablePanel role="teacher" />
       ) : loading ? (

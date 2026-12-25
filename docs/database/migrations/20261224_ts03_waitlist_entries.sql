@@ -1,0 +1,38 @@
+-- TS03: Waitlist entries by course and preferred shift/time slot (Rule 03: zero seat hold, zero invoice until enrolled)
+-- Idempotent migration: safe to run multiple times on MariaDB 10.11+
+
+CREATE TABLE IF NOT EXISTS `waitlist_entries` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `student_id` INT UNSIGNED NOT NULL,
+  `course_id` INT UNSIGNED NOT NULL,
+  `campus_id` INT UNSIGNED NULL,
+  `preferred_time_slot_id` INT UNSIGNED NULL,
+  `preferred_shift` ENUM('morning', 'afternoon', 'evening', 'weekend', 'flexible') NOT NULL DEFAULT 'evening',
+  `preferred_days` VARCHAR(64) NULL,
+  `status` ENUM('waiting', 'notified', 'enrolled', 'cancelled') NOT NULL DEFAULT 'waiting',
+  `priority_order` SMALLINT UNSIGNED NOT NULL DEFAULT 100,
+  `notified_at` DATETIME NULL,
+  `notified_class_id` INT UNSIGNED NULL,
+  `enrolled_class_id` INT UNSIGNED NULL,
+  `enrollment_id` INT UNSIGNED NULL,
+  `created_by_user_id` INT UNSIGNED NULL,
+  `updated_by_user_id` INT UNSIGNED NULL,
+  `notes` VARCHAR(500) NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_waitlist_queue` (`course_id`, `preferred_shift`, `status`, `priority_order`, `created_at`, `id`),
+  KEY `idx_waitlist_student_status` (`student_id`, `status`),
+  KEY `idx_waitlist_campus` (`campus_id`),
+  KEY `idx_waitlist_time_slot` (`preferred_time_slot_id`),
+  KEY `idx_waitlist_enrollment` (`enrollment_id`),
+  CONSTRAINT `fk_waitlist_student` FOREIGN KEY (`student_id`) REFERENCES `students` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_waitlist_course` FOREIGN KEY (`course_id`) REFERENCES `courses` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_waitlist_campus` FOREIGN KEY (`campus_id`) REFERENCES `campuses` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_waitlist_time_slot` FOREIGN KEY (`preferred_time_slot_id`) REFERENCES `time_slots` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_waitlist_notified_class` FOREIGN KEY (`notified_class_id`) REFERENCES `classes` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_waitlist_enrolled_class` FOREIGN KEY (`enrolled_class_id`) REFERENCES `classes` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_waitlist_enrollment` FOREIGN KEY (`enrollment_id`) REFERENCES `enrollments` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_waitlist_created_by` FOREIGN KEY (`created_by_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_waitlist_updated_by` FOREIGN KEY (`updated_by_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

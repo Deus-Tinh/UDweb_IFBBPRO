@@ -4,6 +4,7 @@ import {
   CalendarBlank,
   CalendarDots,
   ChalkboardTeacher,
+  ChartBar,
   Clock,
   CreditCard,
   FileText,
@@ -41,6 +42,11 @@ import {
   TimetablePanel,
 } from '@/features/schedules';
 import { AdminTimesheetsPanel } from '@/features/teachers';
+import {
+  EnrollmentReportPanel,
+  LearningTeachingReportPanel,
+  ReportExportPanel,
+} from '@/features/reports';
 import { RolePortalShell } from '@/layouts';
 import type { RolePortalNavItem, RolePortalSwitchLink } from '@/layouts';
 import { ROUTES } from '@/shared/constants';
@@ -48,6 +54,7 @@ import { HttpClientError } from '@/shared/services';
 
 type AdminSection =
   | 'overview'
+  | 'reports'
   | 'profile'
   | 'applications'
   | 'users'
@@ -67,6 +74,7 @@ type AssignableRole = Exclude<UserRole, 'admin'>;
 
 const VALID_SECTIONS: AdminSection[] = [
   'overview',
+  'reports',
   'profile',
   'applications',
   'users',
@@ -85,6 +93,7 @@ const VALID_SECTIONS: AdminSection[] = [
 
 const SECTION_TITLES: Record<AdminSection, string> = {
   overview: 'Tổng quan',
+  reports: 'Báo cáo vận hành',
   profile: 'Hồ sơ cá nhân',
   applications: 'Duyệt ứng tuyển',
   users: 'Tài khoản & Phân quyền',
@@ -335,6 +344,11 @@ export function AdminWorkspacePage() {
         label: 'Nhật ký hoạt động',
         icon: <ListChecks size={17} weight="bold" />,
       },
+      {
+        id: 'reports',
+        label: 'Báo cáo vận hành',
+        icon: <ChartBar size={17} weight="bold" />,
+      },
     ],
     [data, staffUsers.length],
   );
@@ -396,6 +410,12 @@ export function AdminWorkspacePage() {
         <CalendarPanel canEdit />
       ) : activeSection === 'rules' ? (
         <ScheduleRulesPanel canEdit />
+      ) : activeSection === 'reports' ? (
+        <div className="rp-stack">
+          <ReportExportPanel roleScope="admin" />
+          <EnrollmentReportPanel />
+          <LearningTeachingReportPanel />
+        </div>
       ) : loading ? (
         <div className="rp-card" role="status">
           Đang tải dữ liệu quản trị...

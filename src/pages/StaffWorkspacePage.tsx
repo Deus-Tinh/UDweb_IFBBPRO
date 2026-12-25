@@ -7,6 +7,7 @@ import {
   CalendarCheck,
   CalendarDots,
   ChalkboardTeacher,
+  ChartBar,
   Clock,
   CreditCard,
   Eye,
@@ -46,11 +47,20 @@ import type {
   UserProfileData,
 } from '@/features/auth';
 import { StaffAttendanceAlertsPanel } from '@/features/attendance';
+import { CertificatesPanel } from '@/features/certificates';
 import { ClassLifecyclePanel } from '@/features/classes';
 import { CourseCatalogPanel } from '@/features/courses';
-import { PendingEnrollmentsCard, StaffOverviewView } from '@/features/enrollments';
+import {
+  ClassTransferPanel,
+  PendingEnrollmentsCard,
+  PlacementTestsPanel,
+  ReserveReturnPanel,
+  StaffOverviewView,
+  WaitlistPanel,
+} from '@/features/enrollments';
 import { StaffTimesheetsPanel } from '@/features/teachers';
 import {
+  AiCoordinatorPanel,
   CalendarPanel,
   ClassRoomFields,
   FacilitiesPanel,
@@ -60,9 +70,15 @@ import {
   ScheduleRulesPanel,
   ScheduleSlotField,
   SessionAdjustmentsTable,
+  TermOptimizerPanel,
   TimetablePanel,
 } from '@/features/schedules';
 import { StudentDirectoryPanel } from '@/features/students';
+import {
+  EnrollmentReportPanel,
+  LearningTeachingReportPanel,
+  ReportExportPanel,
+} from '@/features/reports';
 import {
   TeacherActualHoursPanel,
   TeacherCatalogPanel,
@@ -75,6 +91,7 @@ import { HttpClientError } from '@/shared/services';
 
 type StaffSection =
   | 'overview'
+  | 'reports'
   | 'profile'
   | 'students'
   | 'teachers'
@@ -90,6 +107,7 @@ type StaffSection =
 
 const VALID_SECTIONS: StaffSection[] = [
   'overview',
+  'reports',
   'profile',
   'students',
   'teachers',
@@ -106,6 +124,7 @@ const VALID_SECTIONS: StaffSection[] = [
 
 const SECTION_TITLES: Record<StaffSection, string> = {
   overview: 'Tổng quan',
+  reports: 'Báo cáo vận hành',
   profile: 'Hồ sơ cá nhân',
   students: 'Hồ sơ học viên',
   teachers: 'Giảng viên phụ trách',
@@ -168,7 +187,9 @@ export function StaffWorkspacePage() {
     classCode: '',
     startDate: '2026-12-20',
   });
-  const [scheduleMode, setScheduleMode] = useState<'manual' | 'automatic' | 'review'>('manual');
+  const [scheduleMode, setScheduleMode] = useState<
+    'manual' | 'automatic' | 'optimizer' | 'ai' | 'review'
+  >('manual');
   const [reviewClass, setReviewClass] = useState<number>();
   const [savingDraft, setSavingDraft] = useState(false);
 
@@ -456,6 +477,11 @@ export function StaffWorkspacePage() {
         badge: data?.invoices.length || undefined,
       },
       {
+        id: 'reports',
+        label: 'Báo cáo vận hành',
+        icon: <ChartBar size={17} weight="bold" />,
+      },
+      {
         id: 'watch-teaching',
         label: 'Theo dõi giảng dạy',
         icon: <Eye size={17} weight="bold" />,
@@ -537,6 +563,13 @@ export function StaffWorkspacePage() {
           )}
 
           {activeSection === 'facilities' && <FacilitiesPanel />}
+          {activeSection === 'reports' && (
+            <div className="rp-stack">
+              <ReportExportPanel roleScope={isAdmin ? 'admin' : 'staff'} />
+              <EnrollmentReportPanel />
+              <LearningTeachingReportPanel />
+            </div>
+          )}
           {activeSection === 'calendar' && <CalendarPanel />}
           {activeSection === 'rules' && <ScheduleRulesPanel />}
           {activeSection === 'teachers' && (
@@ -547,7 +580,15 @@ export function StaffWorkspacePage() {
             </div>
           )}
           {activeSection === 'courses' && (
-            <CourseCatalogPanel onDataChanged={() => void loadOverview()} />
+            <div className="rp-stack">
+              <CourseCatalogPanel onDataChanged={() => void loadOverview()} />
+              <CertificatesPanel
+                mode="staff"
+                isAdmin={isAdmin}
+                classes={data.classes}
+                onDataChanged={() => void loadOverview()}
+              />
+            </div>
           )}
 
           {activeSection === 'classes' && (
@@ -645,6 +686,25 @@ export function StaffWorkspacePage() {
                   onDataChanged={() => void loadOverview()}
                 />
               </div>
+              <PlacementTestsPanel
+                students={data.students}
+                onDataChanged={() => void loadOverview()}
+              />
+              <WaitlistPanel
+                mode="staff"
+                courses={data.courses}
+                students={data.students}
+                onDataChanged={() => void loadOverview()}
+              />
+              <ClassTransferPanel
+                classes={data.classes}
+                canAutoRequestRefund={canRequestRefund}
+                onDataChanged={() => void loadOverview()}
+              />
+              <ReserveReturnPanel
+                classes={data.classes}
+                onDataChanged={() => void loadOverview()}
+              />
             </div>
           )}
 
@@ -735,6 +795,8 @@ export function StaffWorkspacePage() {
                   [
                     ['manual', 'Xếp từng buổi'],
                     ['automatic', 'Tạo lịch tự động'],
+                    ['optimizer', 'Tối ưu cả kỳ (LH13)'],
+                    ['ai', 'AI Điều phối (LH14)'],
                     ['review', 'Duyệt và công bố'],
                   ] as const
                 ).map(([mode, label]) => (
@@ -760,6 +822,29 @@ export function StaffWorkspacePage() {
                 />
               ) : scheduleMode === 'automatic' ? (
                 <ScheduleGenerator data={data} onSaved={showDraft} />
+              ) : scheduleMode === 'optimizer' ? (
+                <TermOptimizerPanel onAppliedDrafts={() => void loadOverview()} />
+              ) : scheduleMode === 'ai' ? (
+                <AiCoordinatorPanel
+                  classes={data.classes.map((c) => ({
+                    id: c.id,
+                    classCode: c.classCode,
+                    courseTitle: c.courseTitle,
+                  }))}
+                  schedules={data.schedules.map((s) => ({
+                    id: s.id,
+                    scheduleCode: s.scheduleCode ?? `SCH-${s.id}`,
+                    classCode: s.classCode ?? '',
+                    eventDate: s.eventDate,
+                    timeSlot: s.timeSlot,
+                    sessionStatus: s.sessionStatus ?? 'scheduled',
+                  }))}
+                  teachers={data.teachers.map((t) => ({
+                    id: t.id,
+                    fullName: t.fullName,
+                  }))}
+                  onDataChanged={() => void loadOverview()}
+                />
               ) : (
                 <div className="rp-stack">
                   <div className="rp-card rp-stack">

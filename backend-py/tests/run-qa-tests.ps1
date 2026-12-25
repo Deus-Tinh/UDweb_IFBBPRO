@@ -152,6 +152,22 @@ try {
     (Join-Path $PSScriptRoot 'test_kq03_attendance_alerts_qa.py'),
     (Join-Path $PSScriptRoot 'test_lh09_teacher_leaves_qa.py'),
     (Join-Path $PSScriptRoot 'test_lh12_teacher_timesheets_qa.py'),
+    (Join-Path $PSScriptRoot 'test_ts01_placement_tests_qa.py'),
+    (Join-Path $PSScriptRoot 'test_ts03_waitlist_qa.py'),
+    (Join-Path $PSScriptRoot 'test_ts05_class_transfers_qa.py'),
+    (Join-Path $PSScriptRoot 'test_ts07_reserves_t16_qa.py'),
+    (Join-Path $PSScriptRoot 'test_cc01_certificates_qa.py'),
+    (Join-Path $PSScriptRoot 'test_qt02_enrollment_reports_qa.py'),
+    (Join-Path $PSScriptRoot 'test_qt03_learning_teaching_reports_qa.py'),
+    (Join-Path $PSScriptRoot 'test_qt05_report_exports_qa.py'),
+    (Join-Path $PSScriptRoot 'test_lh13_term_optimizer_qa.py'),
+    (Join-Path $PSScriptRoot 'test_lh14_ai_coordinator_qa.py'),
+    (Join-Path $PSScriptRoot 'test_nt01_staff_teacher_uat_qa.py'),
+    (Join-Path $PSScriptRoot 'test_nt02_student_admin_uat_qa.py'),
+    (Join-Path $PSScriptRoot 'test_tk01_performance_benchmark_qa.py'),
+    (Join-Path $PSScriptRoot 'test_tk03_opening_data_qa.py'),
+    (Join-Path $PSScriptRoot 'test_bg02_training_walkthrough_qa.py'),
+    (Join-Path $PSScriptRoot 'test_bg04_handover_gate_qa.py'),
     (Join-Path $PSScriptRoot 'test_endpoints_smoke.py')
   )
   if (-not $SkipLegacyUpgrade) {

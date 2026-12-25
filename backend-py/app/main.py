@@ -17,11 +17,18 @@ from app.db import create_connection, query_scalar
 from app.responses import ApiError, error_response, success_response
 from app.routes import (
     admin,
+    ai_coordinator,
     applications,
     attendance_analytics,
     auth,
+    certificates,
+    class_transfers,
+    enrollment_reserves,
     foundation,
+    placement_tests,
+    reports,
     schedule_adjustments,
+    schedule_optimizer,
     schedule_rules,
     session_logs,
     staff,
@@ -32,6 +39,7 @@ from app.routes import (
     teacher_timesheets,
     timesheets,
     timetable,
+    waitlist,
 )
 
 
@@ -166,11 +174,19 @@ def health() -> JSONResponse:
 app.include_router(auth.router)
 app.include_router(students_io.router)
 app.include_router(foundation.router)
+app.include_router(placement_tests.router)
+app.include_router(waitlist.router)
+app.include_router(class_transfers.router)
+app.include_router(enrollment_reserves.router)
+app.include_router(certificates.router)
+app.include_router(reports.router)
 app.include_router(admin.router)
 app.include_router(applications.router)
 app.include_router(staff.router)
 app.include_router(schedule_rules.router)
 app.include_router(schedule_adjustments.router)
+app.include_router(schedule_optimizer.router)
+app.include_router(ai_coordinator.router)
 app.include_router(timetable.router)
 app.include_router(session_logs.router)
 app.include_router(attendance_analytics.router)
