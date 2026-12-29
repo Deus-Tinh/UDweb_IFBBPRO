@@ -22,6 +22,7 @@ import type {
   StudentSpreadsheetFormat,
   StudentStatus,
 } from '../types/studentDirectory.types';
+import { StudentProfile360Panel, StudentProfile360TriggerButton } from './StudentProfile360Panel';
 
 const STATUS_LABELS: Record<StudentStatus, string> = {
   active: 'Đang học',
@@ -111,6 +112,7 @@ export function StudentDirectoryPanel({ onDataChanged }: StudentDirectoryPanelPr
   const [allowPartialImport, setAllowPartialImport] = useState(true);
   const [ioBusy, setIoBusy] = useState(false);
   const [importResult, setImportResult] = useState<StudentImportResult | null>(null);
+  const [profile360StudentId, setProfile360StudentId] = useState<number | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -840,13 +842,18 @@ export function StudentDirectoryPanel({ onDataChanged }: StudentDirectoryPanelPr
                             </button>
                           </div>
                         ) : (
-                          <button
-                            type="button"
-                            className="rp-btn rp-btn--outline rp-btn--sm"
-                            onClick={() => startEdit(st)}
-                          >
-                            Sửa
-                          </button>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                            <StudentProfile360TriggerButton
+                              onClick={() => setProfile360StudentId(st.id)}
+                            />
+                            <button
+                              type="button"
+                              className="rp-btn rp-btn--outline rp-btn--sm"
+                              onClick={() => startEdit(st)}
+                            >
+                              Sửa
+                            </button>
+                          </div>
                         )}
                       </td>
                     </tr>
@@ -857,6 +864,14 @@ export function StudentDirectoryPanel({ onDataChanged }: StudentDirectoryPanelPr
           )}
         </div>
       </div>
+
+      {profile360StudentId !== null && (
+        <StudentProfile360Panel
+          studentId={profile360StudentId}
+          mode="drawer"
+          onClose={() => setProfile360StudentId(null)}
+        />
+      )}
     </div>
   );
 }

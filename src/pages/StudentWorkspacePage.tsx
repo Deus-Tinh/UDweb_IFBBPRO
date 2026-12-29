@@ -3,6 +3,7 @@ import {
   Briefcase,
   CalendarBlank,
   CalendarCheck,
+  ChartBar,
   CheckSquare,
   CreditCard,
   Desktop,
@@ -36,6 +37,7 @@ import type { StudentDashboardData, UserProfileData, UserRole } from '@/features
 import {
   StudentMockTestView,
   StudentOverviewView,
+  StudentProfile360Panel,
   StudentPromoView,
   StudentRegisterView,
 } from '@/features/students';
@@ -50,6 +52,7 @@ import { HttpClientError } from '@/shared/services';
 
 type StudentSection =
   | 'overview'
+  | 'profile-360'
   | 'profile'
   | 'register'
   | 'mock-test'
@@ -63,6 +66,7 @@ type StudentSection =
 
 const VALID_SECTIONS: StudentSection[] = [
   'overview',
+  'profile-360',
   'profile',
   'register',
   'mock-test',
@@ -77,6 +81,7 @@ const VALID_SECTIONS: StudentSection[] = [
 
 const SECTION_TITLES: Record<StudentSection, string> = {
   overview: 'Tổng quan',
+  'profile-360': 'Hồ sơ học tập 360°',
   profile: 'Hồ sơ cá nhân',
   register: 'Đăng ký học/thi',
   'mock-test': 'Thi thử',
@@ -262,6 +267,11 @@ export function StudentWorkspacePage() {
   const navItems: RolePortalNavItem[] = useMemo(
     () => [
       { id: 'overview', label: 'Tổng quan', icon: <SquaresFour size={17} weight="bold" /> },
+      {
+        id: 'profile-360',
+        label: 'Hồ sơ 360°',
+        icon: <ChartBar size={17} weight="bold" />,
+      },
       { id: 'profile', label: 'Hồ sơ cá nhân', icon: <UserCircle size={17} weight="bold" /> },
       { id: 'register', label: 'Đăng ký học/thi', icon: <NotePencil size={17} weight="bold" /> },
       { id: 'mock-test', label: 'Thi thử', icon: <Desktop size={17} weight="bold" /> },
@@ -419,6 +429,15 @@ export function StudentWorkspacePage() {
               onNavigate={selectSection}
             />
           )}
+
+          {activeSection === 'profile-360' &&
+            (data.activeStudentId !== null ? (
+              <StudentProfile360Panel studentId={data.activeStudentId} mode="embedded" />
+            ) : (
+              <div className="rp-card">
+                Vui lòng chọn một hồ sơ học viên hợp lệ để xem Hồ sơ học tập 360°.
+              </div>
+            ))}
 
           {activeSection === 'register' && (
             <div className="rp-stack">

@@ -440,6 +440,16 @@ Tuân thủ **Quy tắc 15**: chỉ sử dụng dữ liệu trong phạm vi quy�
 
 ---
 
+### 2.27 Hồ sơ học tập 360° theo học viên (`HS05` — `backend-py/app/routes/student_profile_360.py` — ĐÃ TRIỂN KHAI)
+
+Tổng hợp chỉ đọc 360° toàn bộ lịch sử học tập, biến động học vụ và sổ cái tài chính của một học viên mà không thay đổi lược đồ cơ sở dữ liệu. Đảm bảo phân quyền theo chủ sở hữu và ẩn hoàn toàn ghi chú nội bộ đối với vai trò `student`.
+
+| Endpoint                        | Quyền                                            | Mô tả & Quy tắc nghiệp vụ                                                                                                                                                                                                                                                                                                                                                                    |
+| :------------------------------ | :----------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /students/:id/profile-360` | `admin`, `staff`, `student` (chỉ chính chủ `id`) | Trả `{ viewerRole, internalNotesRedacted, student, kpis, enrollments, academicChanges, tuition, recentAttendance, timeline }`. Tái sử dụng chuẩn tính chuyên cần `KQ03` (`compute_student_class_attendance_metrics`) và đối soát học phí sổ cái (`INVOICE_AGGREGATE_COLUMNS_SQL`, `enrich_invoice_row`). Với `student`: chặn `403 FORBIDDEN` nếu khác `studentId` và xóa các `notes` nội bộ. |
+
+---
+
 ## 3. Nhóm Endpoint DỰ KIẾN / CHƯA TRIỂN KHAI
 
 > Các endpoint dưới đây là **đặc tả dự kiến** theo SRS & Lộ trình (KHÔNG coi là API đang hoạt động):

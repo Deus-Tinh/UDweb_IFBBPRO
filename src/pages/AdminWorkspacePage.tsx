@@ -44,6 +44,7 @@ import {
   TimetablePanel,
 } from '@/features/schedules';
 import { AdminTimesheetsPanel } from '@/features/teachers';
+import { StudentProfile360Panel, StudentProfile360TriggerButton } from '@/features/students';
 import {
   EnrollmentReportPanel,
   LearningTeachingReportPanel,
@@ -141,6 +142,7 @@ export function AdminWorkspacePage() {
   const [userRoleFilter, setUserRoleFilter] = useState<'all' | UserRole>('all');
   const [showCvImporter, setShowCvImporter] = useState(false);
   const [cvImportUserId, setCvImportUserId] = useState<number | null>(null);
+  const [profile360StudentId, setProfile360StudentId] = useState<number | null>(null);
 
   const selectSection = useCallback(
     (next: string) => {
@@ -889,6 +891,7 @@ export function AdminWorkspacePage() {
                       <th>Điện thoại</th>
                       <th>Email</th>
                       <th>Trạng thái</th>
+                      <th>Hồ sơ 360°</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -901,11 +904,24 @@ export function AdminWorkspacePage() {
                         <td>{s.phone}</td>
                         <td>{s.email || '—'}</td>
                         <td>{s.status}</td>
+                        <td>
+                          <StudentProfile360TriggerButton
+                            onClick={() => setProfile360StudentId(s.id)}
+                          />
+                        </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
+
+              {profile360StudentId !== null && (
+                <StudentProfile360Panel
+                  studentId={profile360StudentId}
+                  mode="drawer"
+                  onClose={() => setProfile360StudentId(null)}
+                />
+              )}
             </div>
           )}
 

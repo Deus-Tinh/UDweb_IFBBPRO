@@ -9,6 +9,25 @@ export { StudentPromoView } from './components/StudentPromoView';
 export type { StudentPromoViewProps } from './components/StudentPromoView';
 export { StudentRegisterView } from './components/StudentRegisterView';
 export type { StudentRegisterViewProps } from './components/StudentRegisterView';
+export {
+  StudentProfile360Panel,
+  StudentProfile360TriggerButton,
+} from './components/StudentProfile360Panel';
+export type {
+  StudentProfile360PanelProps,
+  StudentProfile360TriggerButtonProps,
+} from './components/StudentProfile360Panel';
+export { fetchStudentProfile360 } from './services/studentProfile360Api';
+export type {
+  StudentProfile360Data,
+  StudentProfile360EnrollmentItem,
+  StudentProfile360Identity,
+  StudentProfile360InvoiceItem,
+  StudentProfile360Kpis,
+  StudentProfile360TimelineItem,
+  TimelineEventCategory,
+  TimelineFilterGroup,
+} from './types/studentProfile360.types';
 
 export {
   gradeMockTest,

@@ -4,6 +4,7 @@ import os
 import secrets
 import subprocess
 import sys
+from datetime import date, timedelta
 from pathlib import Path
 
 import httpx
@@ -16,7 +17,7 @@ if str(_TESTS_DIR) not in sys.path:
     sys.path.insert(0, str(_TESTS_DIR))
 
 from app.core.auth import issue_access_token
-from app.db import create_connection, execute_stmt, query_one
+from app.db import create_connection, execute_stmt, query_all, query_one
 from qa_helpers import TestTracker, enforce_isolated_qa_env, http_json
 
 
@@ -223,6 +224,19 @@ def main() -> int:
             "POST /staff/students creates student (201)",
         )
 
+        holiday_dates = {
+            str(r["holiday_date"])
+            for r in query_all(conn, "SELECT holiday_date FROM holidays")
+        }
+        future_days: list[str] = []
+        cursor_day = date.today() + timedelta(days=5)
+        while len(future_days) < 2:
+            iso = cursor_day.isoformat()
+            if iso not in holiday_dates:
+                future_days.append(iso)
+            cursor_day += timedelta(days=1)
+        smoke_day_1, smoke_day_2 = future_days[0], future_days[1]
+
         cls_code = "QA-" + run_tag[-5:].upper()
         cls_res = http_json(
             api_base,
@@ -233,7 +247,7 @@ def main() -> int:
                 "teacherId": 1,
                 "classCode": cls_code,
                 "room": "P.999",
-                "startDate": "2026-12-28",
+                "startDate": smoke_day_1,
             },
             token=staff_token,
         )
@@ -252,7 +266,7 @@ def main() -> int:
             {
                 "classId": cls_id,
                 "title": f"Smoke Staff Session {run_tag}",
-                "eventDate": "2026-12-29",
+                "eventDate": smoke_day_1,
                 "timeSlot": "18:30 - 20:30",
                 "location": "P.999",
             },
@@ -301,7 +315,7 @@ def main() -> int:
             f"/teacher/classes/{cls_id}/schedules",
             {
                 "title": f"Smoke Teacher Session {run_tag}",
-                "eventDate": "2026-12-30",
+                "eventDate": smoke_day_2,
                 "timeSlot": "09:00 - 11:00",
                 "location": "P.999",
                 "checkinOpen": False,
@@ -322,7 +336,7 @@ def main() -> int:
             f"/teacher/classes/{cls_id}/schedules",
             {
                 "title": f"Smoke Invalid Check-in {run_tag}",
-                "eventDate": "2026-12-30",
+                "eventDate": smoke_day_2,
                 "timeSlot": "09:00 - 11:00",
                 "checkinOpen": "invalid",
             },

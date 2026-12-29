@@ -148,6 +148,7 @@ try {
     (Join-Path $PSScriptRoot 'test_admin01_applications_qa.py'),
     (Join-Path $PSScriptRoot 'test_admin02_cv_extractor_qa.py'),
     (Join-Path $PSScriptRoot 'test_foundation_step02_qa.py'),
+    (Join-Path $PSScriptRoot 'test_hs05_student_360_qa.py'),
     (Join-Path $PSScriptRoot 'test_hs06_students_excel_qa.py'),
     (Join-Path $PSScriptRoot 'test_kq02_session_logs_qa.py'),
     (Join-Path $PSScriptRoot 'test_kq03_attendance_alerts_qa.py'),
