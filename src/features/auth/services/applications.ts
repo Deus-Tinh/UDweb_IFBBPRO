@@ -85,6 +85,73 @@ export async function downloadAdminApplicationCv(appId: number): Promise<Blob> {
   return httpDownloadBlob(`/admin/applications/${appId}/cv`);
 }
 
+export type CvExtractionMode = 'hybrid_ai' | 'local_regex';
+
+export interface CvExtractedDraft {
+  fullName: string;
+  email: string;
+  phone: string;
+  specialization: string;
+  qualification: string;
+  address: string;
+  bio: string;
+  suggestedCourseIds: number[];
+}
+
+export interface CvMatchedUserHint {
+  id: number;
+  email: string;
+  fullName: string;
+  role: string;
+  accountStatus: string;
+  teacherId: number | null;
+  teacherCode: string | null;
+}
+
+export interface CvMatchedTeacherHint {
+  id: number;
+  teacherCode: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  userId: number | null;
+}
+
+export interface CvExtractionResult {
+  extractionMode: CvExtractionMode;
+  fileName: string;
+  fileSizeBytes: number;
+  draft: CvExtractedDraft;
+  matchedUser: CvMatchedUserHint | null;
+  matchedTeacher: CvMatchedTeacherHint | null;
+  warnings: string[];
+  rawTextPreview: string;
+}
+
+export interface ImportTeacherFromCvPayload {
+  accountMode: 'link_existing' | 'create_new';
+  userId?: number;
+  initialPassword?: string;
+  fullName: string;
+  email?: string;
+  phone: string;
+  specialization: string;
+  qualification?: string;
+  address?: string;
+  bio?: string;
+  courseIds: number[];
+}
+
+export interface ImportTeacherFromCvResult {
+  teacherId: number;
+  teacherCode: string;
+  userId: number;
+  email: string;
+  accountMode: 'link_existing' | 'create_new';
+  courseIds: number[];
+  generatedPassword: string | null;
+}
+
 export async function decideAdminApplication(
   appId: number,
   payload: {
@@ -92,6 +159,12 @@ export async function decideAdminApplication(
     reason?: string;
     courseIds?: number[];
     department?: string;
+    fullName?: string;
+    phone?: string;
+    specialization?: string;
+    qualification?: string;
+    address?: string;
+    bio?: string;
   },
 ): Promise<string> {
   const res = await httpRequest<ApiResponse<{ id: number }>>(
@@ -102,4 +175,42 @@ export async function decideAdminApplication(
     },
   );
   return res.message ?? 'Đã xử lý hồ sơ ứng tuyển.';
+}
+
+export async function extractApplicationCvDraft(appId: number): Promise<CvExtractionResult> {
+  const res = await httpRequest<ApiResponse<CvExtractionResult>>(
+    `/admin/applications/${appId}/extract-cv`,
+    {
+      method: 'POST',
+      body: {},
+    },
+  );
+  return res.data;
+}
+
+export async function extractTeacherCvDraft(payload: {
+  cvFileName: string;
+  cvContentBase64: string;
+}): Promise<CvExtractionResult> {
+  const res = await httpRequest<ApiResponse<CvExtractionResult>>('/admin/teachers/cv-extract', {
+    method: 'POST',
+    body: payload,
+  });
+  return res.data;
+}
+
+export async function importTeacherFromCv(
+  payload: ImportTeacherFromCvPayload,
+): Promise<{ data: ImportTeacherFromCvResult; message: string }> {
+  const res = await httpRequest<ApiResponse<ImportTeacherFromCvResult>>(
+    '/admin/teachers/import-from-cv',
+    {
+      method: 'POST',
+      body: payload,
+    },
+  );
+  return {
+    data: res.data,
+    message: res.message ?? 'Đã tạo hồ sơ và phân quyền Giáo viên thành công.',
+  };
 }

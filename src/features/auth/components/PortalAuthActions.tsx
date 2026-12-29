@@ -10,7 +10,9 @@ import {
   UserPlus,
 } from '@phosphor-icons/react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { AnimatePresence, motion } from 'motion/react';
 import { useAuth } from '@/features/auth/hooks/useAuth';
+import { SHADCN_POPOVER_TRANSITION } from '@/shared/components';
 import {
   type AuthModalMode,
   buildAuthModalHref,
@@ -98,50 +100,61 @@ export function PortalHeaderActions() {
           <CaretDown size={13} weight="bold" aria-hidden="true" />
         </button>
 
-        {menuOpen && (
-          <div className="portal-account-dropdown" role="menu" aria-label="Menu tài khoản">
-            <div className="portal-account-dropdown__meta">
-              <strong>{user.fullName}</strong>
-              <span>{user.email}</span>
-              {user.role !== 'student' && (
-                <span className="portal-account-dropdown__role">{ROLE_LABELS[user.role]}</span>
-              )}
-            </div>
-            {user.role === 'student' ? (
-              <Link
-                to={getDefaultRouteForRole(user.role)}
-                role="menuitem"
-                className="portal-account-dropdown__item"
-                onClick={() => setMenuOpen(false)}
-              >
-                <UserCircle size={16} weight="bold" aria-hidden="true" />
-                <span>Hồ sơ cá nhân</span>
-              </Link>
-            ) : (
-              <Link
-                to={getDefaultRouteForRole(user.role)}
-                role="menuitem"
-                className="portal-account-dropdown__item"
-                onClick={() => setMenuOpen(false)}
-              >
-                <SquaresFour size={16} weight="bold" aria-hidden="true" />
-                <span>Không gian làm việc</span>
-              </Link>
-            )}
-            <button
-              type="button"
-              role="menuitem"
-              className="portal-account-dropdown__item portal-account-dropdown__item--danger"
-              onClick={() => {
-                setMenuOpen(false);
-                void logout();
-              }}
+        <AnimatePresence>
+          {menuOpen && (
+            <motion.div
+              key="account-dropdown"
+              className="portal-account-dropdown"
+              role="menu"
+              aria-label="Menu tài khoản"
+              initial={{ opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={SHADCN_POPOVER_TRANSITION}
             >
-              <SignOut size={16} weight="bold" aria-hidden="true" />
-              <span>Đăng xuất</span>
-            </button>
-          </div>
-        )}
+              <div className="portal-account-dropdown__meta">
+                <strong>{user.fullName}</strong>
+                <span>{user.email}</span>
+                {user.role !== 'student' && (
+                  <span className="portal-account-dropdown__role">{ROLE_LABELS[user.role]}</span>
+                )}
+              </div>
+              {user.role === 'student' ? (
+                <Link
+                  to={getDefaultRouteForRole(user.role)}
+                  role="menuitem"
+                  className="portal-account-dropdown__item"
+                  onClick={() => setMenuOpen(false)}
+                >
+                  <UserCircle size={16} weight="bold" aria-hidden="true" />
+                  <span>Hồ sơ cá nhân</span>
+                </Link>
+              ) : (
+                <Link
+                  to={getDefaultRouteForRole(user.role)}
+                  role="menuitem"
+                  className="portal-account-dropdown__item"
+                  onClick={() => setMenuOpen(false)}
+                >
+                  <SquaresFour size={16} weight="bold" aria-hidden="true" />
+                  <span>Không gian làm việc</span>
+                </Link>
+              )}
+              <button
+                type="button"
+                role="menuitem"
+                className="portal-account-dropdown__item portal-account-dropdown__item--danger"
+                onClick={() => {
+                  setMenuOpen(false);
+                  void logout();
+                }}
+              >
+                <SignOut size={16} weight="bold" aria-hidden="true" />
+                <span>Đăng xuất</span>
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     );
   }

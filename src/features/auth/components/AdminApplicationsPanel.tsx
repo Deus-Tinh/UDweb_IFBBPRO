@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
+import { MagicWand } from '@phosphor-icons/react';
 import { HttpClientError } from '@/shared/services';
 import {
   decideAdminApplication,
   downloadAdminApplicationCv,
+  extractApplicationCvDraft,
   fetchAdminApplications,
 } from '../services/applications';
 import type {
   AdminApplicationsData,
   AdminJobApplicationRow,
   ApplicationStatus,
+  CvExtractionResult,
 } from '../services/applications';
 
 const STATUS_META: Record<ApplicationStatus, { label: string; cls: string }> = {
@@ -32,11 +35,26 @@ export function AdminApplicationsPanel({ onUpdated }: AdminApplicationsPanelProp
   const [statusFilter, setStatusFilter] = useState('');
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [extractingId, setExtractingId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [courseDrafts, setCourseDrafts] = useState<Record<number, number[]>>({});
   const [deptDrafts, setDeptDrafts] = useState<Record<number, string>>({});
   const [reasonDrafts, setReasonDrafts] = useState<Record<number, string>>({});
+  const [extractedMeta, setExtractedMeta] = useState<Record<number, CvExtractionResult>>({});
+  const [teacherDrafts, setTeacherDrafts] = useState<
+    Record<
+      number,
+      {
+        fullName: string;
+        phone: string;
+        specialization: string;
+        qualification: string;
+        address: string;
+        bio: string;
+      }
+    >
+  >({});
 
   const applyData = useCallback((res: AdminApplicationsData) => {
     setData(res);
@@ -108,6 +126,43 @@ export function AdminApplicationsPanel({ onUpdated }: AdminApplicationsPanelProp
     });
   };
 
+  const handleExtractCv = async (app: AdminJobApplicationRow) => {
+    if (extractingId !== null) return;
+    setError(null);
+    setNotice(null);
+    setExtractingId(app.id);
+    try {
+      const res = await extractApplicationCvDraft(app.id);
+      setExtractedMeta((prev) => ({ ...prev, [app.id]: res }));
+      setTeacherDrafts((prev) => ({
+        ...prev,
+        [app.id]: {
+          fullName: res.draft.fullName || app.fullName,
+          phone: res.draft.phone || app.phone || '',
+          specialization: res.draft.specialization || app.specialization || '',
+          qualification: res.draft.qualification || app.qualification || '',
+          address: res.draft.address || app.address || '',
+          bio: res.draft.bio || app.bio || app.experienceNote || '',
+        },
+      }));
+      if (res.draft.suggestedCourseIds.length > 0) {
+        setCourseDrafts((prev) => {
+          const merged = new Set([...(prev[app.id] ?? []), ...res.draft.suggestedCourseIds]);
+          return { ...prev, [app.id]: Array.from(merged) };
+        });
+      }
+      setNotice(
+        `Đã trích xuất CV hồ sơ #${app.id} (${res.extractionMode === 'hybrid_ai' ? 'AI + Regex hậu kiểm' : 'Regex cục bộ'}). Vui lòng kiểm tra trước khi duyệt.`,
+      );
+    } catch (err) {
+      setError(
+        err instanceof HttpClientError ? err.message : 'Không trích xuất được thông tin CV.',
+      );
+    } finally {
+      setExtractingId(null);
+    }
+  };
+
   const handleDecision = async (app: AdminJobApplicationRow, decision: 'approved' | 'rejected') => {
     if (busyId !== null) return;
     const reason = (reasonDrafts[app.id] ?? '').trim();
@@ -118,12 +173,23 @@ export function AdminApplicationsPanel({ onUpdated }: AdminApplicationsPanelProp
     setError(null);
     setNotice(null);
     setBusyId(app.id);
+    const tDraft = teacherDrafts[app.id];
     try {
       const msg = await decideAdminApplication(app.id, {
         decision,
         reason: reason || undefined,
         courseIds: app.targetRole === 'teacher' ? (courseDrafts[app.id] ?? []) : undefined,
         department: app.targetRole === 'staff' ? (deptDrafts[app.id] ?? '') : undefined,
+        ...(decision === 'approved' && app.targetRole === 'teacher' && tDraft
+          ? {
+              fullName: tDraft.fullName.trim() || undefined,
+              phone: tDraft.phone.trim() || undefined,
+              specialization: tDraft.specialization.trim() || undefined,
+              qualification: tDraft.qualification.trim() || undefined,
+              address: tDraft.address.trim() || undefined,
+              bio: tDraft.bio.trim() || undefined,
+            }
+          : {}),
       });
       setNotice(msg);
       await reload();
@@ -161,7 +227,8 @@ export function AdminApplicationsPanel({ onUpdated }: AdminApplicationsPanelProp
             </p>
           </div>
           <select
-            className="rp-select-inline"
+            className="rp-select-toolbar"
+            aria-label="Lọc trạng thái hồ sơ ứng tuyển"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
           >
@@ -215,10 +282,134 @@ export function AdminApplicationsPanel({ onUpdated }: AdminApplicationsPanelProp
                     >
                       Tải CV ({app.cvOriginalName} · {formatSize(app.cvSizeBytes)})
                     </button>
+                    {isPending && app.targetRole === 'teacher' && (
+                      <button
+                        type="button"
+                        className="rp-btn rp-btn--primary rp-btn--sm"
+                        disabled={extractingId !== null}
+                        onClick={() => void handleExtractCv(app)}
+                      >
+                        <MagicWand size={14} weight="bold" aria-hidden="true" />
+                        <span>
+                          {extractingId === app.id ? 'Đang trích xuất...' : 'Trích xuất từ CV'}
+                        </span>
+                      </button>
+                    )}
                     {app.decisionReason && (
                       <span className="rp-muted">Phản hồi: {app.decisionReason}</span>
                     )}
                   </div>
+
+                  {isPending && app.targetRole === 'teacher' && teacherDrafts[app.id] && (
+                    <div
+                      className="rp-card rp-stack"
+                      style={{ padding: '0.9rem', backgroundColor: '#ffffff', gap: '0.65rem' }}
+                    >
+                      <div className="rp-row-actions">
+                        <strong>Bản nháp thông tin trích từ CV (chỉnh sửa trước khi duyệt)</strong>
+                        {extractedMeta[app.id] && (
+                          <span
+                            className={`rp-status ${extractedMeta[app.id].extractionMode === 'hybrid_ai' ? 'rp-status--ok' : 'rp-status--info'}`}
+                          >
+                            {extractedMeta[app.id].extractionMode === 'hybrid_ai'
+                              ? 'AI + Regex hậu kiểm'
+                              : 'Cục bộ: Regex'}
+                          </span>
+                        )}
+                      </div>
+                      {extractedMeta[app.id]?.warnings.length ? (
+                        <div className="rp-alert rp-alert--info">
+                          {extractedMeta[app.id].warnings.join(' · ')}
+                        </div>
+                      ) : null}
+                      <div className="rp-form-grid">
+                        <div className="rp-field">
+                          <label htmlFor={`app-fn-${app.id}`}>Họ và tên GV</label>
+                          <input
+                            id={`app-fn-${app.id}`}
+                            maxLength={120}
+                            value={teacherDrafts[app.id].fullName}
+                            onChange={(e) =>
+                              setTeacherDrafts((prev) => ({
+                                ...prev,
+                                [app.id]: { ...prev[app.id], fullName: e.target.value },
+                              }))
+                            }
+                          />
+                        </div>
+                        <div className="rp-field">
+                          <label htmlFor={`app-ph-${app.id}`}>Số điện thoại</label>
+                          <input
+                            id={`app-ph-${app.id}`}
+                            maxLength={24}
+                            value={teacherDrafts[app.id].phone}
+                            onChange={(e) =>
+                              setTeacherDrafts((prev) => ({
+                                ...prev,
+                                [app.id]: { ...prev[app.id], phone: e.target.value },
+                              }))
+                            }
+                          />
+                        </div>
+                        <div className="rp-field">
+                          <label htmlFor={`app-sp-${app.id}`}>Chuyên môn giảng dạy</label>
+                          <input
+                            id={`app-sp-${app.id}`}
+                            maxLength={120}
+                            value={teacherDrafts[app.id].specialization}
+                            onChange={(e) =>
+                              setTeacherDrafts((prev) => ({
+                                ...prev,
+                                [app.id]: { ...prev[app.id], specialization: e.target.value },
+                              }))
+                            }
+                          />
+                        </div>
+                        <div className="rp-field">
+                          <label htmlFor={`app-qf-${app.id}`}>Bằng cấp / chứng chỉ</label>
+                          <input
+                            id={`app-qf-${app.id}`}
+                            maxLength={160}
+                            value={teacherDrafts[app.id].qualification}
+                            onChange={(e) =>
+                              setTeacherDrafts((prev) => ({
+                                ...prev,
+                                [app.id]: { ...prev[app.id], qualification: e.target.value },
+                              }))
+                            }
+                          />
+                        </div>
+                        <div className="rp-field">
+                          <label htmlFor={`app-ad-${app.id}`}>Địa chỉ</label>
+                          <input
+                            id={`app-ad-${app.id}`}
+                            maxLength={255}
+                            value={teacherDrafts[app.id].address}
+                            onChange={(e) =>
+                              setTeacherDrafts((prev) => ({
+                                ...prev,
+                                [app.id]: { ...prev[app.id], address: e.target.value },
+                              }))
+                            }
+                          />
+                        </div>
+                        <div className="rp-field">
+                          <label htmlFor={`app-bi-${app.id}`}>Tóm tắt kinh nghiệm</label>
+                          <input
+                            id={`app-bi-${app.id}`}
+                            maxLength={500}
+                            value={teacherDrafts[app.id].bio}
+                            onChange={(e) =>
+                              setTeacherDrafts((prev) => ({
+                                ...prev,
+                                [app.id]: { ...prev[app.id], bio: e.target.value },
+                              }))
+                            }
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
 
                   {isPending && (
                     <div className="rp-stack" style={{ gap: '0.6rem' }}>
@@ -264,9 +455,10 @@ export function AdminApplicationsPanel({ onUpdated }: AdminApplicationsPanelProp
                       <div className="rp-row-actions">
                         <input
                           type="text"
+                          className="rp-search-input"
                           maxLength={255}
                           placeholder="Ghi chú duyệt / lý do từ chối (bắt buộc nếu từ chối)"
-                          style={{ minWidth: '280px', flex: 1 }}
+                          style={{ minWidth: '240px', flex: 1, height: '34px' }}
                           value={reasonDrafts[app.id] ?? ''}
                           onChange={(e) =>
                             setReasonDrafts((prev) => ({ ...prev, [app.id]: e.target.value }))

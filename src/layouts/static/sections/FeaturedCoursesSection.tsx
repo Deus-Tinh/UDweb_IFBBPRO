@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { ArrowRight, CalendarBlank, Clock } from '@phosphor-icons/react';
+import { AnimatePresence, motion } from 'motion/react';
 import { FEATURED_COURSES, formatVnd } from '@/layouts/static/data/portalData';
+import { ScrollReveal, SHADCN_EASE, SHADCN_SPRING } from '@/shared/components';
 
 const LANGUAGE_FILTERS = [
   'Tất cả',
@@ -24,7 +26,7 @@ export function FeaturedCoursesSection() {
     <>
       <section id="featured-courses" className="portal-section portal-section--tinted">
         <div className="portal-container">
-          <div className="portal-section__bar">
+          <ScrollReveal className="portal-section__bar">
             <div>
               <span className="portal-eyebrow">CHƯƠNG TRÌNH NỔI BẬT</span>
               <h2 className="portal-section__title">Các khóa học đang mở tuyển sinh</h2>
@@ -33,94 +35,116 @@ export function FeaturedCoursesSection() {
               <span>Nhận tư vấn chọn lớp</span>
               <ArrowRight size={15} weight="bold" aria-hidden="true" />
             </a>
-          </div>
+          </ScrollReveal>
 
-          <div
-            className="portal-filter-bar"
-            role="tablist"
-            aria-label="Lọc khóa học theo nhóm ngôn ngữ"
-          >
-            {LANGUAGE_FILTERS.map((group) => (
-              <button
-                key={group}
-                type="button"
-                role="tab"
-                aria-selected={selectedGroup === group}
-                className={`portal-filter-btn${selectedGroup === group ? ' is-active' : ''}`}
-                onClick={() => setSelectedGroup(group)}
-              >
-                {group}
-              </button>
-            ))}
-          </div>
-
-          <div className="portal-courses__grid">
-            {visibleCourses.map((course) => (
-              <article key={course.id} className="portal-course-card">
-                <div className="portal-course-card__media">
-                  <img src={course.thumbnailUrl} alt={course.title} />
-                  <span
-                    className={`portal-status-badge${
-                      course.enrollmentStatus === 'open'
-                        ? ' portal-status-badge--open'
-                        : ' portal-status-badge--upcoming'
-                    }`}
+          <ScrollReveal delay={0.04}>
+            <div
+              className="portal-filter-bar"
+              role="tablist"
+              aria-label="Lọc khóa học theo nhóm ngôn ngữ"
+            >
+              {LANGUAGE_FILTERS.map((group) => {
+                const isActive = selectedGroup === group;
+                return (
+                  <button
+                    key={group}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    className={`portal-filter-btn${isActive ? ' is-active' : ''}`}
+                    onClick={() => setSelectedGroup(group)}
                   >
-                    {course.enrollmentStatus === 'open' ? 'Đang tuyển sinh' : 'Sắp khai giảng'}
-                  </span>
-                  {course.discountPercent > 0 && (
-                    <span className="portal-discount-badge">-{course.discountPercent}%</span>
-                  )}
-                </div>
+                    {isActive && (
+                      <motion.span
+                        layoutId="course-filter-active-pill"
+                        className="portal-filter-btn__pill"
+                        transition={SHADCN_SPRING}
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span className="portal-filter-btn__label">{group}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </ScrollReveal>
 
-                <div className="portal-course-card__body">
-                  <div className="portal-course-card__meta">
-                    <span className="portal-mono-code">{course.courseCode}</span>
-                    <span>{course.levelLabel}</span>
-                  </div>
-
-                  <h3 className="portal-course-card__title">{course.title}</h3>
-                  <p className="portal-course-card__desc">{course.summary}</p>
-
-                  <div className="portal-course-card__specs">
-                    <span>
-                      <Clock size={14} weight="bold" aria-hidden="true" /> {course.durationWeeks}{' '}
-                      tuần
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={selectedGroup}
+              className="portal-courses__grid"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.18, ease: SHADCN_EASE }}
+            >
+              {visibleCourses.map((course) => (
+                <article key={course.id} className="portal-course-card">
+                  <div className="portal-course-card__media">
+                    <img src={course.thumbnailUrl} alt={course.title} />
+                    <span
+                      className={`portal-status-badge${
+                        course.enrollmentStatus === 'open'
+                          ? ' portal-status-badge--open'
+                          : ' portal-status-badge--upcoming'
+                      }`}
+                    >
+                      {course.enrollmentStatus === 'open' ? 'Đang tuyển sinh' : 'Sắp khai giảng'}
                     </span>
-                    <span>
-                      <CalendarBlank size={14} weight="bold" aria-hidden="true" />{' '}
-                      {course.sessionsCount} buổi học
-                    </span>
+                    {course.discountPercent > 0 && (
+                      <span className="portal-discount-badge">-{course.discountPercent}%</span>
+                    )}
                   </div>
 
-                  <div className="portal-course-card__price-row">
-                    <span className="portal-course-card__price-old">
-                      {formatVnd(course.originalFee)}
-                    </span>
-                    <strong className="portal-course-card__price-new">
-                      {formatVnd(course.promoFee)}
-                    </strong>
-                  </div>
+                  <div className="portal-course-card__body">
+                    <div className="portal-course-card__meta">
+                      <span className="portal-mono-code">{course.courseCode}</span>
+                      <span>{course.levelLabel}</span>
+                    </div>
 
-                  <div className="portal-course-card__actions">
-                    <a href="#consultation-register" className="portal-btn portal-btn--outline">
-                      Chi tiết
-                    </a>
-                    <a href="#consultation-register" className="portal-btn portal-btn--primary">
-                      Xem lớp
-                    </a>
+                    <h3 className="portal-course-card__title">{course.title}</h3>
+                    <p className="portal-course-card__desc">{course.summary}</p>
+
+                    <div className="portal-course-card__specs">
+                      <span>
+                        <Clock size={14} weight="bold" aria-hidden="true" /> {course.durationWeeks}{' '}
+                        tuần
+                      </span>
+                      <span>
+                        <CalendarBlank size={14} weight="bold" aria-hidden="true" />{' '}
+                        {course.sessionsCount} buổi học
+                      </span>
+                    </div>
+
+                    <div className="portal-course-card__price-row">
+                      <span className="portal-course-card__price-old">
+                        {formatVnd(course.originalFee)}
+                      </span>
+                      <strong className="portal-course-card__price-new">
+                        {formatVnd(course.promoFee)}
+                      </strong>
+                    </div>
+
+                    <div className="portal-course-card__actions">
+                      <a href="#consultation-register" className="portal-btn portal-btn--outline">
+                        Chi tiết
+                      </a>
+                      <a href="#consultation-register" className="portal-btn portal-btn--primary">
+                        Xem lớp
+                      </a>
+                    </div>
                   </div>
-                </div>
-              </article>
-            ))}
-          </div>
+                </article>
+              ))}
+            </motion.div>
+          </AnimatePresence>
         </div>
       </section>
 
       {/* Mid-page split consultation banner */}
       <section className="portal-split-cta" aria-label="Tư vấn lộ trình cá nhân">
         <div className="portal-split-cta__left">
-          <div className="portal-split-cta__inner">
+          <ScrollReveal className="portal-split-cta__inner">
             <span className="portal-eyebrow portal-eyebrow--light">TƯ VẤN CHUYÊN MÔN 1 - 1</span>
             <h2 className="portal-split-cta__title">
               Chưa rõ trình độ hiện tại? Kiểm tra xếp lớp miễn phí cùng giảng viên IFBBPRO
@@ -133,7 +157,7 @@ export function FeaturedCoursesSection() {
               <span>Liên hệ ngay</span>
               <ArrowRight size={15} weight="bold" aria-hidden="true" />
             </a>
-          </div>
+          </ScrollReveal>
         </div>
 
         <div className="portal-split-cta__right">
@@ -142,10 +166,12 @@ export function FeaturedCoursesSection() {
             alt="Lớp thực hành giao tiếp chuyên sâu tại IFBBPRO"
           />
           <div className="portal-split-cta__overlay">
-            <div className="portal-split-cta__kpi">
-              <strong>45 phút</strong>
-              <span>Đánh giá đầu vào trực tiếp hoặc phòng máy, trả kết quả ngay trong buổi</span>
-            </div>
+            <ScrollReveal delay={0.06}>
+              <div className="portal-split-cta__kpi">
+                <strong>45 phút</strong>
+                <span>Đánh giá đầu vào trực tiếp hoặc phòng máy, trả kết quả ngay trong buổi</span>
+              </div>
+            </ScrollReveal>
           </div>
         </div>
       </section>

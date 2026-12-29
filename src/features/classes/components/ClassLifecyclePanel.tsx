@@ -10,6 +10,13 @@ const STATUS_LABELS: Record<ClassLifecycleStatus, string> = {
   cancelled: 'Đã hủy',
 };
 
+const STATUS_BADGE_CLASSES: Record<ClassLifecycleStatus, string> = {
+  open: 'rp-status--info',
+  ongoing: 'rp-status--ok',
+  completed: 'rp-status--warn',
+  cancelled: 'rp-status--danger',
+};
+
 const NEXT_TRANSITIONS: Record<ClassLifecycleStatus, ClassLifecycleStatus[]> = {
   open: ['ongoing', 'cancelled'],
   ongoing: ['completed', 'cancelled'],
@@ -129,9 +136,9 @@ export function ClassLifecyclePanel({
             <tbody>
               {classes.map((cls) => (
                 <tr key={cls.id}>
-                  <td>
+                  <td style={{ whiteSpace: 'nowrap' }}>
                     <code>{cls.classCode}</code>
-                    <div>{cls.startDate}</div>
+                    <div className="rp-muted">{cls.startDate}</div>
                   </td>
                   <td>
                     <strong>{cls.courseTitle}</strong>
@@ -143,14 +150,20 @@ export function ClassLifecyclePanel({
                       {cls.room} · {cls.campus}
                     </div>
                   </td>
-                  <td>
-                    {cls.enrolledCount} / {cls.maxStudents}
-                    {cls.roomCapacity ? ` (Phòng ${cls.roomCapacity})` : ''}
+                  <td style={{ whiteSpace: 'nowrap' }}>
+                    <strong>
+                      {cls.enrolledCount} / {cls.maxStudents}
+                    </strong>
+                    {cls.roomCapacity ? (
+                      <div className="rp-muted">Phòng {cls.roomCapacity} chỗ</div>
+                    ) : null}
                   </td>
                   <td>
-                    <div className="rp-stack">
-                      <strong>{STATUS_LABELS[cls.status]}</strong>
-                      <div className="rp-form-grid">
+                    <div className="rp-stack" style={{ gap: '0.45rem', alignItems: 'flex-start' }}>
+                      <span className={`rp-status ${STATUS_BADGE_CLASSES[cls.status]}`}>
+                        {STATUS_LABELS[cls.status]}
+                      </span>
+                      <div className="rp-row-actions">
                         {NEXT_TRANSITIONS[cls.status].map((next) => (
                           <button
                             key={next}
@@ -158,7 +171,7 @@ export function ClassLifecyclePanel({
                             className={`rp-btn rp-btn--sm ${next === 'cancelled' ? 'rp-btn--danger' : 'rp-btn--outline'}`}
                             onClick={() => void handleTransition(cls, next)}
                           >
-                            → {STATUS_LABELS[next]}
+                            {STATUS_LABELS[next]}
                           </button>
                         ))}
                       </div>

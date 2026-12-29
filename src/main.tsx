@@ -8,6 +8,7 @@ import '@fontsource/jetbrains-mono/400.css';
 import '@fontsource/jetbrains-mono/600.css';
 import { App } from '@/app/App';
 import '@/styles/global.css';
+import '@/styles/shadcn-animations.css';
 
 const rootElement = document.getElementById('root');
 

@@ -9,6 +9,8 @@ from pymysql.connections import Connection
 
 from app.core.applications import (
     decide_admin_application,
+    decode_and_verify_cv_bytes,
+    extract_admin_application_cv,
     list_admin_applications,
     list_application_courses,
     list_my_applications,
@@ -16,6 +18,7 @@ from app.core.applications import (
     submit_application,
 )
 from app.core.auth import require_auth, require_roles
+from app.core.cv_extractor import extract_cv_hybrid, import_teacher_from_cv_draft
 from app.db import get_db
 from app.responses import get_json_body, success_response
 
@@ -107,3 +110,42 @@ def route_admin_decide_application(
         )
     )
     return success_response(data, msg)
+
+
+@router.post("/admin/applications/{app_id}/extract-cv")
+def route_admin_extract_application_cv(
+    app_id: int,
+    request: Request,
+    conn: Connection = Depends(get_db),
+) -> JSONResponse:
+    user = require_auth(conn, request)
+    require_roles(user, ("admin",))
+    data = extract_admin_application_cv(conn, app_id)
+    return success_response(data, "Đã trích xuất thông tin dự thảo từ CV.")
+
+
+@router.post("/admin/teachers/cv-extract")
+def route_admin_extract_teacher_cv(
+    request: Request,
+    body: dict[str, Any] = Depends(get_json_body),
+    conn: Connection = Depends(get_db),
+) -> JSONResponse:
+    user = require_auth(conn, request)
+    require_roles(user, ("admin",))
+    cv_bytes, original_name, mime_type, _storage_key = decode_and_verify_cv_bytes(
+        body.get("cvContentBase64"), body.get("cvFileName")
+    )
+    data = extract_cv_hybrid(conn, cv_bytes, original_name, mime_type)
+    return success_response(data, "Đã trích xuất bản nháp hồ sơ giáo viên từ CV.")
+
+
+@router.post("/admin/teachers/import-from-cv")
+def route_admin_import_teacher_from_cv(
+    request: Request,
+    body: dict[str, Any] = Depends(get_json_body),
+    conn: Connection = Depends(get_db),
+) -> JSONResponse:
+    user = require_auth(conn, request)
+    require_roles(user, ("admin",))
+    data = import_teacher_from_cv_draft(conn, user, body)
+    return success_response(data, "Đã tạo hồ sơ và phân quyền Giáo viên thành công.", 201)
