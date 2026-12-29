@@ -196,8 +196,8 @@ def verify_opening_readiness(conn: Any) -> tuple[bool, list[str]]:
         )
         or 0
     )
-    if table_count != 37:
-        failures.append(f"Schema phải có đủ 37 bảng (hiện có {table_count}).")
+    if table_count != 38:
+        failures.append(f"Schema phải có đủ 38 bảng (hiện có {table_count}).")
 
     # 1. Exactly 1 active admin
     admin_cnt = int(

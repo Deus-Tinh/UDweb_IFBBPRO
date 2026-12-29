@@ -190,6 +190,7 @@ def validate_sessions(
     room_id: int | None | object = _UNSET,
     teacher_id: int | None | object = _UNSET,
     exclude_schedule_id: int | None = None,
+    planned_moves: dict[int, tuple[datetime, datetime]] | None = None,
     check_equipment: bool = True,
     check_room_and_class: bool = True,
     check_students: bool = True,
@@ -287,12 +288,25 @@ def validate_sessions(
     last = intervals[-1][1]
     lower = date.fromordinal(max(1, first.start.toordinal() - first.start.isoweekday()))
     upper = date.fromordinal(min(date.max.toordinal(), last.toordinal() + 8 - last.isoweekday()))
-    sql = _ACTIVE_SESSIONS + " AND s.event_date BETWEEN %s AND %s"
+    sql = _ACTIVE_SESSIONS + " AND (s.event_date BETWEEN %s AND %s"
     params: list[Any] = [lower, upper]
+    # A preview never writes placeholder rows. Include earlier proposals that enter this
+    # week, even when their original dates lie outside the load calculation window.
+    if planned_moves:
+        incoming = [key for key, (start, _) in planned_moves.items() if lower <= start.date() <= upper]
+        if incoming:
+            sql += " OR s.id IN (" + ",".join(["%s"] * len(incoming)) + ")"
+            params.extend(incoming)
+    sql += ")"
     if exclude_schedule_id is not None:
         sql += " AND s.id <> %s"
         params.append(exclude_schedule_id)
     rows = query_all(conn, sql, tuple(params))
+    if planned_moves:
+        for row in rows:
+            if row["id"] in planned_moves:
+                row["start_at"], row["end_at"] = planned_moves[row["id"]]
+                row["event_date"] = row["start_at"].date()
     index: dict[int, list[_Session]] = defaultdict(list)
     daily: dict[date, timedelta] = defaultdict(timedelta)
     weekly: dict[tuple[int, int], timedelta] = defaultdict(timedelta)

@@ -440,6 +440,20 @@ Tuân thủ **Quy tắc 15**: chỉ sử dụng dữ liệu trong phạm vi quy�
 
 ---
 
+### 2.27 Xếp lại lịch bị ảnh hưởng & Hộp thông báo đổi lịch (`LH08` — `backend-py/app/routes/schedule_adjustments.py` & `timetable.py` — ĐÃ TRIỂN KHAI)
+
+| Endpoint                                  | Vai trò             | Dữ liệu                                                                                                                                                                                  |
+| ----------------------------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /staff/schedules/affected/preview`  | Giáo vụ, Admin      | Gửi `{ holidayId }` hoặc `{ scheduleIds }`. Trả `{ holiday, changes }`, chỉ đọc dưới `schedule_mutex`, không ghi dữ liệu.                                                                |
+| `POST /staff/schedules/affected/approve`  | Giáo vụ, Admin      | Gửi cùng phạm vi, kèm `expected` (kết quả xem trước) và `reason` nội bộ `1–180` ký tự. Trả `{ scheduleIds, notificationCount }` với ID các buổi mới.                                     |
+| `GET /schedules/notifications`            | Giáo viên, Học viên | Trả `{ notifications: [{ id, createdAt, scheduleId, classCode, title, oldDate, oldTimeSlot, eventDate, timeSlot, location }] }` của chính người dùng, chưa đọc và buổi mới còn hiệu lực. |
+| `PATCH /schedules/notifications/:id/read` | Giáo viên, Học viên | Đánh dấu đã đọc một thông báo chưa đọc thuộc sở hữu của chính người dùng. Trả `{ id }`.                                                                                                  |
+
+- Tìm kiếm buổi thay thế tối đa `84` ngày (12 tuần) sau ngày muộn nhất giữa hôm nay, buổi cuối lớp và đề xuất trước của lớp; giữ các thứ trong tuần lớp đã học, khung giờ, phòng và giáo viên thực dạy; tự động bỏ qua ngày nghỉ (`HOLIDAY`), phòng ngừng sử dụng (`ROOM_CLOSED`), thời gian nghỉ dạy đã duyệt của giáo viên (`TEACHER_ON_APPROVED_LEAVE` từ `LH09`), giới hạn giờ dạy và xung đột 4 đối tượng (`planned_moves` chống trùng trong cùng đợt).
+- Khi duyệt, máy chủ tính lại toàn bộ dưới `schedule_mutex`, đối chiếu với `expected` (`409 PREVIEW_CHANGED` nếu lịch hoặc đơn nghỉ phép thay đổi sau khi xem trước), dời buổi theo luồng `LH05` (`private_reason=True` để không lộ lý do nội bộ cho học viên), tạo thông báo cho giáo viên thực dạy + học viên ghi danh `confirmed` (loại trừ `pending`, `cancelled`, `transferred`, `reserved` và kiểm tra lại quyền sở hữu khi đọc/đánh dấu đã đọc), ghi `APPROVE_SCHEDULE_CHANGE` vào `audit_logs` và hoàn tác toàn bộ nếu có bất kỳ lỗi nào.
+
+---
+
 ## 3. Nhóm Endpoint DỰ KIẾN / CHƯA TRIỂN KHAI
 
 > Các endpoint dưới đây là **đặc tả dự kiến** theo SRS & Lộ trình (KHÔNG coi là API đang hoạt động):
@@ -449,7 +463,7 @@ Tuân thủ **Quy tắc 15**: chỉ sử dụng dữ liệu trong phạm vi quy�
   - `GET /schedules?type=exam`
   - `GET /announcements?featured=1`
   - `POST /consultations` (`consultation_requests`)
-- **Xếp lịch nâng cao & Điều phối (Sprint 2–7, `LH08`–`LH14`):** CRUD `academic_terms`, `intakes`, `substitution_requests`, `schedule_generation_jobs`.
+- **Xếp lịch nâng cao & Điều phối (dự kiến mở rộng):** CRUD `academic_terms`, `intakes`, `substitution_requests`.
 
 ---
 

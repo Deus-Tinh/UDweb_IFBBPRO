@@ -28,7 +28,13 @@ function HolidayImpact({ holiday }: { holiday: Holiday }) {
   );
 }
 
-export function CalendarPanel({ canEdit = false }: { canEdit?: boolean }) {
+export function CalendarPanel({
+  canEdit = false,
+  onReviewHoliday,
+}: {
+  canEdit?: boolean;
+  onReviewHoliday?: (id: number) => void;
+}) {
   const { data, error, reload } = useCatalog(fetchCalendar);
   const [campusId, setCampusId] = useState<number>();
   const [edit, setEdit] = useState<CalendarEdit>();
@@ -181,6 +187,15 @@ export function CalendarPanel({ canEdit = false }: { canEdit?: boolean }) {
             )}
           </div>
           <HolidayImpact holiday={holiday} />
+          {onReviewHoliday && holiday.affectedSessions.length > 0 && (
+            <button
+              type="button"
+              className="rbac-btn rbac-btn--outline rbac-btn--sm"
+              onClick={() => onReviewHoliday(holiday.id)}
+            >
+              Xếp lại lịch
+            </button>
+          )}
         </article>
       ))}
       {canEdit && edit && (

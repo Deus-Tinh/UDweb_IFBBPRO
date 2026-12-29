@@ -60,6 +60,7 @@ import {
 } from '@/features/enrollments';
 import { StaffTimesheetsPanel } from '@/features/teachers';
 import {
+  AffectedSessionsPanel,
   AiCoordinatorPanel,
   CalendarPanel,
   ClassRoomFields,
@@ -188,8 +189,9 @@ export function StaffWorkspacePage() {
     startDate: '2026-12-20',
   });
   const [scheduleMode, setScheduleMode] = useState<
-    'manual' | 'automatic' | 'optimizer' | 'ai' | 'review'
+    'manual' | 'automatic' | 'optimizer' | 'ai' | 'review' | 'affected'
   >('manual');
+  const [affectedHoliday, setAffectedHoliday] = useState<number>();
   const [reviewClass, setReviewClass] = useState<number>();
   const [savingDraft, setSavingDraft] = useState(false);
 
@@ -570,7 +572,15 @@ export function StaffWorkspacePage() {
               <LearningTeachingReportPanel />
             </div>
           )}
-          {activeSection === 'calendar' && <CalendarPanel />}
+          {activeSection === 'calendar' && (
+            <CalendarPanel
+              onReviewHoliday={(id) => {
+                setAffectedHoliday(id);
+                setScheduleMode('affected');
+                selectSection('schedules');
+              }}
+            />
+          )}
           {activeSection === 'rules' && <ScheduleRulesPanel />}
           {activeSection === 'teachers' && (
             <div className="rp-stack">
@@ -798,6 +808,7 @@ export function StaffWorkspacePage() {
                     ['optimizer', 'Tối ưu cả kỳ (LH13)'],
                     ['ai', 'AI Điều phối (LH14)'],
                     ['review', 'Duyệt và công bố'],
+                    ['affected', 'Xếp lại lịch'],
                   ] as const
                 ).map(([mode, label]) => (
                   <button
@@ -806,6 +817,7 @@ export function StaffWorkspacePage() {
                     aria-pressed={scheduleMode === mode}
                     onClick={() => {
                       setScheduleMode(mode);
+                      setAffectedHoliday(undefined);
                       setNotice(null);
                       setError(null);
                     }}
@@ -814,7 +826,13 @@ export function StaffWorkspacePage() {
                   </button>
                 ))}
               </div>
-              {scheduleMode === 'review' ? (
+              {scheduleMode === 'affected' ? (
+                <AffectedSessionsPanel
+                  initialHoliday={affectedHoliday}
+                  schedules={data.schedules}
+                  onUpdated={loadOverview}
+                />
+              ) : scheduleMode === 'review' ? (
                 <ScheduleReviewPanel
                   classes={data.classes}
                   initialClassId={reviewClass}

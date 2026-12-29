@@ -42,7 +42,7 @@ import {
 import { StudentAttendanceSummaryCard } from '@/features/attendance';
 import { CertificatesPanel } from '@/features/certificates';
 import { WaitlistPanel } from '@/features/enrollments';
-import { formatEffectiveTeacher, TimetablePanel } from '@/features/schedules';
+import { formatEffectiveTeacher, ScheduleNotices, TimetablePanel } from '@/features/schedules';
 import { RolePortalShell } from '@/layouts';
 import type { RolePortalNavItem, RolePortalSwitchLink } from '@/layouts';
 import { ROUTES } from '@/shared/constants';
@@ -355,6 +355,7 @@ export function StudentWorkspacePage() {
       homeHref={ROUTES.HOME}
       onLogout={() => void handleLogout()}
     >
+      {user?.role === 'student' && user.studentId != null && <ScheduleNotices key={user.id} />}
       {error && (
         <p className="rp-alert rp-alert--error" role="alert">
           {error}

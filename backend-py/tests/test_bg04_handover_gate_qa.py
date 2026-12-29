@@ -81,12 +81,12 @@ def main() -> int:
             has_group = any(p.startswith(prefix) for p in paths_dict)
             t.assert_true(has_group, f"Pillar 1: OpenAPI contains route group '{prefix}'")
 
-        # ── Pillar 2: Database (37 tables) & Opening Data Readiness ───────────────
+        # ── Pillar 2: Database (38 tables) & Opening Data Readiness ───────────────
         migrations_dir = docs_root / "database" / "migrations"
         migration_files = sorted(migrations_dir.glob("*.sql")) if migrations_dir.is_dir() else []
         t.assert_true(
-            len(migration_files) >= 24,
-            f"Pillar 2: Migration archive contains >= 24 SQL files (found {len(migration_files)})",
+            len(migration_files) >= 25,
+            f"Pillar 2: Migration archive contains >= 25 SQL files (found {len(migration_files)})",
         )
         t.assert_true(
             (docs_root / "database" / "schema.sql").is_file(),
