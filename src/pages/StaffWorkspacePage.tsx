@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { PaymentVoidsPanel, TuitionDiscountsPanel } from '@/features/tuition';
 import type { FormEvent } from 'react';
 import {
   BookOpen,
@@ -60,6 +61,7 @@ import {
 } from '@/features/enrollments';
 import { StaffTimesheetsPanel } from '@/features/teachers';
 import {
+  AffectedSessionsPanel,
   AiCoordinatorPanel,
   CalendarPanel,
   ClassRoomFields,
@@ -136,7 +138,7 @@ const SECTION_TITLES: Record<StaffSection, string> = {
   timetable: 'Thời khóa biểu',
   schedules: 'Xếp lịch học',
   timesheets: 'Chấm công giáo viên',
-  tuition: 'Thu học phí & Hoàn tiền',
+  tuition: 'Học phí, miễn giảm và hoàn tiền',
 };
 
 function parseStaffSection(raw: string | null): StaffSection {
@@ -188,8 +190,9 @@ export function StaffWorkspacePage() {
     startDate: '2026-12-20',
   });
   const [scheduleMode, setScheduleMode] = useState<
-    'manual' | 'automatic' | 'optimizer' | 'ai' | 'review'
+    'manual' | 'automatic' | 'optimizer' | 'ai' | 'review' | 'affected'
   >('manual');
+  const [affectedHoliday, setAffectedHoliday] = useState<number>();
   const [reviewClass, setReviewClass] = useState<number>();
   const [savingDraft, setSavingDraft] = useState(false);
 
@@ -472,7 +475,7 @@ export function StaffWorkspacePage() {
       },
       {
         id: 'tuition',
-        label: 'Thu học phí & Hoàn tiền',
+        label: 'Học phí, miễn giảm và hoàn tiền',
         icon: <CreditCard size={17} weight="bold" />,
         badge: data?.invoices.length || undefined,
       },
@@ -570,7 +573,15 @@ export function StaffWorkspacePage() {
               <LearningTeachingReportPanel />
             </div>
           )}
-          {activeSection === 'calendar' && <CalendarPanel />}
+          {activeSection === 'calendar' && (
+            <CalendarPanel
+              onReviewHoliday={(id) => {
+                setAffectedHoliday(id);
+                setScheduleMode('affected');
+                selectSection('schedules');
+              }}
+            />
+          )}
           {activeSection === 'rules' && <ScheduleRulesPanel />}
           {activeSection === 'teachers' && (
             <div className="rp-stack">
@@ -798,6 +809,7 @@ export function StaffWorkspacePage() {
                     ['optimizer', 'Tối ưu cả kỳ (LH13)'],
                     ['ai', 'AI Điều phối (LH14)'],
                     ['review', 'Duyệt và công bố'],
+                    ['affected', 'Xếp lại lịch'],
                   ] as const
                 ).map(([mode, label]) => (
                   <button
@@ -806,6 +818,7 @@ export function StaffWorkspacePage() {
                     aria-pressed={scheduleMode === mode}
                     onClick={() => {
                       setScheduleMode(mode);
+                      setAffectedHoliday(undefined);
                       setNotice(null);
                       setError(null);
                     }}
@@ -814,7 +827,13 @@ export function StaffWorkspacePage() {
                   </button>
                 ))}
               </div>
-              {scheduleMode === 'review' ? (
+              {scheduleMode === 'affected' ? (
+                <AffectedSessionsPanel
+                  initialHoliday={affectedHoliday}
+                  schedules={data.schedules}
+                  onUpdated={loadOverview}
+                />
+              ) : scheduleMode === 'review' ? (
                 <ScheduleReviewPanel
                   classes={data.classes}
                   initialClassId={reviewClass}
@@ -1002,20 +1021,8 @@ export function StaffWorkspacePage() {
                                     value={collectDrafts[inv.id] ?? String(remaining)}
                                     disabled={collectingInvoiceId !== null}
                                     onChange={(e) => {
-                                      const nextVal = e.target.value;
-                                      if (nextVal === '') {
-                                        setCollectDrafts((prev) => ({ ...prev, [inv.id]: '' }));
-                                        return;
-                                      }
-                                      const numeric = Number(nextVal);
-                                      const clamped =
-                                        !Number.isNaN(numeric) && numeric > remaining
-                                          ? String(remaining)
-                                          : nextVal;
-                                      setCollectDrafts((prev) => ({
-                                        ...prev,
-                                        [inv.id]: clamped,
-                                      }));
+                                      const value = e.target.value;
+                                      setCollectDrafts((prev) => ({ ...prev, [inv.id]: value }));
                                     }}
                                   />
                                   <button
@@ -1044,6 +1051,15 @@ export function StaffWorkspacePage() {
                   </table>
                 </div>
               </div>
+
+              {role === 'staff' && (
+                <TuitionDiscountsPanel
+                  mode="staff"
+                  invoices={data.invoices}
+                  refunds={data.refundRequests}
+                  onDataChanged={loadOverview}
+                />
+              )}
 
               <div className="rp-two-col">
                 {canRequestRefund ? (
@@ -1190,6 +1206,7 @@ export function StaffWorkspacePage() {
                 </div>
               </div>
 
+              {role === 'staff' && <PaymentVoidsPanel mode="staff" onDataChanged={loadOverview} />}
               {data.tuitionPayments && data.tuitionPayments.length > 0 && (
                 <div className="rp-card rp-stack">
                   <h2>Lịch sử giao dịch thu &amp; hoàn học phí</h2>
@@ -1216,11 +1233,15 @@ export function StaffWorkspacePage() {
                             <td>{tp.entryType === 'payment' ? 'Thu học phí' : 'Hoàn học phí'}</td>
                             <td>{formatMoney(Number(tp.amount))}</td>
                             <td>
-                              {tp.disbursementStatus === 'recorded'
-                                ? 'Đã ghi nhận'
-                                : tp.disbursementStatus === 'pending_payout'
-                                  ? 'Chờ chi'
-                                  : 'Đã chi'}
+                              {tp.voidStatus === 'approved'
+                                ? 'Đã hủy'
+                                : tp.voidStatus === 'pending'
+                                  ? 'Chờ duyệt hủy'
+                                  : tp.disbursementStatus === 'recorded'
+                                    ? 'Đã ghi nhận'
+                                    : tp.disbursementStatus === 'pending_payout'
+                                      ? 'Chờ chi'
+                                      : 'Đã chi'}
                             </td>
                             <td>
                               <code>{tp.referenceCode ?? '—'}</code>

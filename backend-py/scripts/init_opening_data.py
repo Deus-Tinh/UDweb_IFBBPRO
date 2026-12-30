@@ -6,7 +6,7 @@ Sử dụng an toàn cho Staging/Production (idempotent, không ghi đè dữ li
     (`IFBBPRO_INIT_STAFF_EMAIL`, `IFBBPRO_INIT_STAFF_PASSWORD`,
      `IFBBPRO_INIT_TEACHER_EMAIL`, `IFBBPRO_INIT_TEACHER_PASSWORD`,
      `IFBBPRO_INIT_STUDENT_EMAIL`, `IFBBPRO_INIT_STUDENT_PASSWORD`) và gắn hồ sơ tương ứng.
-  - `--verify`: Kiểm toán toàn diện trước vận hành (37 bảng schema, đúng 1 Admin duy nhất,
+  - `--verify`: Kiểm toán toàn diện trước vận hành (40 bảng schema, đúng 1 Admin duy nhất,
     đủ 4 vai trò hoạt động, đủ danh mục đầu kỳ, đối soát 100% số dư học phí đầu kỳ khớp sổ cái).
 """
 from __future__ import annotations
@@ -196,8 +196,8 @@ def verify_opening_readiness(conn: Any) -> tuple[bool, list[str]]:
         )
         or 0
     )
-    if table_count != 37:
-        failures.append(f"Schema phải có đủ 37 bảng (hiện có {table_count}).")
+    if table_count != 40:
+        failures.append(f"Schema phải có đủ 40 bảng (hiện có {table_count}).")
 
     # 1. Exactly 1 active admin
     admin_cnt = int(
@@ -260,7 +260,9 @@ def verify_opening_readiness(conn: Any) -> tuple[bool, list[str]]:
         conn,
         """SELECT ti.id, ti.invoice_code, ti.amount_due, ti.amount_paid, ti.amount_refunded,
                   COALESCE((SELECT SUM(tp.amount) FROM tuition_payments tp
-                            WHERE tp.invoice_id = ti.id AND tp.entry_type = 'payment'), 0) AS ledger_paid,
+                            WHERE tp.invoice_id = ti.id AND tp.entry_type = 'payment'
+                            AND NOT EXISTS (SELECT 1 FROM tuition_payment_voids v
+                                            WHERE v.active_payment_id=tp.id AND v.status='approved')), 0) AS ledger_paid,
                   COALESCE((SELECT SUM(tp.amount) FROM tuition_payments tp
                             WHERE tp.invoice_id = ti.id AND tp.entry_type = 'refund'
                               AND tp.disbursement_status = 'disbursed'), 0) AS ledger_refunded

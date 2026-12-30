@@ -2,6 +2,8 @@
 export const SCHEDULES_FEATURE_KEY = 'schedules' as const;
 export { FacilitiesPanel } from './components/FacilitiesPanel';
 export { ClassRoomFields } from './components/ClassRoomFields';
+export { AffectedSessionsPanel } from './components/AffectedSessionsPanel';
+export { ScheduleNotices } from './components/ScheduleNotices';
 export { CalendarPanel } from './components/CalendarPanel';
 export { ScheduleSlotField } from './components/ScheduleSlotField';
 export { ScheduleGenerator } from './components/ScheduleGenerator';

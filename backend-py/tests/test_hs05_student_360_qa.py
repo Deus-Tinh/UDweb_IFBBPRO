@@ -256,29 +256,29 @@ def main() -> int:
         sch1_id, _ = execute_stmt(
             t.conn,
             """INSERT INTO schedules
-               (class_id, schedule_type, schedule_code, title, event_date, time_slot, start_at, end_at, location, session_status)
-               VALUES (%s, 'class_session', %s, 'Buổi 1: Listening', '2026-10-16', '08:00 - 10:00', '2026-10-16 08:00:00', '2026-10-16 10:00:00', 'P.204', 'completed')""",
+               (class_id, schedule_type, schedule_code, title, event_date, time_slot, start_at, end_at, location, summary, session_status)
+               VALUES (%s, 'class_session', %s, 'Buổi 1: Listening', '2026-10-16', '08:00 - 10:00', '2026-10-16 08:00:00', '2026-10-16 10:00:00', 'P.204', 'HS05 QA', 'completed')""",
             (cls_b_id, f"SCH-360-1-{tag}"),
         )
         sch2_id, _ = execute_stmt(
             t.conn,
             """INSERT INTO schedules
-               (class_id, schedule_type, schedule_code, title, event_date, time_slot, start_at, end_at, location, session_status)
-               VALUES (%s, 'class_session', %s, 'Buổi 2: Reading', '2026-10-18', '08:00 - 10:00', '2026-10-18 08:00:00', '2026-10-18 10:00:00', 'P.204', 'completed')""",
+               (class_id, schedule_type, schedule_code, title, event_date, time_slot, start_at, end_at, location, summary, session_status)
+               VALUES (%s, 'class_session', %s, 'Buổi 2: Reading', '2026-10-18', '08:00 - 10:00', '2026-10-18 08:00:00', '2026-10-18 10:00:00', 'P.204', 'HS05 QA', 'completed')""",
             (cls_b_id, f"SCH-360-2-{tag}"),
         )
         sch3_id, _ = execute_stmt(
             t.conn,
             """INSERT INTO schedules
-               (class_id, schedule_type, schedule_code, title, event_date, time_slot, start_at, end_at, location, session_status)
-               VALUES (%s, 'class_session', %s, 'Buổi 3: Writing', '2026-10-20', '08:00 - 10:00', '2026-10-20 08:00:00', '2026-10-20 10:00:00', 'P.204', 'completed')""",
+               (class_id, schedule_type, schedule_code, title, event_date, time_slot, start_at, end_at, location, summary, session_status)
+               VALUES (%s, 'class_session', %s, 'Buổi 3: Writing', '2026-10-20', '08:00 - 10:00', '2026-10-20 08:00:00', '2026-10-20 10:00:00', 'P.204', 'HS05 QA', 'completed')""",
             (cls_b_id, f"SCH-360-3-{tag}"),
         )
         sch4_id, _ = execute_stmt(
             t.conn,
             """INSERT INTO schedules
-               (class_id, schedule_type, schedule_code, title, event_date, time_slot, start_at, end_at, location, session_status)
-               VALUES (%s, 'class_session', %s, 'Buổi 4: Speaking Future', '2027-06-15', '08:00 - 10:00', '2027-06-15 08:00:00', '2027-06-15 10:00:00', 'P.204', 'scheduled')""",
+               (class_id, schedule_type, schedule_code, title, event_date, time_slot, start_at, end_at, location, summary, session_status)
+               VALUES (%s, 'class_session', %s, 'Buổi 4: Speaking Future', '2027-06-15', '08:00 - 10:00', '2027-06-15 08:00:00', '2027-06-15 10:00:00', 'P.204', 'HS05 QA', 'scheduled')""",
             (cls_b_id, f"SCH-360-4-{tag}"),
         )
         created_schedule_ids.extend([sch1_id, sch2_id, sch3_id, sch4_id])

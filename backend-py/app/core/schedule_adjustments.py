@@ -80,14 +80,14 @@ def _teacher_name(conn: Connection, teacher_id: int | None) -> str | None:
     return str(val) if val is not None else None
 
 
-def _load_class_session_for_update(
+def load_class_session_for_update(
     conn: Connection, schedule_id: int
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any] | None]:
     orig = query_one(
         conn,
         """SELECT id, class_id, room_id, schedule_type, schedule_code, title, event_date,
                   time_slot, time_slot_id, start_at, end_at, location, session_status,
-                  is_locked, makeup_for_schedule_id, summary
+                  is_locked, checkin_open, makeup_for_schedule_id, summary
            FROM schedules
            WHERE id = %s FOR UPDATE""",
         (schedule_id,),
@@ -162,97 +162,107 @@ def _resolve_target_room_and_teacher(
 def reschedule_session(
     conn: Connection, user: dict[str, Any], schedule_id: int, body: dict[str, Any]
 ) -> dict[str, Any]:
+    with schedule_mutex(conn), transaction(conn):
+        return reschedule_in_transaction(conn, user, schedule_id, body)
+
+
+def reschedule_in_transaction(
+    conn: Connection, user: dict[str, Any], schedule_id: int, body: dict[str, Any],
+    *, private_reason: bool = False,
+) -> dict[str, Any]:
+    """Caller holds schedule_mutex and the transaction for one or more moves."""
     event_date, bounds = _parse_target_slot(body)
     reason = _validate_reason(body.get("reason"))
     start_dt = datetime.fromisoformat(bounds["startAt"])
     end_dt = datetime.fromisoformat(bounds["endAt"])
 
-    with schedule_mutex(conn), transaction(conn):
-        orig, cls, active_sa = _load_class_session_for_update(conn, schedule_id)
-        if orig["session_status"] not in ("scheduled", "ongoing"):
-            raise ApiError(
-                "SESSION_NOT_MODIFIABLE",
-                "Chỉ có thể dời các buổi học đang ở trạng thái đã xếp hoặc đang học.",
-                409,
-            )
-        if bool(orig["is_locked"]):
-            raise ApiError("SESSION_LOCKED", "Buổi học đã bị khóa, không thể dời lịch.", 403)
-        _assert_no_attendance(conn, schedule_id)
-
-        current_teacher_id = active_sa["teacher_id"] if active_sa else cls["teacher_id"]
-        target_room_id, target_teacher_id, _ = _resolve_target_room_and_teacher(
-            conn, body, orig, cls, current_teacher_id
+    orig, cls, active_sa = load_class_session_for_update(conn, schedule_id)
+    if orig["session_status"] not in ("scheduled", "ongoing"):
+        raise ApiError(
+            "SESSION_NOT_MODIFIABLE",
+            "Chỉ có thể dời các buổi học đang ở trạng thái đã xếp hoặc đang học.",
+            409,
         )
-        location = str(orig["location"])
-        campus = None
-        if target_room_id is not None:
-            campus, room_code = lock_available_room(conn, target_room_id, cls["max_students"], bounds)
-            location = f"{room_code} - {campus['name']}"
-        slot_id = resolve_session_slot(conn, campus, event_date, bounds)
+    if bool(orig["is_locked"]):
+        raise ApiError("SESSION_LOCKED", "Buổi học đã bị khóa, không thể dời lịch.", 403)
+    _assert_no_attendance(conn, schedule_id)
 
-        validate_sessions(
-            conn,
-            int(cls["id"]),
-            [(start_dt, end_dt)],
-            room_id=target_room_id,
-            teacher_id=target_teacher_id,
-            exclude_schedule_id=schedule_id,
-        )
+    current_teacher_id = active_sa["teacher_id"] if active_sa else cls["teacher_id"]
+    target_room_id, target_teacher_id, _ = _resolve_target_room_and_teacher(
+        conn, body, orig, cls, current_teacher_id
+    )
+    location = str(orig["location"])
+    campus = None
+    if target_room_id is not None:
+        campus, room_code = lock_available_room(conn, target_room_id, cls["max_students"], bounds)
+        location = f"{room_code} - {campus['name']}"
+    slot_id = resolve_session_slot(conn, campus, event_date, bounds)
 
+    validate_sessions(
+        conn,
+        int(cls["id"]),
+        [(start_dt, end_dt)],
+        room_id=target_room_id,
+        teacher_id=target_teacher_id,
+        exclude_schedule_id=schedule_id,
+    )
+
+    execute_stmt(
+        conn,
+        "UPDATE schedules SET session_status = 'rescheduled', checkin_open = 0 WHERE id = %s",
+        (schedule_id,),
+    )
+    if active_sa:
         execute_stmt(
             conn,
-            "UPDATE schedules SET session_status = 'rescheduled', checkin_open = 0 WHERE id = %s",
-            (schedule_id,),
+            "UPDATE session_assignments SET status = 'cancelled' WHERE id = %s",
+            (active_sa["id"],),
         )
-        if active_sa:
-            execute_stmt(
-                conn,
-                "UPDATE session_assignments SET status = 'cancelled' WHERE id = %s",
-                (active_sa["id"],),
-            )
 
-        title = _validate_optional_title(body.get("title"), str(orig["title"]))
-        summary = f"Dời từ {orig['schedule_code']} ({orig['event_date']} {orig['time_slot']}). Lý do: {reason}"
-        new_id, new_code = insert_class_session(
-            conn,
-            int(cls["id"]),
-            target_room_id,
-            slot_id,
-            title,
-            event_date,
-            bounds,
-            location,
-            summary,
-            checkin_open=0,
-        )
+    title = _validate_optional_title(body.get("title"), str(orig["title"]))
+    summary = f"Dời từ {orig['schedule_code']} ({orig['event_date']} {orig['time_slot']})."
+    if not private_reason:
+        summary += f" Lý do: {reason}"
+    new_id, new_code = insert_class_session(
+        conn,
+        int(cls["id"]),
+        target_room_id,
+        slot_id,
+        title,
+        event_date,
+        bounds,
+        location,
+        summary,
+        checkin_open=0,
+    )
+    execute_stmt(
+        conn,
+        "UPDATE schedules SET makeup_for_schedule_id = %s WHERE id = %s",
+        (schedule_id, new_id),
+    )
+    is_substitute = target_teacher_id is not None and target_teacher_id != cls["teacher_id"]
+    if is_substitute:
         execute_stmt(
             conn,
-            "UPDATE schedules SET makeup_for_schedule_id = %s WHERE id = %s",
-            (schedule_id, new_id),
+            """INSERT INTO session_assignments
+               (schedule_id, teacher_id, assignment_role, status, assigned_by_user_id, reason)
+               VALUES (%s, %s, 'substitute', 'active', %s, %s)""",
+            (new_id, target_teacher_id, user["id"], reason),
         )
-        is_substitute = target_teacher_id is not None and target_teacher_id != cls["teacher_id"]
-        if is_substitute:
-            execute_stmt(
-                conn,
-                """INSERT INTO session_assignments
-                   (schedule_id, teacher_id, assignment_role, status, assigned_by_user_id, reason)
-                   VALUES (%s, %s, 'substitute', 'active', %s, %s)""",
-                (new_id, target_teacher_id, user["id"], reason),
-            )
 
-        end_date = _sync_class_end_date(conn, int(cls["id"]))
-        primary_teacher_id = cls["teacher_id"]
-        teacher_name = _teacher_name(conn, target_teacher_id)
-        primary_teacher_name = _teacher_name(conn, primary_teacher_id)
+    end_date = _sync_class_end_date(conn, int(cls["id"]))
+    primary_teacher_id = cls["teacher_id"]
+    teacher_name = _teacher_name(conn, target_teacher_id)
+    primary_teacher_name = _teacher_name(conn, primary_teacher_id)
 
-        record_audit_log_strict(
-            conn,
-            user,
-            "RESCHEDULE_SESSION",
-            "schedules",
-            new_id,
-            f"Dời buổi {orig['schedule_code']} -> {new_code} ({event_date} {bounds['normalizedSlot']}). Lý do: {reason}",
-        )
+    record_audit_log_strict(
+        conn,
+        user,
+        "RESCHEDULE_SESSION",
+        "schedules",
+        new_id,
+        f"Dời buổi {orig['schedule_code']} -> {new_code} ({event_date} {bounds['normalizedSlot']}). Lý do: {reason}",
+    )
 
     return {
         "id": new_id,
@@ -278,7 +288,7 @@ def assign_substitute(
     reason = _validate_reason(body.get("reason"))
 
     with schedule_mutex(conn), transaction(conn):
-        orig, cls, active_sa = _load_class_session_for_update(conn, schedule_id)
+        orig, cls, active_sa = load_class_session_for_update(conn, schedule_id)
         if orig["session_status"] not in ("scheduled", "ongoing"):
             raise ApiError(
                 "SESSION_NOT_MODIFIABLE",
@@ -360,7 +370,7 @@ def cancel_session(
     reason = _validate_reason(body.get("reason"))
 
     with schedule_mutex(conn), transaction(conn):
-        orig, cls, active_sa = _load_class_session_for_update(conn, schedule_id)
+        orig, cls, active_sa = load_class_session_for_update(conn, schedule_id)
         if orig["session_status"] not in ("scheduled", "ongoing"):
             raise ApiError(
                 "SESSION_NOT_MODIFIABLE",
@@ -409,7 +419,7 @@ def create_makeup_session(
     end_dt = datetime.fromisoformat(bounds["endAt"])
 
     with schedule_mutex(conn), transaction(conn):
-        orig, cls, _ = _load_class_session_for_update(conn, schedule_id)
+        orig, cls, _ = load_class_session_for_update(conn, schedule_id)
         if orig["is_locked"]:
             raise ApiError("SESSION_LOCKED", "Buổi học đã bị khóa, không thể xếp bù.", 403)
         if orig["session_status"] != "cancelled":
@@ -519,7 +529,7 @@ def set_session_lock(
         raise ApiError("FORBIDDEN", "Chỉ Quản trị viên được mở khóa buổi học.", 403)
     reason = validate_text(body.get("reason"), "Lý do", 220)
     with schedule_mutex(conn), transaction(conn):
-        session, _, _ = _load_class_session_for_update(conn, schedule_id)
+        session, _, _ = load_class_session_for_update(conn, schedule_id)
         if bool(session["is_locked"]) == locked:
             raise ApiError("LOCK_STATE_CHANGED", "Trạng thái khóa đã thay đổi. Hãy tải lại lịch.", 409)
         if locked and session["session_status"] in ("cancelled", "rescheduled"):

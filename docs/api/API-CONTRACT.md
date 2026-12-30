@@ -450,6 +450,20 @@ Tổng hợp chỉ đọc 360° toàn bộ lịch sử học tập, biến độ
 
 ---
 
+### 2.28 Xếp lại lịch bị ảnh hưởng & Hộp thông báo đổi lịch (`LH08` — `backend-py/app/routes/schedule_adjustments.py` & `timetable.py` — ĐÃ TRIỂN KHAI)
+
+| Endpoint                                  | Vai trò             | Dữ liệu                                                                                                                                                                                  |
+| ----------------------------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /staff/schedules/affected/preview`  | Giáo vụ, Admin      | Gửi `{ holidayId }` hoặc `{ scheduleIds }`. Trả `{ holiday, changes }`, chỉ đọc dưới `schedule_mutex`, không ghi dữ liệu.                                                                |
+| `POST /staff/schedules/affected/approve`  | Giáo vụ, Admin      | Gửi cùng phạm vi, kèm `expected` (kết quả xem trước) và `reason` nội bộ `1–180` ký tự. Trả `{ scheduleIds, notificationCount }` với ID các buổi mới.                                     |
+| `GET /schedules/notifications`            | Giáo viên, Học viên | Trả `{ notifications: [{ id, createdAt, scheduleId, classCode, title, oldDate, oldTimeSlot, eventDate, timeSlot, location }] }` của chính người dùng, chưa đọc và buổi mới còn hiệu lực. |
+| `PATCH /schedules/notifications/:id/read` | Giáo viên, Học viên | Đánh dấu đã đọc một thông báo chưa đọc thuộc sở hữu của chính người dùng. Trả `{ id }`.                                                                                                  |
+
+- Tìm kiếm buổi thay thế tối đa `84` ngày (12 tuần) sau ngày muộn nhất giữa hôm nay, buổi cuối lớp và đề xuất trước của lớp; giữ các thứ trong tuần lớp đã học, khung giờ, phòng và giáo viên thực dạy; tự động bỏ qua ngày nghỉ (`HOLIDAY`), phòng ngừng sử dụng (`ROOM_CLOSED`), thời gian nghỉ dạy đã duyệt của giáo viên (`TEACHER_ON_APPROVED_LEAVE` từ `LH09`), giới hạn giờ dạy và xung đột 4 đối tượng (`planned_moves` chống trùng trong cùng đợt).
+- Khi duyệt, máy chủ tính lại toàn bộ dưới `schedule_mutex`, đối chiếu với `expected` (`409 PREVIEW_CHANGED` nếu lịch hoặc đơn nghỉ phép thay đổi sau khi xem trước), dời buổi theo luồng `LH05` (`private_reason=True` để không lộ lý do nội bộ cho học viên), tạo thông báo cho giáo viên thực dạy + học viên ghi danh `confirmed` (loại trừ `pending`, `cancelled`, `transferred`, `reserved` và kiểm tra lại quyền sở hữu khi đọc/đánh dấu đã đọc), ghi `APPROVE_SCHEDULE_CHANGE` vào `audit_logs` và hoàn tác toàn bộ nếu có bất kỳ lỗi nào.
+
+---
+
 ## 3. Nhóm Endpoint DỰ KIẾN / CHƯA TRIỂN KHAI
 
 > Các endpoint dưới đây là **đặc tả dự kiến** theo SRS & Lộ trình (KHÔNG coi là API đang hoạt động):
@@ -459,10 +473,32 @@ Tổng hợp chỉ đọc 360° toàn bộ lịch sử học tập, biến độ
   - `GET /schedules?type=exam`
   - `GET /announcements?featured=1`
   - `POST /consultations` (`consultation_requests`)
-- **Xếp lịch nâng cao & Điều phối (Sprint 2–7, `LH08`–`LH14`):** CRUD `academic_terms`, `intakes`, `substitution_requests`, `schedule_generation_jobs`.
+- **Xếp lịch nâng cao & Điều phối (dự kiến mở rộng):** CRUD `academic_terms`, `intakes`, `substitution_requests`.
 
 ---
 
 ## 4. Quy tắc thay đổi API Contract
 
 - Mọi thay đổi tên trường, mã lỗi hoặc cấu trúc phản hồi bắt buộc cập nhật đồng thời trong tài liệu này và kiểm thử lại qua `backend-py/tests/run-qa-tests.ps1`.
+
+## HP02 — Miễn giảm và học bổng
+
+- `GET /tuition-discounts` trả `data.discounts` theo ID giảm dần. Mỗi dòng có `id`, `invoiceId`, `invoiceCode`, `studentName`, `discountCategory`, `discountType`, `discountValue`, `computedAmount`, `amountDueBefore`, `amountDueAfter`, `status`, `createdAt`, `decidedAt`. Chỉ `staff` và `admin` nhận thêm `reason`, `decisionNote`, `requestedByUserId`, `approvedByUserId`. Học viên chỉ nhận các dòng `approved` của mình. Giáo viên bị từ chối.
+- `POST /tuition-discounts` chỉ cho `staff`. Gửi `invoiceId`, `discountCategory` (scholarship, sibling, early_bird, policy, special), `discountType` (percent hoặc fixed), `discountValue` và `reason` bắt buộc dài 1–255 ký tự sau khi cắt khoảng trắng. Trả HTTP 201 với `data = { id, status: 'pending' }`.
+- `POST /tuition-discounts/:id/decision` chỉ cho `admin` khác người lập. Gửi `decision` (approved hoặc rejected) và tùy chọn `decisionNote` tối đa 255 ký tự. Trả HTTP 200 với `data = { id, status }`. Trường `approvedByUserId` lưu người quyết định cả khi từ chối.
+
+Tỷ lệ nguyên 1–100% tính trên `amount_due` hiện tại, làm tròn nửa đồng lên. Mức cố định tính theo đồng nguyên dương. Khi lập và duyệt, khóa phiếu thu, kiểm tra số tiền giảm trong khoảng 1 đến `amount_due - amount_paid`. Chặn hóa đơn đóng, đã hoàn hoặc có khoản hoàn chờ duyệt hay chờ chi. Duyệt giảm đúng dư nợ chuyển trạng thái sang `paid`. Giữ nguyên `amount_paid`, `paid_at` và sổ thu chi. Ghi nhật ký trong cùng giao dịch.
+
+Lỗi nghiệp vụ gồm HTTP 400 (`VALIDATION_ERROR`, `INVOICE_CLOSED`, `DISCOUNT_EXCEEDS_BALANCE`, `ALREADY_DECIDED`), 403 (sai vai trò hoặc `SELF_APPROVAL_FORBIDDEN`), 404 (`NOT_FOUND`) và 409 (`DISCOUNT_ALREADY_PENDING`, `REFUND_ALREADY_PENDING`, `INVOICE_CHANGED`). Nếu đề nghị cũ không còn hợp lệ, Admin có thể từ chối để Giáo vụ lập lại.
+
+## HP04 — Chặn thu vượt và hủy phiếu thu sai
+
+- `POST /staff/invoices/:id/collect` tiếp tục kiểm tra số tiền nguyên dương và số dư khi đã khóa hóa đơn. Trả 400 `PAYMENT_EXCEEDS_BALANCE` nếu thu vượt.
+- `GET /payment-voids` dành cho Giáo vụ và Admin, trả `data = { requests, receipts }`. Mỗi yêu cầu có mã giao dịch, hóa đơn, tên học viên, số tiền, thời điểm thu, lý do, trạng thái, người lập và thông tin quyết định. Chỉ Giáo vụ nhận danh sách các lần thu có thể chọn trong `receipts`.
+- `POST /payment-voids` chỉ dành cho Giáo vụ, nhận `{ paymentId, reason }`. Dùng ID của **lần thu** trong `tuition_payments`. Lý do dài 1–255 ký tự. Trả 201 với `data = { id, status: 'pending' }`.
+- `POST /payment-voids/:id/decision` chỉ dành cho Admin khác người lập, nhận `{ decision, decisionNote? }`. Quyết định là `approved` hoặc `rejected`. Ghi chú tối đa 255 ký tự. Trả 200 với `data = { id, status }`.
+- `GET /staff/overview` bổ sung `tuitionPayments[].voidStatus` (pending, approved hoặc null). Hồ sơ 360° bổ sung `tuition.payments[].voidedAt` và sự kiện hủy, không trả lý do hủy và ghi chú nội bộ.
+
+Lỗi 400 gồm `VALIDATION_ERROR` và `INVALID_RECEIPT`. Lỗi 403 cho sai quyền hoặc `SELF_APPROVAL_FORBIDDEN`, 404 cho ID không tồn tại. Lỗi 409 gồm `VOID_EXISTS`, `ALREADY_DECIDED`, `REFUND_CONFLICT`, `CREDIT_CONFLICT` và `RECONCILIATION_REQUIRED`.
+
+Lúc lập và duyệt, khóa hóa đơn trước giao dịch thu, kiểm tra lại hoàn phí, chuyển lớp, bảo lưu và sổ thu. Khi duyệt, giảm `amount_paid` đúng giá trị lần thu, xác định lại `paid_at` theo lần thu hợp lệ cuối, chuyển về `partial` hoặc `unpaid`. Giữ nguyên học phí sau miễn giảm. Khi từ chối có thể đề nghị lại, mọi quyết định đều lưu nhật ký trong cùng giao dịch.

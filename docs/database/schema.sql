@@ -857,3 +857,81 @@ CREATE TABLE IF NOT EXISTS `ai_coordinator_proposals` (
   CONSTRAINT `fk_ai_prop_creator` FOREIGN KEY (`created_by_user_id`) REFERENCES `users` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_ai_prop_decider` FOREIGN KEY (`decided_by_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 38. Bảng thông báo đổi lịch cá nhân (LH08)
+CREATE TABLE IF NOT EXISTS `schedule_notifications` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `schedule_id` INT UNSIGNED NOT NULL,
+  `teacher_id` INT UNSIGNED NULL,
+  `student_id` INT UNSIGNED NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `read_at` DATETIME NULL,
+  PRIMARY KEY (`id`),
+  CONSTRAINT `chk_notice_recipient` CHECK ((`student_id` IS NULL) <> (`teacher_id` IS NULL)),
+  UNIQUE KEY `uq_notice_teacher` (`schedule_id`, `teacher_id`),
+  UNIQUE KEY `uq_notice_student` (`schedule_id`, `student_id`),
+  KEY `idx_notice_teacher` (`teacher_id`, `read_at`, `id`),
+  KEY `idx_notice_student` (`student_id`, `read_at`, `id`),
+  CONSTRAINT `fk_notice_schedule` FOREIGN KEY (`schedule_id`) REFERENCES `schedules` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_notice_teacher` FOREIGN KEY (`teacher_id`) REFERENCES `teachers` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_notice_student` FOREIGN KEY (`student_id`) REFERENCES `students` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 39. HP02: Miễn giảm và học bổng. Chỉ cho phép một đề nghị đang chờ trên mỗi hóa đơn.
+CREATE TABLE IF NOT EXISTS `tuition_discounts` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `invoice_id` INT UNSIGNED NOT NULL,
+  `discount_category` ENUM('scholarship', 'sibling', 'early_bird', 'policy', 'special') NOT NULL,
+  `discount_type` ENUM('percent', 'fixed') NOT NULL,
+  `discount_value` INT UNSIGNED NOT NULL,
+  `computed_amount` INT UNSIGNED NOT NULL,
+  `amount_due_before` INT UNSIGNED NOT NULL,
+  `amount_due_after` INT UNSIGNED NOT NULL,
+  `reason` VARCHAR(255) NOT NULL,
+  `requested_by_user_id` INT UNSIGNED NOT NULL,
+  `approved_by_user_id` INT UNSIGNED NULL,
+  `decision_note` VARCHAR(255) NULL,
+  `status` ENUM('pending', 'approved', 'rejected') NOT NULL DEFAULT 'pending',
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `decided_at` DATETIME NULL,
+  `pending_invoice_id` INT UNSIGNED GENERATED ALWAYS AS (IF(`status` = 'pending', `invoice_id`, NULL)) STORED,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_discount_pending_invoice` (`pending_invoice_id`),
+  KEY `idx_discount_invoice_status` (`invoice_id`, `status`),
+  KEY `idx_discount_status_created` (`status`, `created_at`),
+  CONSTRAINT `fk_discount_invoice` FOREIGN KEY (`invoice_id`) REFERENCES `tuition_invoices` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_discount_requester` FOREIGN KEY (`requested_by_user_id`) REFERENCES `users` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_discount_approver` FOREIGN KEY (`approved_by_user_id`) REFERENCES `users` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `chk_discount_value` CHECK (`discount_value` > 0 AND (`discount_type` = 'fixed' OR `discount_value` <= 100)),
+  CONSTRAINT `chk_discount_amount` CHECK (`computed_amount` > 0 AND `amount_due_before` = `amount_due_after` + `computed_amount`),
+  CONSTRAINT `chk_discount_decision` CHECK (
+    (`status` = 'pending' AND `approved_by_user_id` IS NULL AND `decided_at` IS NULL)
+    OR (`status` IN ('approved', 'rejected') AND `approved_by_user_id` IS NOT NULL
+        AND `approved_by_user_id` <> `requested_by_user_id` AND `decided_at` IS NOT NULL)
+  )
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 40. HP04: Hủy từng lần thu, giữ nguyên chứng từ gốc
+CREATE TABLE IF NOT EXISTS `tuition_payment_voids` (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  payment_id INT UNSIGNED NOT NULL,
+  requested_by_user_id INT UNSIGNED NOT NULL,
+  reason VARCHAR(255) NOT NULL,
+  status ENUM('pending','approved','rejected') NOT NULL DEFAULT 'pending',
+  decided_by_user_id INT UNSIGNED NULL,
+  decision_note VARCHAR(255) NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  decided_at DATETIME NULL,
+  active_payment_id INT UNSIGNED GENERATED ALWAYS AS (IF(status='rejected', NULL, payment_id)) STORED,
+  UNIQUE KEY uq_active_void (active_payment_id),
+  KEY idx_void_payment_status (payment_id,status),
+  CONSTRAINT fk_void_payment FOREIGN KEY (payment_id) REFERENCES tuition_payments(id) ON DELETE RESTRICT,
+  CONSTRAINT fk_void_requester FOREIGN KEY (requested_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+  CONSTRAINT fk_void_reviewer FOREIGN KEY (decided_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+  CONSTRAINT chk_void_reason CHECK (CHAR_LENGTH(TRIM(reason)) > 0),
+  CONSTRAINT chk_void_decision CHECK (
+    (status='pending' AND decided_by_user_id IS NULL AND decided_at IS NULL) OR
+    (status IN ('approved','rejected') AND decided_by_user_id IS NOT NULL
+      AND decided_by_user_id <> requested_by_user_id AND decided_at IS NOT NULL)
+  )
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 from pymysql.connections import Connection
 
+from app.core.affected_sessions import approve_changes, preview_changes
 from app.core.auth import require_auth, require_roles
 from app.core.schedule_adjustments import (
     assign_substitute,
@@ -25,6 +26,24 @@ def _staff_or_admin(request: Request, conn: Connection = Depends(get_db)) -> dic
     user = require_auth(conn, request)
     require_roles(user, ("staff", "admin"))
     return user
+
+
+@router.post("/affected/preview")
+def preview_affected_sessions(
+    body: dict[str, Any] = Depends(get_json_body),
+    _: dict[str, Any] = Depends(_staff_or_admin),
+    conn: Connection = Depends(get_db),
+) -> JSONResponse:
+    return success_response(preview_changes(conn, body))
+
+
+@router.post("/affected/approve")
+def approve_affected_sessions(
+    body: dict[str, Any] = Depends(get_json_body),
+    user: dict[str, Any] = Depends(_staff_or_admin),
+    conn: Connection = Depends(get_db),
+) -> JSONResponse:
+    return success_response(approve_changes(conn, user, body))
 
 
 @router.post("/{schedule_id}/reschedule")

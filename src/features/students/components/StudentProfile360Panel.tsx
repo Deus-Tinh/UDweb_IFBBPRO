@@ -763,17 +763,29 @@ export function StudentProfile360Panel({
                               <div key={pm.id} className="sp360-subcard">
                                 <div className="sp360-subcard-head">
                                   <strong className="sp360-mono">
-                                    {pm.entryType === 'payment'
-                                      ? formatSignedVnd(pm.amount)
-                                      : formatSignedVnd(-pm.amount)}
+                                    {pm.voidedAt ? (
+                                      <del>{formatSignedVnd(pm.amount)}</del>
+                                    ) : pm.entryType === 'payment' ? (
+                                      formatSignedVnd(pm.amount)
+                                    ) : (
+                                      formatSignedVnd(-pm.amount)
+                                    )}
                                   </strong>
                                   <span
                                     className={`sp360-badge sp360-badge--${
-                                      pm.entryType === 'payment' ? 'success' : 'warning'
+                                      pm.voidedAt
+                                        ? 'danger'
+                                        : pm.entryType === 'payment'
+                                          ? 'success'
+                                          : 'warning'
                                     }`}
                                   >
-                                    {pm.entryType === 'payment' ? 'Phiếu thu' : 'Chi hoàn phí'} ·{' '}
-                                    {PAYMENT_METHOD_LABELS[pm.paymentMethod] || pm.paymentMethod}
+                                    {pm.voidedAt
+                                      ? 'Đã hủy'
+                                      : pm.entryType === 'payment'
+                                        ? 'Phiếu thu'
+                                        : 'Chi hoàn phí'}{' '}
+                                    · {PAYMENT_METHOD_LABELS[pm.paymentMethod] || pm.paymentMethod}
                                   </span>
                                 </div>
                                 <div style={{ fontSize: 12.5, color: '#4b5563' }}>
