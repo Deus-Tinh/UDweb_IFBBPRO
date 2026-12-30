@@ -496,6 +496,11 @@ def staff_collect_tuition(
                 "INVOICE_CLOSED", "Phiếu thu này không còn công nợ cần thu.", 400
             )
 
+        if "expectedRemaining" in body and parse_strict_int(body["expectedRemaining"]) != remaining:
+            raise ApiError(
+                "STALE_INVOICE", "Công nợ đã thay đổi. Hãy tải lại và kiểm tra giao dịch trước khi thu.", 409
+            )
+
         if add_amount > remaining:
             rollback_tx(conn)
             raise ApiError(
