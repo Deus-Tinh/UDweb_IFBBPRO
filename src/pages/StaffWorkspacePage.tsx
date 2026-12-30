@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { TuitionDiscountsPanel } from '@/features/tuition';
+import { PaymentVoidsPanel, TuitionDiscountsPanel } from '@/features/tuition';
 import type { FormEvent } from 'react';
 import {
   BookOpen,
@@ -1021,20 +1021,8 @@ export function StaffWorkspacePage() {
                                     value={collectDrafts[inv.id] ?? String(remaining)}
                                     disabled={collectingInvoiceId !== null}
                                     onChange={(e) => {
-                                      const nextVal = e.target.value;
-                                      if (nextVal === '') {
-                                        setCollectDrafts((prev) => ({ ...prev, [inv.id]: '' }));
-                                        return;
-                                      }
-                                      const numeric = Number(nextVal);
-                                      const clamped =
-                                        !Number.isNaN(numeric) && numeric > remaining
-                                          ? String(remaining)
-                                          : nextVal;
-                                      setCollectDrafts((prev) => ({
-                                        ...prev,
-                                        [inv.id]: clamped,
-                                      }));
+                                      const value = e.target.value;
+                                      setCollectDrafts((prev) => ({ ...prev, [inv.id]: value }));
                                     }}
                                   />
                                   <button
@@ -1218,6 +1206,7 @@ export function StaffWorkspacePage() {
                 </div>
               </div>
 
+              {role === 'staff' && <PaymentVoidsPanel mode="staff" onDataChanged={loadOverview} />}
               {data.tuitionPayments && data.tuitionPayments.length > 0 && (
                 <div className="rp-card rp-stack">
                   <h2>Lịch sử giao dịch thu &amp; hoàn học phí</h2>
@@ -1244,11 +1233,15 @@ export function StaffWorkspacePage() {
                             <td>{tp.entryType === 'payment' ? 'Thu học phí' : 'Hoàn học phí'}</td>
                             <td>{formatMoney(Number(tp.amount))}</td>
                             <td>
-                              {tp.disbursementStatus === 'recorded'
-                                ? 'Đã ghi nhận'
-                                : tp.disbursementStatus === 'pending_payout'
-                                  ? 'Chờ chi'
-                                  : 'Đã chi'}
+                              {tp.voidStatus === 'approved'
+                                ? 'Đã hủy'
+                                : tp.voidStatus === 'pending'
+                                  ? 'Chờ duyệt hủy'
+                                  : tp.disbursementStatus === 'recorded'
+                                    ? 'Đã ghi nhận'
+                                    : tp.disbursementStatus === 'pending_payout'
+                                      ? 'Chờ chi'
+                                      : 'Đã chi'}
                             </td>
                             <td>
                               <code>{tp.referenceCode ?? '—'}</code>

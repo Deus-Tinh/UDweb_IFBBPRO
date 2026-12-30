@@ -2,8 +2,8 @@
 
 Kiểm chứng độc lập 4 trụ cột bàn giao ghi trong `docs/handover/BG04-handover-signoff.md`:
   1. Mã nguồn & Live API: `/health` kết nối CSDL, `/openapi.json` công bố đầy đủ các nhóm route trọng yếu.
-  2. Cơ sở dữ liệu & Dữ liệu đầu kỳ: `schema.sql`, `opening_catalog_seed.sql`, 26 migration files,
-     và kiểm toán `init_opening_data.py --apply-catalog --verify` (39 bảng, 1 Admin, 4 vai trò, 0 lệch sổ cái).
+  2. Cơ sở dữ liệu & Dữ liệu đầu kỳ: `schema.sql`, `opening_catalog_seed.sql`, 27 migration files,
+     và kiểm toán `init_opening_data.py --apply-catalog --verify` (40 bảng, 1 Admin, 4 vai trò, 0 lệch sổ cái).
   3. Tài liệu & Biên bản kiểm thử: toàn bộ tài liệu kiến trúc, API contract, UAT (`NT01`, `NT02`),
      hiệu năng (`TK01`), dữ liệu đầu kỳ (`TK03`), đào tạo (`BG02`) và biên bản bàn giao (`BG04`) đầy đủ mục ký.
   4. Quyền quản trị & An ninh vận hành:
@@ -81,12 +81,12 @@ def main() -> int:
             has_group = any(p.startswith(prefix) for p in paths_dict)
             t.assert_true(has_group, f"Pillar 1: OpenAPI contains route group '{prefix}'")
 
-        # ── Pillar 2: Database (39 tables) & Opening Data Readiness ───────────────
+        # ── Pillar 2: Database (40 tables) & Opening Data Readiness ───────────────
         migrations_dir = docs_root / "database" / "migrations"
         migration_files = sorted(migrations_dir.glob("*.sql")) if migrations_dir.is_dir() else []
         t.assert_true(
-            len(migration_files) >= 26,
-            f"Pillar 2: Migration archive contains >= 26 SQL files (found {len(migration_files)})",
+            len(migration_files) >= 27,
+            f"Pillar 2: Migration archive contains >= 27 SQL files (found {len(migration_files)})",
         )
         t.assert_true(
             (docs_root / "database" / "schema.sql").is_file(),

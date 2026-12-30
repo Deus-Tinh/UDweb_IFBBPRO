@@ -2,7 +2,7 @@
 
 - **Phụ trách** Trần Đình Tình
 - **Nhánh** `feat/HP02-tuition-discounts-scholarships` tại checkout chính, nền `origin/develop` ở `2d41ca0`
-- **Trạng thái** In Progress, chờ review nội bộ
+- **Trạng thái** In Review. Đã tích hợp vào `feat/HP04-integrate-lh08-hs05-hp02` cùng LH08 và HS05. Xem [biên bản tích hợp](HP04-payment-voids.md).
 - **Cập nhật** 2026-12-29
 
 ## 1. Mục tiêu

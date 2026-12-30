@@ -392,6 +392,7 @@ export interface TuitionPaymentRow {
   invoiceCode: string;
   refundRequestId: number | null;
   entryType: 'payment' | 'refund';
+  voidStatus?: 'pending' | 'approved' | null;
   amount: number;
   paymentMethod: 'cash' | 'bank_transfer' | 'card' | 'other';
   disbursementStatus: 'recorded' | 'pending_payout' | 'disbursed';

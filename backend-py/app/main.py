@@ -41,6 +41,7 @@ from app.routes import (
     timesheets,
     timetable,
     tuition_discounts,
+    payment_voids,
     waitlist,
 )
 
@@ -187,6 +188,7 @@ app.include_router(admin.router)
 app.include_router(applications.router)
 app.include_router(staff.router)
 app.include_router(tuition_discounts.router)
+app.include_router(payment_voids.router)
 app.include_router(schedule_rules.router)
 app.include_router(schedule_adjustments.router)
 app.include_router(schedule_optimizer.router)

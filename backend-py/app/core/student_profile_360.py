@@ -439,11 +439,12 @@ def build_student_profile_360(
             conn,
             """SELECT tp.id, tp.invoice_id AS invoiceId, ti.invoice_code AS invoiceCode,
                       c.class_code AS classCode, tp.refund_request_id AS refundRequestId,
-                      tp.entry_type AS entryType, tp.amount, tp.payment_method AS paymentMethod,
+                      v.decided_at AS voidedAt, tp.entry_type AS entryType, tp.amount, tp.payment_method AS paymentMethod,
                       tp.disbursement_status AS disbursementStatus,
                       u.full_name AS actorName, tp.reference_code AS referenceCode,
                       tp.note, tp.transacted_at AS transactedAt
                FROM tuition_payments tp
+               LEFT JOIN tuition_payment_voids v ON v.active_payment_id=tp.id AND v.status='approved'
                JOIN tuition_invoices ti ON ti.id = tp.invoice_id
                JOIN enrollments e ON e.id = ti.enrollment_id
                JOIN classes c ON c.id = e.class_id
@@ -644,6 +645,16 @@ def build_student_profile_360(
     ledgered_refund_ids: set[int] = set()
     for pm in payments:
         is_pay = pm["entryType"] == "payment"
+        if pm.get("voidedAt"):
+            timeline.append({
+                "id": f"void-{pm['id']}",
+                "category": "payment",
+                "occurredAt": _norm_ts(pm["voidedAt"]),
+                "title": f"Hủy phiếu thu {_fmt_vnd(pm['amount'])}",
+                "detail": f"Hóa đơn {pm['invoiceCode']} · Lớp {pm['classCode']}",
+                "badgeLabel": "Đã hủy",
+                "tone": "danger",
+            })
         if not is_pay and pm.get("refundRequestId") is not None:
             ledgered_refund_ids.add(int(pm["refundRequestId"]))
         ref_text = f" ({pm['referenceCode']})" if pm.get("referenceCode") else ""
@@ -658,7 +669,7 @@ def build_student_profile_360(
                     else f"Hoàn học phí {_fmt_vnd(pm['amount'])}{ref_text}"
                 ),
                 "detail": f"Hóa đơn {pm['invoiceCode']} · Lớp {pm['classCode']}",
-                "badgeLabel": "Thu phí" if is_pay else "Hoàn phí",
+                "badgeLabel": "Phiếu đã hủy" if pm.get("voidedAt") else ("Thu phí" if is_pay else "Hoàn phí"),
                 "tone": "success" if is_pay else "warning",
             }
         )

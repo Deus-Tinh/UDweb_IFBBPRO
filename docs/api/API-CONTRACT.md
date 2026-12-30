@@ -490,3 +490,15 @@ Tổng hợp chỉ đọc 360° toàn bộ lịch sử học tập, biến độ
 Tỷ lệ nguyên 1–100% tính trên `amount_due` hiện tại, làm tròn nửa đồng lên. Mức cố định tính theo đồng nguyên dương. Khi lập và duyệt, khóa phiếu thu, kiểm tra số tiền giảm trong khoảng 1 đến `amount_due - amount_paid`. Chặn hóa đơn đóng, đã hoàn hoặc có khoản hoàn chờ duyệt hay chờ chi. Duyệt giảm đúng dư nợ chuyển trạng thái sang `paid`. Giữ nguyên `amount_paid`, `paid_at` và sổ thu chi. Ghi nhật ký trong cùng giao dịch.
 
 Lỗi nghiệp vụ gồm HTTP 400 (`VALIDATION_ERROR`, `INVOICE_CLOSED`, `DISCOUNT_EXCEEDS_BALANCE`, `ALREADY_DECIDED`), 403 (sai vai trò hoặc `SELF_APPROVAL_FORBIDDEN`), 404 (`NOT_FOUND`) và 409 (`DISCOUNT_ALREADY_PENDING`, `REFUND_ALREADY_PENDING`, `INVOICE_CHANGED`). Nếu đề nghị cũ không còn hợp lệ, Admin có thể từ chối để Giáo vụ lập lại.
+
+## HP04 — Chặn thu vượt và hủy phiếu thu sai
+
+- `POST /staff/invoices/:id/collect` tiếp tục kiểm tra số tiền nguyên dương và số dư khi đã khóa hóa đơn. Trả 400 `PAYMENT_EXCEEDS_BALANCE` nếu thu vượt.
+- `GET /payment-voids` dành cho Giáo vụ và Admin, trả `data = { requests, receipts }`. Mỗi yêu cầu có mã giao dịch, hóa đơn, tên học viên, số tiền, thời điểm thu, lý do, trạng thái, người lập và thông tin quyết định. Chỉ Giáo vụ nhận danh sách các lần thu có thể chọn trong `receipts`.
+- `POST /payment-voids` chỉ dành cho Giáo vụ, nhận `{ paymentId, reason }`. Dùng ID của **lần thu** trong `tuition_payments`. Lý do dài 1–255 ký tự. Trả 201 với `data = { id, status: 'pending' }`.
+- `POST /payment-voids/:id/decision` chỉ dành cho Admin khác người lập, nhận `{ decision, decisionNote? }`. Quyết định là `approved` hoặc `rejected`. Ghi chú tối đa 255 ký tự. Trả 200 với `data = { id, status }`.
+- `GET /staff/overview` bổ sung `tuitionPayments[].voidStatus` (pending, approved hoặc null). Hồ sơ 360° bổ sung `tuition.payments[].voidedAt` và sự kiện hủy, không trả lý do hủy và ghi chú nội bộ.
+
+Lỗi 400 gồm `VALIDATION_ERROR` và `INVALID_RECEIPT`. Lỗi 403 cho sai quyền hoặc `SELF_APPROVAL_FORBIDDEN`, 404 cho ID không tồn tại. Lỗi 409 gồm `VOID_EXISTS`, `ALREADY_DECIDED`, `REFUND_CONFLICT`, `CREDIT_CONFLICT` và `RECONCILIATION_REQUIRED`.
+
+Lúc lập và duyệt, khóa hóa đơn trước giao dịch thu, kiểm tra lại hoàn phí, chuyển lớp, bảo lưu và sổ thu. Khi duyệt, giảm `amount_paid` đúng giá trị lần thu, xác định lại `paid_at` theo lần thu hợp lệ cuối, chuyển về `partial` hoặc `unpaid`. Giữ nguyên học phí sau miễn giảm. Khi từ chối có thể đề nghị lại, mọi quyết định đều lưu nhật ký trong cùng giao dịch.

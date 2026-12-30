@@ -44,7 +44,7 @@ import {
   TimetablePanel,
 } from '@/features/schedules';
 import { AdminTimesheetsPanel } from '@/features/teachers';
-import { TuitionDiscountsPanel } from '@/features/tuition';
+import { PaymentVoidsPanel, TuitionDiscountsPanel } from '@/features/tuition';
 import { StudentProfile360Panel, StudentProfile360TriggerButton } from '@/features/students';
 import {
   EnrollmentReportPanel,
@@ -66,6 +66,7 @@ type AdminSection =
   | 'staff'
   | 'students'
   | 'refunds'
+  | 'voids'
   | 'discounts'
   | 'timesheets'
   | 'classes'
@@ -87,6 +88,7 @@ const VALID_SECTIONS: AdminSection[] = [
   'staff',
   'students',
   'refunds',
+  'voids',
   'discounts',
   'timesheets',
   'classes',
@@ -107,6 +109,7 @@ const SECTION_TITLES: Record<AdminSection, string> = {
   staff: 'Hồ sơ Giáo vụ',
   students: 'Hồ sơ Học viên',
   refunds: 'Phê duyệt hoàn tiền',
+  voids: 'Hủy phiếu thu',
   discounts: 'Miễn giảm và học bổng',
   timesheets: 'Chấm công GV',
   classes: 'Tất cả lớp & lịch học',
@@ -319,6 +322,11 @@ export function AdminWorkspacePage() {
         label: 'Phê duyệt hoàn tiền',
         icon: <CreditCard size={17} weight="bold" />,
         badge: data?.summary.pendingRefundsCount || undefined,
+      },
+      {
+        id: 'voids',
+        label: 'Hủy phiếu thu',
+        icon: <CreditCard size={17} weight="bold" />,
       },
       {
         id: 'discounts',
@@ -932,6 +940,10 @@ export function AdminWorkspacePage() {
                 />
               )}
             </div>
+          )}
+
+          {activeSection === 'voids' && (
+            <PaymentVoidsPanel mode="admin" onDataChanged={loadOverview} />
           )}
 
           {activeSection === 'discounts' && (

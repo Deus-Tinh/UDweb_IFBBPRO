@@ -228,6 +228,7 @@ export interface StudentProfile360PaymentItem {
   classCode: string;
   refundRequestId: number | null;
   entryType: 'payment' | 'refund';
+  voidedAt?: string | null;
   amount: number;
   paymentMethod: 'cash' | 'bank_transfer' | 'card' | 'other';
   disbursementStatus: 'recorded' | 'pending_payout' | 'disbursed';

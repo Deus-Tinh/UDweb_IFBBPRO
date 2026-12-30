@@ -1026,6 +1026,15 @@ def main() -> int:
                 cursor.execute(invoice_snapshot)
                 t.assert_true(cursor.fetchall() == before_hp02, "HP02 preserves existing invoices")
 
+        hp04_mig = versions_mig.with_name("20261230_hp04_tuition_payment_voids.sql")
+        for _ in range(2):
+            execute_sql_file_on_db(target_conn, legacy_db, hp04_mig)
+            with target_conn.cursor() as cursor:
+                cursor.execute(invoice_snapshot)
+                t.assert_true(cursor.fetchall() == before_hp02, "HP04 preserves legacy balances")
+                cursor.execute("SELECT COUNT(*) AS n FROM tuition_payment_voids")
+                t.assert_true(cursor.fetchone()["n"] == 0, "HP04 never voids legacy payments")
+
         with target_conn.cursor() as cursor:
             cursor.execute("SHOW TABLES")
             upgraded_tables = {
@@ -1052,8 +1061,8 @@ def main() -> int:
                     str(next(iter(row.values()))) for row in (cursor.fetchall() or [])
                 }
             t.assert_true(
-                len(fresh_tables) == 39 and fresh_tables == upgraded_tables,
-                "Fresh schema.sql (39 tables) matches upgraded legacy DB table set identically",
+                len(fresh_tables) == 40 and fresh_tables == upgraded_tables,
+                "Fresh schema.sql (40 tables) matches upgraded legacy DB table set identically",
             )
         finally:
             if fresh_conn is not None:
