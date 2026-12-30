@@ -212,11 +212,12 @@ def staff_overview(
         query_all(
             conn,
             """SELECT tp.id, tp.invoice_id AS invoiceId, ti.invoice_code AS invoiceCode,
-                      tp.refund_request_id AS refundRequestId, tp.entry_type AS entryType,
+                      tp.refund_request_id AS refundRequestId, tp.entry_type AS entryType, v.status AS voidStatus,
                       tp.amount, tp.payment_method AS paymentMethod, tp.disbursement_status AS disbursementStatus,
                       tp.reference_code AS referenceCode, tp.note, tp.transacted_at AS transactedAt,
                       u.full_name AS actorName
                FROM tuition_payments tp
+               LEFT JOIN tuition_payment_voids v ON v.active_payment_id=tp.id
                JOIN tuition_invoices ti ON ti.id = tp.invoice_id
                LEFT JOIN users u ON u.id = tp.actor_user_id
                ORDER BY tp.id DESC
@@ -476,6 +477,7 @@ def staff_collect_tuition(
         aggregates = fetch_invoice_refund_aggregates(conn, invoice_id, for_update=True)
         if (
             inv["payment_status"] in {"paid", "partially_refunded", "refunded"}
+            or inv["amount_refunded"] > 0
             or aggregates["approvedRefundAmount"] > 0
             or aggregates["disbursedRefundAmount"] > 0
             or aggregates["pendingPayoutAmount"] > 0

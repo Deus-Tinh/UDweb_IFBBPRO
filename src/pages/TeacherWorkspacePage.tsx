@@ -47,6 +47,7 @@ import {
 import {
   formatEffectiveTeacher,
   formatSessionStatusVi,
+  ScheduleNotices,
   TeachingAvailability,
   TimetablePanel,
 } from '@/features/schedules';
@@ -513,6 +514,7 @@ export function TeacherWorkspacePage() {
       homeHref={ROUTES.HOME}
       onLogout={() => void handleLogout()}
     >
+      {user?.role === 'teacher' && user.teacherId != null && <ScheduleNotices key={user.id} />}
       {isStaff && activeSection !== 'profile' && (
         <p className="rp-alert rp-alert--info" role="status">
           Chế độ Chỉ xem (Read-only): Bạn đang theo dõi dữ liệu giảng dạy của tất cả các lớp. Giáo

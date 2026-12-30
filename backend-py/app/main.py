@@ -33,12 +33,15 @@ from app.routes import (
     session_logs,
     staff,
     student,
+    student_profile_360,
     students_io,
     teacher,
     teacher_leaves,
     teacher_timesheets,
     timesheets,
     timetable,
+    tuition_discounts,
+    payment_voids,
     waitlist,
 )
 
@@ -172,6 +175,7 @@ def health() -> JSONResponse:
 
 
 app.include_router(auth.router)
+app.include_router(student_profile_360.router)
 app.include_router(students_io.router)
 app.include_router(foundation.router)
 app.include_router(placement_tests.router)
@@ -183,6 +187,8 @@ app.include_router(reports.router)
 app.include_router(admin.router)
 app.include_router(applications.router)
 app.include_router(staff.router)
+app.include_router(tuition_discounts.router)
+app.include_router(payment_voids.router)
 app.include_router(schedule_rules.router)
 app.include_router(schedule_adjustments.router)
 app.include_router(schedule_optimizer.router)

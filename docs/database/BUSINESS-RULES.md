@@ -79,3 +79,9 @@ Tài liệu hợp nhất các quy tắc nghiệp vụ bắt buộc tại tầng 
 2. **`BUG-04` / `BUG-09` — Mô hình buổi học & Check-in nguyên tử:** Đã triển khai **Phương án A (mở rộng `schedules`)** với `UNIQUE(schedule_id, student_id)`; nhánh học viên tự check-in chỉ dùng `INSERT` thuần trên khóa buổi-học viên (`409 ALREADY_MARKED` nếu trùng hoặc GV/Admin đã chấm trước) theo `ADR-008` và `ADR-011`.
 3. **`BUG-05` / `BUG-10` — Học phí, hoàn một phần & sổ cái theo chứng từ chi:** Đã triển khai `tuition_payments` (thu `recorded`, duyệt hoàn `pending_payout`, xác nhận chi `disbursed`), tách `Thực thu` chỉ trừ khoản `disbursed`, khóa dòng đơn điệu `tuition_invoices -> refund_requests -> tuition_payments` (`ADR-009`, `ADR-011`). Ca dữ liệu cũ `Invoice ID 1` ở local giữ nguyên ở trạng thái chờ đối soát (`legacy_unreconciled`) cùng script kiểm tra `20261218_bug05_tuition_reconciliation_check.sql` (`KI-010`).
 4. **Phạm vi bảng P0/P1 tại Sprint 0:** Hoàn tất triển khai 17 bảng lõi (`tuition_payments` đã hoàn thành ở Bước 7); nhóm danh mục nâng cao (`academic_terms`, `intakes`, `campuses`, `rooms`, `time_slots`, `holidays`, ...) được chốt thiết kế ERD/Data Dictionary đầy đủ để các thành viên phát triển từ Sprint 1–3.
+
+## Hủy phiếu thu sai (HP04)
+
+- Giáo vụ lập đề nghị cho một giao dịch thu tiền cụ thể. Admin khác người lập duyệt hoặc từ chối. Không cho hủy phiếu chi hoàn bằng chức năng này.
+- Chỉ phê duyệt mới khôi phục công nợ. Từ chối không tác động số dư. Không xóa phiếu gốc, không thay đổi học bổng đã duyệt và không tự sinh khoản hoàn.
+- Tổng đã thu bằng tổng các giao dịch thu chưa được duyệt hủy. Nếu số liệu lệch, có hoàn phí đang chờ hoặc đã duyệt, hoặc hóa đơn nguồn đã liên quan đến chuyển lớp hay bảo lưu, cần đối soát trước khi xử lý.

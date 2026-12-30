@@ -19,6 +19,22 @@ from app.db import execute_stmt, query_all, query_one, query_scalar, transaction
 from app.responses import ApiError
 
 
+def holiday_sessions(conn: Connection, holiday_id: int | None = None) -> list[dict[str, Any]]:
+    sql = """SELECT h.id AS holidayId, s.id, COALESCE(c.class_code, '—') AS classCode,
+                      s.title, s.time_slot AS timeSlot, s.location, s.is_locked AS isLocked
+               FROM holidays h
+               JOIN schedules s ON s.event_date = h.holiday_date
+               LEFT JOIN rooms r ON r.id = s.room_id
+               LEFT JOIN classes c ON c.id = s.class_id
+               WHERE s.schedule_type = 'class_session' AND s.session_status IN ('scheduled','ongoing')
+                 AND (h.campus_id IS NULL OR h.campus_id = r.campus_id)"""
+    args: tuple[Any, ...] = ()
+    if holiday_id is not None:
+        sql += " AND h.id = %s"
+        args = (holiday_id,)
+    return query_all(conn, sql + " ORDER BY h.id, s.start_at, s.id", args)
+
+
 def list_calendar(conn: Connection) -> dict[str, list[dict[str, Any]]]:
     with transaction(conn):
         campuses = query_all(
@@ -38,19 +54,7 @@ def list_calendar(conn: Connection) -> dict[str, list[dict[str, Any]]]:
             """SELECT id, campus_id AS campusId, holiday_date AS holidayDate, title
                FROM holidays ORDER BY holiday_date, campus_id""",
         )
-        # Existing scheduled/ongoing sessions are published. Never modify them here.
-        sessions = query_all(
-            conn,
-            """SELECT h.id AS holidayId, s.id, COALESCE(c.class_code, '—') AS classCode,
-                      s.title, s.time_slot AS timeSlot, s.location, s.is_locked AS isLocked
-               FROM holidays h
-               JOIN schedules s ON s.event_date = h.holiday_date
-               LEFT JOIN rooms r ON r.id = s.room_id
-               LEFT JOIN classes c ON c.id = s.class_id
-               WHERE s.schedule_type = 'class_session' AND s.session_status IN ('scheduled','ongoing')
-                 AND (h.campus_id IS NULL OR h.campus_id = r.campus_id)
-               ORDER BY h.id, s.start_at, s.id""",
-        )
+        sessions = holiday_sessions(conn)
 
     for campus in campuses:
         campus["active"] = bool(campus["active"])
