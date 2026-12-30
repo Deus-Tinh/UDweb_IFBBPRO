@@ -746,7 +746,15 @@
   padding: 3rem 0 3.25rem;
 }
 
+.portal-hero__slides {
+  display: grid;
+  overflow: clip;
+}
+
+/* Stack slides in one cell so the tallest slide reserves the banner height. */
 .portal-hero__grid {
+  grid-area: 1 / 1;
+  min-width: 0;
   display: grid;
   grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.95fr);
   gap: 2.5rem;
@@ -773,42 +781,51 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0.75rem;
-  margin-bottom: 1.75rem;
 }
 
-.portal-hero__controls {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  padding-top: 1.1rem;
-  border-top: 1px solid rgba(255, 255, 255, 0.18);
+.portal-hero__grid[inert] {
+  visibility: hidden;
 }
 
-.portal-hero__dots {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
+@media (prefers-reduced-motion: no-preference) {
+  .portal-hero__grid[inert] {
+    opacity: 0;
+    transition:
+      opacity 220ms ease-out,
+      visibility 0s 220ms;
+  }
+
+  .portal-hero__grid:not([inert]) .portal-hero__content > * {
+    animation: portal-hero-enter 550ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .portal-hero__grid:not([inert]) .portal-hero__title {
+    animation-delay: 100ms;
+  }
+
+  .portal-hero__grid:not([inert]) .portal-hero__subtitle {
+    animation-delay: 200ms;
+  }
+
+  .portal-hero__grid:not([inert]) .portal-hero__actions {
+    animation-delay: 300ms;
+  }
+
+  .portal-hero__grid:not([inert]) .portal-hero__media {
+    --hero-offset: 32px;
+    animation: portal-hero-enter 650ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
 }
 
-.portal-hero__dot {
-  width: 28px;
-  height: 6px;
-  padding: 0;
-  border: 1px solid rgba(255, 255, 255, 0.45);
-  background-color: transparent;
-  cursor: pointer;
-}
-
-.portal-hero__dot.is-active {
-  width: 48px;
-  background-color: var(--portal-blue);
-  border-color: #ffffff;
-}
-
-.portal-hero__arrows {
-  display: flex;
-  gap: 0.45rem;
+@keyframes portal-hero-enter {
+  from {
+    opacity: 0;
+    transform: translateX(var(--hero-offset, -28px));
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
 }
 
 .portal-hero__frame {
@@ -2414,7 +2431,6 @@
 .portal-icon-btn,
 .portal-eyebrow,
 .portal-mono-tag,
-.portal-hero__dot,
 .portal-hero__frame,
 .portal-program-card,
 .portal-about__photo-main,
