@@ -367,6 +367,17 @@ export function StudentWorkspacePage() {
       onLogout={() => void handleLogout()}
     >
       {user?.role === 'student' && user.studentId != null && <ScheduleNotices key={user.id} />}
+      {user?.role === 'student' &&
+        user.studentId != null &&
+        data?.activeStudentId === user.studentId &&
+        data.tuitionInvoices
+          .filter((inv) => inv.reminderDue)
+          .map((inv) => (
+            <p className="rp-alert rp-alert--info" key={inv.id}>
+              Học phí lớp {inv.classCode} đến hạn ngày {inv.dueDate}. Phiếu {inv.invoiceCode} còn
+              phải đóng <strong>{formatMoney(Number(inv.remainingBalance))}</strong>.
+            </p>
+          ))}
       {error && (
         <p className="rp-alert rp-alert--error" role="alert">
           {error}

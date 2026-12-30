@@ -379,6 +379,7 @@ export interface TuitionInvoiceRow {
   legacyUnreconciledRefundAmount?: number;
   hasLegacyUnreconciledRefund?: boolean;
   netPaid?: number;
+  reminderDue?: boolean;
   remainingBalance?: number;
   refundableBalance?: number;
   paymentStatus: 'unpaid' | 'partial' | 'paid' | 'partially_refunded' | 'refunded';

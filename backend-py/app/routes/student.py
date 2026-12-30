@@ -320,17 +320,21 @@ def student_dashboard(
             f"""SELECT ti.id, ti.invoice_code AS invoiceCode, c.class_code AS classCode, co.title AS courseTitle,
                        ti.amount_due AS amountDue, ti.amount_paid AS amountPaid,
                        {INVOICE_AGGREGATE_COLUMNS_SQL},
-                       ti.payment_status AS paymentStatus, ti.due_date AS dueDate, ti.paid_at AS paidAt
+                       ti.payment_status AS paymentStatus, ti.due_date AS dueDate, ti.paid_at AS paidAt,
+                       (e.status='confirmed' AND ti.payment_status IN ('unpaid','partial')
+                        AND ti.due_date <= %s AND ti.amount_paid < ti.amount_due) AS reminderDue
                 FROM tuition_invoices ti
                 JOIN enrollments e ON e.id = ti.enrollment_id
                 JOIN classes c ON c.id = e.class_id
                 JOIN courses co ON co.id = c.course_id
                 WHERE e.student_id = %s
                 ORDER BY ti.id DESC""",
-            (student_id,),
+            (datetime.now(get_app_timezone()).date(), student_id),
         )
     )
     tuition_invoices = [enrich_invoice_row(inv) for inv in raw_tuition]
+    for inv in tuition_invoices:
+        inv["reminderDue"] = bool(inv["reminderDue"] and not is_admin and inv["remainingBalance"] > 0)
 
     return success_response(
         {

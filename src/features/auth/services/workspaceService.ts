@@ -126,12 +126,16 @@ export async function createStaffSchedule(payload: {
   return res.message ?? 'Đã xếp lịch học mới.';
 }
 
-export async function collectTuitionPayment(invoiceId: number, amount: number): Promise<string> {
+export async function collectTuitionPayment(
+  invoiceId: number,
+  amount: number,
+  expectedRemaining: number,
+): Promise<string> {
   const res = await httpRequest<ApiResponse<{ id: number }>>(
     `/staff/invoices/${invoiceId}/collect`,
     {
       method: 'POST',
-      body: { amount },
+      body: { amount, expectedRemaining },
     },
   );
   return res.message ?? 'Đã thu học phí.';

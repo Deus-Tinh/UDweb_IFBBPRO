@@ -5,6 +5,7 @@ from typing import Any
 
 from pymysql.connections import Connection
 
+from app.core.schedule_notifications import notify_change
 from app.core.audit import record_audit_log_strict
 from app.core.auth import is_valid_ymd_date
 from app.core.calendar import resolve_session_slot
@@ -268,6 +269,7 @@ def reschedule_in_transaction(
         "id": new_id,
         "scheduleCode": new_code,
         "originalScheduleId": schedule_id,
+        "notificationCount": notify_change(conn, new_id, cls["id"], target_teacher_id),
         "sessionStatus": "scheduled",
         "eventDate": event_date,
         "timeSlot": bounds["normalizedSlot"],

@@ -2,7 +2,7 @@
 
 - Phụ trách Trần Đình Tình, [Master Plan dòng 54](https://docs.google.com/spreadsheets/d/1GJ9gFG3_NC-c2vDFVSfrBf9gmbZjo8zwCpQEYmU-nlc/edit#gid=1585360531)
 - Nhánh `feat/HP04-integrate-lh08-hs05-hp02`, checkout chính, ngày 30/12/2026
-- Trạng thái In Review, chưa phát hành
+- Trạng thái Đã tích hợp vào develop và main qua PR #30 và #31, chưa xác minh triển khai thực tế
 
 ## 1. Mục tiêu
 
@@ -49,3 +49,7 @@ Vite còn cảnh báo dung lượng chunk (KI-012). Danh sách đề nghị và 
 ## 10. Bàn giao
 
 Trên nền 37 bảng, áp dụng lần lượt `20261228_lh08_schedule_notifications.sql`, `20261229_hp02_tuition_discounts.sql`, `20261230_hp04_tuition_payment_voids.sql` trong `docs/database/migrations/` trước khi bật backend mới. Cài mới dùng schema hiện tại. Không chạy lại seed khi nâng cấp. PR nhánh tích hợp nhắm develop, sau review phát hành từ develop sang main.
+
+### Kiểm tra lại cùng T07 và T08
+
+Bộ HP04 đạt 52/52 trên dữ liệu QA, gồm thu vượt, duyệt hủy đồng thời, khôi phục số dư sau giảm phí và thu lại. T08 bổ sung kiểm tra số dư cũ khi hai lần thu nhỏ đều nằm trong hạn mức.

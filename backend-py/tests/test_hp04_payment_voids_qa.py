@@ -194,7 +194,17 @@ def main():
             == 90000,
             "Original payment ledger preserved",
         )
-        call("staff", collect, dict(amount=90000))
+        attempt = dict(amount=20000, expectedRemaining=90000)
+        results = parallel_post(base, collect, attempt, tokens["staff"])
+        t.assert_true(sorted(r["status"] for r in results) == [200, 409],
+                      "T08: duplicate partial collection rejected even below the limit")
+        call("staff", collect, attempt, 409)
+        t.assert_true(balance()["amount_paid"] == 20000 and query_scalar(
+            conn, "SELECT COUNT(*) FROM tuition_payments WHERE invoice_id=%s", (iid,)
+        ) == 3, "T08: retry creates no ledger entry")
+        call("staff", collect, dict(amount=20000, expectedRemaining=70000))
+        t.assert_true(balance()["amount_paid"] == 40000, "T07: equal installments allowed after refresh")
+        call("staff", collect, dict(amount=50000, expectedRemaining=50000))
         t.assert_true(balance()["payment_status"] == "paid", "Re-collection works")
     finally:
         if iid:
