@@ -209,6 +209,7 @@ powershell -ExecutionPolicy Bypass -File .\start-local.ps1 -BackendPort 8001    
    - `docs/database/migrations/20261220_lh04_conflicts.sql` (LH03 dùng lại lược đồ của LH02)
    - `docs/database/migrations/20261220_lh05_session_adjustments.sql`
    - `docs/database/migrations/20261221_lh07_schedule_versions.sql` (chỉ tạo bảng phiên bản, chạy trước khi dùng API lịch LH07)
+   - `docs/database/migrations/20261229_hp02_tuition_discounts.sql` (HP02, áp dụng trên nền 37 bảng trước khi bật chức năng miễn giảm)
 
 Sau khi nâng cấp, Admin vào **Cơ sở & phòng học** để thêm cơ sở, phòng và lịch ngừng sử dụng. Trong **Ca học & ngày nghỉ**, Admin chọn các ngày được học trong tuần, tạo ca và thêm ngày nghỉ. Giáo vụ chọn phòng khi mở lớp và chọn ca khi xếp buổi. Các lớp cũ giữ nguyên địa điểm dạng chữ, chỉ áp dụng ngày nghỉ toàn trung tâm.
 

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { TuitionDiscountsPanel } from '@/features/tuition';
 import type { FormEvent } from 'react';
 import {
   BookOpen,
@@ -136,7 +137,7 @@ const SECTION_TITLES: Record<StaffSection, string> = {
   timetable: 'Thời khóa biểu',
   schedules: 'Xếp lịch học',
   timesheets: 'Chấm công giáo viên',
-  tuition: 'Thu học phí & Hoàn tiền',
+  tuition: 'Học phí, miễn giảm và hoàn tiền',
 };
 
 function parseStaffSection(raw: string | null): StaffSection {
@@ -472,7 +473,7 @@ export function StaffWorkspacePage() {
       },
       {
         id: 'tuition',
-        label: 'Thu học phí & Hoàn tiền',
+        label: 'Học phí, miễn giảm và hoàn tiền',
         icon: <CreditCard size={17} weight="bold" />,
         badge: data?.invoices.length || undefined,
       },
@@ -1044,6 +1045,15 @@ export function StaffWorkspacePage() {
                   </table>
                 </div>
               </div>
+
+              {role === 'staff' && (
+                <TuitionDiscountsPanel
+                  mode="staff"
+                  invoices={data.invoices}
+                  refunds={data.refundRequests}
+                  onDataChanged={loadOverview}
+                />
+              )}
 
               <div className="rp-two-col">
                 {canRequestRefund ? (

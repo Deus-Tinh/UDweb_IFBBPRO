@@ -1,3 +1,4 @@
+import { TuitionDiscountsPanel } from '@/features/tuition';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Briefcase,
@@ -775,6 +776,9 @@ export function StudentWorkspacePage() {
                 </div>
               )}
             </div>
+          )}
+          {activeSection === 'tuition' && user?.role === 'student' && (
+            <TuitionDiscountsPanel key={user.id} mode="student" />
           )}
         </>
       )}

@@ -44,6 +44,7 @@ import {
   TimetablePanel,
 } from '@/features/schedules';
 import { AdminTimesheetsPanel } from '@/features/teachers';
+import { TuitionDiscountsPanel } from '@/features/tuition';
 import {
   EnrollmentReportPanel,
   LearningTeachingReportPanel,
@@ -64,6 +65,7 @@ type AdminSection =
   | 'staff'
   | 'students'
   | 'refunds'
+  | 'discounts'
   | 'timesheets'
   | 'classes'
   | 'timetable'
@@ -84,6 +86,7 @@ const VALID_SECTIONS: AdminSection[] = [
   'staff',
   'students',
   'refunds',
+  'discounts',
   'timesheets',
   'classes',
   'timetable',
@@ -103,6 +106,7 @@ const SECTION_TITLES: Record<AdminSection, string> = {
   staff: 'Hồ sơ Giáo vụ',
   students: 'Hồ sơ Học viên',
   refunds: 'Phê duyệt hoàn tiền',
+  discounts: 'Miễn giảm và học bổng',
   timesheets: 'Chấm công GV',
   classes: 'Tất cả lớp & lịch học',
   timetable: 'Thời khóa biểu',
@@ -313,6 +317,11 @@ export function AdminWorkspacePage() {
         label: 'Phê duyệt hoàn tiền',
         icon: <CreditCard size={17} weight="bold" />,
         badge: data?.summary.pendingRefundsCount || undefined,
+      },
+      {
+        id: 'discounts',
+        label: 'Miễn giảm và học bổng',
+        icon: <GraduationCap size={17} weight="bold" />,
       },
       {
         id: 'timesheets',
@@ -907,6 +916,10 @@ export function AdminWorkspacePage() {
                 </table>
               </div>
             </div>
+          )}
+
+          {activeSection === 'discounts' && (
+            <TuitionDiscountsPanel mode="admin" onDataChanged={loadOverview} />
           )}
 
           {activeSection === 'refunds' && (

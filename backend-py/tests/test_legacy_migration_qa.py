@@ -979,6 +979,26 @@ def main() -> int:
                 cursor.fetchone() == {"has_ai": 1, "tables_count": 37},
                 "LH14 migration runs twice idempotently and reaches 37 tables",
             )
+
+        hp02_mig = versions_mig.with_name("20261229_hp02_tuition_discounts.sql")
+        invoice_snapshot = "SELECT id, amount_due, amount_paid, amount_refunded, payment_status FROM tuition_invoices ORDER BY id"
+        with target_conn.cursor() as cursor:
+            cursor.execute(invoice_snapshot)
+            before_hp02 = cursor.fetchall()
+        for _ in range(2):
+            execute_sql_file_on_db(target_conn, legacy_db, hp02_mig)
+            with target_conn.cursor() as cursor:
+                cursor.execute(
+                    """SELECT (SELECT COUNT(*) FROM tuition_discounts) AS discount_count,
+                              (SELECT COUNT(*) FROM information_schema.tables
+                               WHERE table_schema=DATABASE()) AS tables_count"""
+                )
+                t.assert_true(
+                    cursor.fetchone() == {"discount_count": 0, "tables_count": 38},
+                    "HP02 reaches 38 tables without inventing historical discounts",
+                )
+                cursor.execute(invoice_snapshot)
+                t.assert_true(cursor.fetchall() == before_hp02, "HP02 preserves existing invoices")
     finally:
         if target_conn is not None:
             target_conn.close()

@@ -456,3 +456,13 @@ Tuân thủ **Quy tắc 15**: chỉ sử dụng dữ liệu trong phạm vi quy�
 ## 4. Quy tắc thay đổi API Contract
 
 - Mọi thay đổi tên trường, mã lỗi hoặc cấu trúc phản hồi bắt buộc cập nhật đồng thời trong tài liệu này và kiểm thử lại qua `backend-py/tests/run-qa-tests.ps1`.
+
+## HP02 — Miễn giảm và học bổng
+
+- `GET /tuition-discounts` trả `data.discounts` theo ID giảm dần. Mỗi dòng có `id`, `invoiceId`, `invoiceCode`, `studentName`, `discountCategory`, `discountType`, `discountValue`, `computedAmount`, `amountDueBefore`, `amountDueAfter`, `status`, `createdAt`, `decidedAt`. Chỉ `staff` và `admin` nhận thêm `reason`, `decisionNote`, `requestedByUserId`, `approvedByUserId`. Học viên chỉ nhận các dòng `approved` của mình. Giáo viên bị từ chối.
+- `POST /tuition-discounts` chỉ cho `staff`. Gửi `invoiceId`, `discountCategory` (scholarship, sibling, early_bird, policy, special), `discountType` (percent hoặc fixed), `discountValue` và `reason` bắt buộc dài 1–255 ký tự sau khi cắt khoảng trắng. Trả HTTP 201 với `data = { id, status: 'pending' }`.
+- `POST /tuition-discounts/:id/decision` chỉ cho `admin` khác người lập. Gửi `decision` (approved hoặc rejected) và tùy chọn `decisionNote` tối đa 255 ký tự. Trả HTTP 200 với `data = { id, status }`. Trường `approvedByUserId` lưu người quyết định cả khi từ chối.
+
+Tỷ lệ nguyên 1–100% tính trên `amount_due` hiện tại, làm tròn nửa đồng lên. Mức cố định tính theo đồng nguyên dương. Khi lập và duyệt, khóa phiếu thu, kiểm tra số tiền giảm trong khoảng 1 đến `amount_due - amount_paid`. Chặn hóa đơn đóng, đã hoàn hoặc có khoản hoàn chờ duyệt hay chờ chi. Duyệt giảm đúng dư nợ chuyển trạng thái sang `paid`. Giữ nguyên `amount_paid`, `paid_at` và sổ thu chi. Ghi nhật ký trong cùng giao dịch.
+
+Lỗi nghiệp vụ gồm HTTP 400 (`VALIDATION_ERROR`, `INVOICE_CLOSED`, `DISCOUNT_EXCEEDS_BALANCE`, `ALREADY_DECIDED`), 403 (sai vai trò hoặc `SELF_APPROVAL_FORBIDDEN`), 404 (`NOT_FOUND`) và 409 (`DISCOUNT_ALREADY_PENDING`, `REFUND_ALREADY_PENDING`, `INVOICE_CHANGED`). Nếu đề nghị cũ không còn hợp lệ, Admin có thể từ chối để Giáo vụ lập lại.
