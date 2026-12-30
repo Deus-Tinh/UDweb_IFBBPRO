@@ -12,7 +12,6 @@ from app.core.facilities import lock_available_room, positive_int, validate_text
 from app.core.schedule_adjustments import load_class_session_for_update, reschedule_in_transaction
 from app.core.schedule_conflicts import resolve_session_interval, schedule_mutex, validate_sessions
 from app.core.schedule_helpers import get_app_timezone, parse_time_slot_bounds
-from app.core.schedule_notifications import notify_change
 from app.db import query_all, query_one, query_scalar, transaction
 from app.responses import ApiError
 
@@ -175,7 +174,7 @@ def approve_changes(conn: Connection, user: dict[str, Any], body: dict[str, Any]
             result = reschedule_in_transaction(
                 conn, user, item["id"], {**item["proposed"], "reason": reason}, private_reason=True,
             )
-            notices += notify_change(conn, result["id"], item["classId"], result["teacherId"])
+            notices += result["notificationCount"]
             moved.append(result["id"])
             record_audit_log_strict(
                 conn, user, "APPROVE_SCHEDULE_CHANGE", "schedules", result["id"],

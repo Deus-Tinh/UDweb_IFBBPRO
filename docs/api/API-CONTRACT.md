@@ -461,6 +461,7 @@ Tổng hợp chỉ đọc 360° toàn bộ lịch sử học tập, biến độ
 
 - Tìm kiếm buổi thay thế tối đa `84` ngày (12 tuần) sau ngày muộn nhất giữa hôm nay, buổi cuối lớp và đề xuất trước của lớp; giữ các thứ trong tuần lớp đã học, khung giờ, phòng và giáo viên thực dạy; tự động bỏ qua ngày nghỉ (`HOLIDAY`), phòng ngừng sử dụng (`ROOM_CLOSED`), thời gian nghỉ dạy đã duyệt của giáo viên (`TEACHER_ON_APPROVED_LEAVE` từ `LH09`), giới hạn giờ dạy và xung đột 4 đối tượng (`planned_moves` chống trùng trong cùng đợt).
 - Khi duyệt, máy chủ tính lại toàn bộ dưới `schedule_mutex`, đối chiếu với `expected` (`409 PREVIEW_CHANGED` nếu lịch hoặc đơn nghỉ phép thay đổi sau khi xem trước), dời buổi theo luồng `LH05` (`private_reason=True` để không lộ lý do nội bộ cho học viên), tạo thông báo cho giáo viên thực dạy + học viên ghi danh `confirmed` (loại trừ `pending`, `cancelled`, `transferred`, `reserved` và kiểm tra lại quyền sở hữu khi đọc/đánh dấu đã đọc), ghi `APPROVE_SCHEDULE_CHANGE` vào `audit_logs` và hoàn tác toàn bộ nếu có bất kỳ lỗi nào.
+- TB01 · `GET /student/dashboard` trả `tuitionInvoices[].reminderDue` cho học viên đang ghi danh chính thức, còn nợ trên phiếu chưa thu hoặc thu một phần đã đến hạn theo múi giờ ứng dụng. Dời từng buổi và duyệt hàng loạt cùng tạo thông báo trong giao dịch dời lịch. Kết quả dời buổi có thêm `notificationCount`.
 
 ---
 

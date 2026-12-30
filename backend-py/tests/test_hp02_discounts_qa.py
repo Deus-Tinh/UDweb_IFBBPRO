@@ -140,6 +140,16 @@ def main() -> int:
             summary["amountDue"] == 750007 and summary["remainingBalance"] == 550007,
             "HS05 shows the adjusted balance after HP02 approval",
         )
+        def reminders(role):
+            response = http_json(base, "GET", "/student/dashboard", token=tokens[role])
+            return [i["remainingBalance"] for i in response["body"]["data"]["tuitionInvoices"]
+                    if i["id"] == invoice and i["reminderDue"]]
+
+        execute_stmt(conn, "UPDATE tuition_invoices SET due_date='2049-01-01' WHERE id=%s", (invoice,))
+        t.assert_true(not reminders("owner"), "TB01: no premature reminder")
+        execute_stmt(conn, "UPDATE tuition_invoices SET due_date=CURRENT_DATE WHERE id=%s", (invoice,))
+        t.assert_true(reminders("owner") == reminders("owner") == [550007]
+                      and not reminders("other"), "TB01: one reminder only for the owner")
         (discount,) = visible("owner")
         t.assert_true(
             discount["status"] == "approved"
@@ -168,6 +178,7 @@ def main() -> int:
             {"amount": 1, "paymentMethod": "cash"},
             200,
         )
+        t.assert_true(reminders("owner") == [550006], "T07: partial payment reduces discounted debt")
         post("admin", url, approve, 400)
         post("admin", url, {"decision": "rejected"}, 200)
         t.assert_true(
@@ -180,6 +191,7 @@ def main() -> int:
             due() == dict(amount_due=200001, amount_paid=200001, payment_status="paid"),
             "Exact remaining balance closes invoice",
         )
+        t.assert_true(not reminders("owner"), "TB01: no reminder after settlement")
         post("staff", path, payload, 400)
         execute_stmt(
             conn,

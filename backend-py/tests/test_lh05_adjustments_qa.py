@@ -210,6 +210,10 @@ def main() -> int:
         for r in race_res:
             if r["status"] == 201:
                 t.created.add(("schedules", r["body"]["data"]["id"]))
+                t.assert_true(query_scalar(conn,
+                    "SELECT COUNT(*) FROM schedule_notifications WHERE schedule_id=%s AND teacher_id=%s",
+                    (r["body"]["data"]["id"], r["body"]["data"]["teacherId"])) == 1,
+                    "TB01: one teacher notification for concurrent rescheduling")
         t.assert_true(
             sorted(r["status"] for r in race_res) == [201, 409],
             "Concurrent double reschedule allows strictly one success",
