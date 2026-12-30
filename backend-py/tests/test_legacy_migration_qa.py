@@ -980,6 +980,32 @@ def main() -> int:
                 "LH14 migration runs twice idempotently and reaches 37 tables",
             )
 
+        lh08_mig = versions_mig.with_name("20261228_lh08_schedule_notifications.sql")
+        sorted_mig_names = [p.name for p in sorted(versions_mig.parent.glob("*.sql"))]
+        date_prefixes = [name.split("_", 1)[0] for name in sorted_mig_names]
+        t.assert_true(
+            lh08_mig.is_file()
+            and date_prefixes == sorted(date_prefixes)
+            and sorted_mig_names.index(lh13_mig.name)
+            < sorted_mig_names.index(lh14_mig.name)
+            < sorted_mig_names.index(lh08_mig.name),
+            "Migration filenames are chronologically ordered and LH08 sorts strictly after LH13 & LH14",
+        )
+        if lh08_mig.is_file():
+            execute_sql_file_on_db(target_conn, legacy_db, lh08_mig)
+            execute_sql_file_on_db(target_conn, legacy_db, lh08_mig)
+        with target_conn.cursor() as cursor:
+            cursor.execute(
+                """SELECT (SELECT COUNT(*) FROM information_schema.tables
+                           WHERE table_schema=DATABASE() AND table_name='schedule_notifications') AS has_sn,
+                          (SELECT COUNT(*) FROM information_schema.tables
+                           WHERE table_schema=DATABASE()) AS tables_count"""
+            )
+            t.assert_true(
+                cursor.fetchone() == {"has_sn": 1, "tables_count": 38},
+                "LH08 migration runs twice idempotently after LH14 and reaches 38 tables",
+            )
+
         hp02_mig = versions_mig.with_name("20261229_hp02_tuition_discounts.sql")
         invoice_snapshot = "SELECT id, amount_due, amount_paid, amount_refunded, payment_status FROM tuition_invoices ORDER BY id"
         with target_conn.cursor() as cursor:
@@ -994,11 +1020,47 @@ def main() -> int:
                                WHERE table_schema=DATABASE()) AS tables_count"""
                 )
                 t.assert_true(
-                    cursor.fetchone() == {"discount_count": 0, "tables_count": 38},
-                    "HP02 reaches 38 tables without inventing historical discounts",
+                    cursor.fetchone() == {"discount_count": 0, "tables_count": 39},
+                    "HP02 reaches 39 tables without inventing historical discounts",
                 )
                 cursor.execute(invoice_snapshot)
                 t.assert_true(cursor.fetchall() == before_hp02, "HP02 preserves existing invoices")
+
+        with target_conn.cursor() as cursor:
+            cursor.execute("SHOW TABLES")
+            upgraded_tables = {
+                str(next(iter(row.values()))) for row in (cursor.fetchall() or [])
+            }
+
+        fresh_check_db = f"ifbbpro_fresh_cmp_{secrets.token_hex(4)}_qa"
+        assert_safe_qa_db_name(fresh_check_db)
+        with server_conn.cursor() as cursor:
+            cursor.execute(
+                f"CREATE DATABASE `{fresh_check_db}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+            )
+        fresh_conn = None
+        try:
+            fresh_conn = connect_target_db(fresh_check_db)
+            execute_sql_file_on_db(
+                fresh_conn,
+                fresh_check_db,
+                _REPO_ROOT / "docs" / "database" / "schema.sql",
+            )
+            with fresh_conn.cursor() as cursor:
+                cursor.execute("SHOW TABLES")
+                fresh_tables = {
+                    str(next(iter(row.values()))) for row in (cursor.fetchall() or [])
+                }
+            t.assert_true(
+                len(fresh_tables) == 39 and fresh_tables == upgraded_tables,
+                "Fresh schema.sql (39 tables) matches upgraded legacy DB table set identically",
+            )
+        finally:
+            if fresh_conn is not None:
+                fresh_conn.close()
+            with server_conn.cursor() as cursor:
+                cursor.execute(f"DROP DATABASE IF EXISTS `{fresh_check_db}`")
+            server_conn.commit()
     finally:
         if target_conn is not None:
             target_conn.close()

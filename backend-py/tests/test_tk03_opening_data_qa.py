@@ -10,7 +10,7 @@ Kiểm chứng:
   3. Cả 4 vai trò (`admin`, `staff`, `teacher`, `student`) đăng nhập thành công qua `/auth/login`
      và truy cập đúng workspace của mình.
   4. `init_opening_data.py --verify`:
-     - PASS (exit code 0) khi toàn bộ 38 bảng, 4 vai trò, danh mục đầu kỳ & số dư khớp sổ cái.
+     - PASS (exit code 0) khi toàn bộ 39 bảng, 4 vai trò, danh mục đầu kỳ & số dư khớp sổ cái.
      - FAIL (exit code 1) khi phát hiện phiếu thu đầu kỳ lệch sổ cái (`amount_paid != ledger_paid`).
 
 Only runs against isolated *_qa/*_test databases.

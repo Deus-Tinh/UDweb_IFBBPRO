@@ -6,7 +6,7 @@ Sử dụng an toàn cho Staging/Production (idempotent, không ghi đè dữ li
     (`IFBBPRO_INIT_STAFF_EMAIL`, `IFBBPRO_INIT_STAFF_PASSWORD`,
      `IFBBPRO_INIT_TEACHER_EMAIL`, `IFBBPRO_INIT_TEACHER_PASSWORD`,
      `IFBBPRO_INIT_STUDENT_EMAIL`, `IFBBPRO_INIT_STUDENT_PASSWORD`) và gắn hồ sơ tương ứng.
-  - `--verify`: Kiểm toán toàn diện trước vận hành (38 bảng schema, đúng 1 Admin duy nhất,
+  - `--verify`: Kiểm toán toàn diện trước vận hành (39 bảng schema, đúng 1 Admin duy nhất,
     đủ 4 vai trò hoạt động, đủ danh mục đầu kỳ, đối soát 100% số dư học phí đầu kỳ khớp sổ cái).
 """
 from __future__ import annotations
@@ -196,8 +196,8 @@ def verify_opening_readiness(conn: Any) -> tuple[bool, list[str]]:
         )
         or 0
     )
-    if table_count != 38:
-        failures.append(f"Schema phải có đủ 38 bảng (hiện có {table_count}).")
+    if table_count != 39:
+        failures.append(f"Schema phải có đủ 39 bảng (hiện có {table_count}).")
 
     # 1. Exactly 1 active admin
     admin_cnt = int(

@@ -131,7 +131,7 @@ Mở trình duyệt tại địa chỉ Vite in ra (mặc định `http://localho
    .\backend-py\.venv\Scripts\python.exe -m pip install -r backend-py\requirements.txt
    .\backend-py\.venv\Scripts\python.exe -m pip check
    ```
-3. Tạo database sạch và nạp lược đồ 26 bảng UTF-8 từ `docs/database/schema.sql` (chọn DB đích qua `-D`, vì file SQL không chứa `USE` hay `CREATE DATABASE` cứng):
+3. Tạo database sạch và nạp lược đồ 38 bảng UTF-8 từ `docs/database/schema.sql` (chọn DB đích qua `-D`, vì file SQL không chứa `USE` hay `CREATE DATABASE` cứng):
    ```powershell
    D:\xampp\mysql\bin\mysql.exe --default-character-set=utf8mb4 -u root -e "CREATE DATABASE IF NOT EXISTS ifbbpro_center CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
    D:\xampp\mysql\bin\mysql.exe --default-character-set=utf8mb4 -u root -D ifbbpro_center -e "SOURCE docs/database/schema.sql;"
@@ -209,13 +209,29 @@ powershell -ExecutionPolicy Bypass -File .\start-local.ps1 -BackendPort 8001    
    - `docs/database/migrations/20261220_lh04_conflicts.sql` (LH03 dùng lại lược đồ của LH02)
    - `docs/database/migrations/20261220_lh05_session_adjustments.sql`
    - `docs/database/migrations/20261221_lh07_schedule_versions.sql` (chỉ tạo bảng phiên bản, chạy trước khi dùng API lịch LH07)
-   - `docs/database/migrations/20261229_hp02_tuition_discounts.sql` (HP02, áp dụng trên nền 37 bảng trước khi bật chức năng miễn giảm)
+   - `docs/database/migrations/20261223_kq02_session_logs.sql`
+   - `docs/database/migrations/20261223_lh09_teacher_leaves.sql`
+   - `docs/database/migrations/20261223_lh10_teacher_timesheets.sql`
+   - `docs/database/migrations/20261223_lh12_teacher_timesheets.sql`
+   - `docs/database/migrations/20261223_step02_foundation_py.sql`
+   - `docs/database/migrations/20261224_admin01_job_applications.sql`
+   - `docs/database/migrations/20261224_ts01_placement_tests.sql`
+   - `docs/database/migrations/20261224_ts03_waitlist_entries.sql`
+   - `docs/database/migrations/20261225_cc01_certificates.sql`
+   - `docs/database/migrations/20261225_lh13_schedule_generation_jobs.sql`
+   - `docs/database/migrations/20261225_lh14_ai_coordinator_proposals.sql`
+   - `docs/database/migrations/20261225_ts05_class_transfers.sql`
+   - `docs/database/migrations/20261225_ts07_enrollment_reserves.sql`
+   - `docs/database/migrations/20261228_lh08_schedule_notifications.sql` (tạo bảng thông báo thay đổi lịch `schedule_notifications` trước khi dùng API LH08)
+   - `docs/database/migrations/20261229_hp02_tuition_discounts.sql` (HP02, áp dụng trên nền 38 bảng trước khi bật chức năng miễn giảm)
 
 Sau khi nâng cấp, Admin vào **Cơ sở & phòng học** để thêm cơ sở, phòng và lịch ngừng sử dụng. Trong **Ca học & ngày nghỉ**, Admin chọn các ngày được học trong tuần, tạo ca và thêm ngày nghỉ. Giáo vụ chọn phòng khi mở lớp và chọn ca khi xếp buổi. Các lớp cũ giữ nguyên địa điểm dạng chữ, chỉ áp dụng ngày nghỉ toàn trung tâm.
 
 Để tạo lịch cả khóa, vào **Giáo vụ → Xếp lịch học → Tạo lịch tự động**. Chọn lớp có phòng và giáo viên, nhập ngày khai giảng, số buổi, ca, số phút và các thứ học. Xem trước các buổi, ngày bị bỏ qua và ngày kết thúc rồi chọn **Lưu bản nháp**. Để bổ sung một buổi, chọn **Xếp từng buổi** và lưu bản nháp.
 
 Trong **Duyệt và công bố**, kiểm tra lớp và phiên bản, sửa nội dung, ngày hoặc giờ từng buổi nếu cần. Chọn **Duyệt lịch**, sau đó **Công bố lịch** và ghi lý do ở từng bước. Sửa lịch đã duyệt sẽ tạo bản nháp mới cần duyệt lại. Mỗi lớp chỉ có một bản chờ xử lý. Bản nháp chưa giữ phòng, chưa cập nhật ngày kết thúc lớp và chưa xuất hiện trên thời khóa biểu. Khi công bố, hệ thống kiểm tra lại toàn bộ lịch. Nếu có xung đột, sửa bản nháp hoặc bỏ bản nháp và lập lại.
+
+Để dời lịch bị ảnh hưởng, vào **Giáo vụ → Ca học & ngày nghỉ → Xếp lại lịch** tại ngày nghỉ cần xử lý, hoặc **Xếp lịch học → Xếp lại lịch → Chọn từng buổi đã công bố** và tìm theo lớp, giáo viên, phòng hoặc ngày. Chọn **Xem đề xuất** để so sánh lịch cũ với ngày mới và xem lý do giữ nguyên từng buổi. Hệ thống tìm ngày tiếp theo sau buổi cuối theo các thứ lớp đã học (tự động bỏ qua ngày lễ, phòng đóng cửa và thời gian giáo viên nghỉ dạy đã duyệt `LH09`), giữ giờ, phòng và giáo viên thực dạy. Chọn **Duyệt và dời**, nhập lý do nội bộ rồi chọn **Duyệt và thông báo**. Giáo viên thực dạy và học viên đã xác nhận ghi danh thấy ngày cũ, ngày mới, giờ và phòng trong cổng cá nhân và bấm **Đã đọc** cho thông báo của mình.
 
 Sau khi chốt điểm danh, Giáo vụ chọn **Xếp từng buổi → Khóa buổi**. Thao tác này đóng check-in và chặn giáo viên điểm danh, dời, hủy hoặc đổi giáo viên. Chỉ Admin mở lại tại **Tất cả lớp & lịch học → Mở khóa**. Lý do, người thực hiện và thời điểm được lưu trong **Lịch sử**. Mở khóa không tự mở cổng check-in.
 

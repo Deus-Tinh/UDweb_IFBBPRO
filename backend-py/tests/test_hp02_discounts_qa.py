@@ -133,6 +133,13 @@ def main() -> int:
             == dict(amount_due=750007, amount_paid=200000, payment_status="partial"),
             "Preserve cash paid",
         )
+        student_id = query_scalar(conn, "SELECT student_id FROM enrollments WHERE id=1")
+        profile = http_json(base, "GET", f"/students/{student_id}/profile-360", token=tokens["owner"])
+        summary = next(i for i in profile["body"]["data"]["tuition"]["invoices"] if i["id"] == invoice)
+        t.assert_true(
+            summary["amountDue"] == 750007 and summary["remainingBalance"] == 550007,
+            "HS05 shows the adjusted balance after HP02 approval",
+        )
         (discount,) = visible("owner")
         t.assert_true(
             discount["status"] == "approved"
