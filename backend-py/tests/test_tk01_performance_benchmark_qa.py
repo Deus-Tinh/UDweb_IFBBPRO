@@ -23,6 +23,8 @@ import time
 import urllib.request
 from pathlib import Path
 
+import httpx
+
 TESTS_DIR = Path(__file__).resolve().parent
 BACKEND_DIR = TESTS_DIR.parent
 for path_str in (str(TESTS_DIR), str(BACKEND_DIR)):
@@ -59,13 +61,18 @@ def _bench_json_endpoint(
 
     samples: list[float] = []
     errors = 0
-    for _ in range(iterations):
-        t0 = time.perf_counter()
-        res = http_json(t.api, "GET", path, None, token)
-        elapsed_ms = (time.perf_counter() - t0) * 1000.0
-        if res["status"] != 200:
-            errors += 1
-        samples.append(elapsed_ms)
+    headers: dict[str, str] = {"Accept": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    url = f"{t.api.rstrip('/')}{path}"
+    with httpx.Client(trust_env=False, timeout=15.0) as client:
+        for _ in range(iterations):
+            t0 = time.perf_counter()
+            resp = client.get(url, headers=headers)
+            elapsed_ms = (time.perf_counter() - t0) * 1000.0
+            if resp.status_code != 200:
+                errors += 1
+            samples.append(elapsed_ms)
 
     p50 = round(statistics.median(samples), 2)
     p95 = round(_percentile(samples, 95), 2)
@@ -85,6 +92,7 @@ def main() -> int:
             (None, "/health", 100.0),
             ("admin", "/admin/overview", 500.0),
             ("staff", "/staff/overview", 500.0),
+            ("staff", "/students/1/profile-360", 300.0),
             ("teacher", "/teacher/classes", 300.0),
             ("student", "/student/dashboard", 400.0),
             ("staff", "/schedules/timetable", 400.0),
