@@ -380,7 +380,7 @@ export function StaffWorkspacePage() {
 
     setCollectingInvoiceId(invoiceId);
     try {
-      const msg = await collectTuitionPayment(invoiceId, amount);
+      const msg = await collectTuitionPayment(invoiceId, amount, remaining);
       setNotice(msg);
       await loadOverview();
     } catch (err) {
